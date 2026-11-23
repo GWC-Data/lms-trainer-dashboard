@@ -1,0 +1,213 @@
+import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
+import {
+  BackendUser,
+  LoginPayload,
+  VerifyOtpPayload,
+  LoginResponseData,
+  VerifyOtpResponseData,
+  SessionRestoreResponseData,
+} from "@/services/types/auth.types";
+import { ApiErrorInfo, ApiStateStatus } from "@/services/types/common.types";
+import { authApi } from "@/services/api/authApi";
+import { categorizeApiError, setApiClientToken } from "@/services/api/apiClient";
+
+export interface AuthState {
+  user: BackendUser | null;
+  accessToken: string | null;
+  status: ApiStateStatus | "OTP_REQUIRED";
+  isBootstrapping: boolean;
+  requiresOtp: boolean;
+  verificationId: string | null;
+  error: ApiErrorInfo | null;
+}
+
+const initialState: AuthState = {
+  user: null,
+  accessToken: null,
+  status: "IDLE",
+  isBootstrapping: true,
+  requiresOtp: false,
+  verificationId: null,
+  error: null,
+};
+
+/**
+ * Normalizes backend user profile ensuring fullName is computed from firstName and lastName.
+ */
+export const normalizeUser = (user: BackendUser): BackendUser => {
+  const computedFullName =
+    user.fullName ||
+    [user.firstName, user.lastName].filter(Boolean).join(" ") ||
+    user.name ||
+    user.email;
+
+  return {
+    ...user,
+    fullName: computedFullName,
+  };
+};
+
+export const loginThunk = createAsyncThunk(
+  "auth/login",
+  async (payload: LoginPayload, { rejectWithValue }) => {
+    try {
+      const response = await authApi.login(payload);
+      return response;
+    } catch (err) {
+      const { errorInfo } = categorizeApiError(err, "/auth/login");
+      return rejectWithValue(errorInfo);
+    }
+  }
+);
+
+export const verifyOtpThunk = createAsyncThunk(
+  "auth/verifyOtp",
+  async (payload: VerifyOtpPayload, { rejectWithValue }) => {
+    try {
+      const response = await authApi.verifyOtp(payload);
+      return response;
+    } catch (err) {
+      const { errorInfo } = categorizeApiError(err, "/auth/verify-otp");
+      return rejectWithValue(errorInfo);
+    }
+  }
+);
+
+export const restoreSessionThunk = createAsyncThunk(
+  "auth/restoreSession",
+  async (_, { rejectWithValue }) => {
+    try {
+      const data = await authApi.restoreSession();
+      return data;
+    } catch (err) {
+      const { errorInfo } = categorizeApiError(err, "/auth/refresh-token");
+      return rejectWithValue(errorInfo);
+    }
+  }
+);
+
+export const logoutThunk = createAsyncThunk(
+  "auth/logout",
+  async (_, { dispatch }) => {
+    try {
+      await authApi.logout();
+    } finally {
+      dispatch(authSlice.actions.clearSession());
+    }
+  }
+);
+
+export const authSlice = createSlice({
+  name: "auth",
+  initialState,
+  reducers: {
+    setSession: (
+      state,
+      action: PayloadAction<{ user: BackendUser; accessToken: string }>
+    ) => {
+      state.user = normalizeUser(action.payload.user);
+      state.accessToken = action.payload.accessToken;
+      state.status = "SUCCESS";
+      state.requiresOtp = false;
+      state.verificationId = null;
+      state.error = null;
+      state.isBootstrapping = false;
+      setApiClientToken(action.payload.accessToken);
+    },
+    clearSession: (state) => {
+      state.user = null;
+      state.accessToken = null;
+      state.status = "UNAUTHENTICATED";
+      state.requiresOtp = false;
+      state.verificationId = null;
+      state.error = null;
+      state.isBootstrapping = false;
+      setApiClientToken(null);
+    },
+    setBootstrapping: (state, action: PayloadAction<boolean>) => {
+      state.isBootstrapping = action.payload;
+    },
+    resetAuthError: (state) => {
+      state.error = null;
+    },
+    resetOtpState: (state) => {
+      state.requiresOtp = false;
+      state.verificationId = null;
+      state.status = "IDLE";
+      state.error = null;
+    },
+  },
+  extraReducers: (builder) => {
+    // Login
+    builder.addCase(loginThunk.pending, (state) => {
+      state.status = "LOADING";
+      state.error = null;
+    });
+    builder.addCase(loginThunk.fulfilled, (state, action: PayloadAction<LoginResponseData>) => {
+      const data = action.payload;
+      if (data?.requiresOtp && data.verificationId) {
+        state.status = "OTP_REQUIRED";
+        state.requiresOtp = true;
+        state.verificationId = data.verificationId;
+      } else if (data?.accessToken && data?.user) {
+        state.user = normalizeUser(data.user);
+        state.accessToken = data.accessToken;
+        state.status = "SUCCESS";
+        state.requiresOtp = false;
+        state.verificationId = null;
+        setApiClientToken(data.accessToken);
+      }
+    });
+    builder.addCase(loginThunk.rejected, (state, action) => {
+      state.status = "UNAUTHENTICATED";
+      state.error = action.payload as ApiErrorInfo;
+    });
+
+    // Verify OTP
+    builder.addCase(verifyOtpThunk.pending, (state) => {
+      state.status = "LOADING";
+      state.error = null;
+    });
+    builder.addCase(verifyOtpThunk.fulfilled, (state, action: PayloadAction<VerifyOtpResponseData>) => {
+      const data = action.payload;
+      if (data?.accessToken && data?.user) {
+        state.user = normalizeUser(data.user);
+        state.accessToken = data.accessToken;
+        state.status = "SUCCESS";
+        state.requiresOtp = false;
+        state.verificationId = null;
+        state.error = null;
+        setApiClientToken(data.accessToken);
+      }
+    });
+    builder.addCase(verifyOtpThunk.rejected, (state, action) => {
+      state.status = "UNAUTHENTICATED";
+      state.error = action.payload as ApiErrorInfo;
+    });
+
+    // Restore Session
+    builder.addCase(restoreSessionThunk.pending, (state) => {
+      state.isBootstrapping = true;
+    });
+    builder.addCase(restoreSessionThunk.fulfilled, (state, action: PayloadAction<SessionRestoreResponseData>) => {
+      const data = action.payload;
+      state.user = normalizeUser(data.user);
+      state.accessToken = data.accessToken;
+      state.status = "SUCCESS";
+      state.isBootstrapping = false;
+      state.error = null;
+      setApiClientToken(data.accessToken);
+    });
+    builder.addCase(restoreSessionThunk.rejected, (state) => {
+      state.user = null;
+      state.accessToken = null;
+      state.status = "UNAUTHENTICATED";
+      state.isBootstrapping = false;
+      setApiClientToken(null);
+    });
+  },
+});
+
+export const { setSession, clearSession, setBootstrapping, resetAuthError, resetOtpState } =
+  authSlice.actions;
+export default authSlice.reducer;

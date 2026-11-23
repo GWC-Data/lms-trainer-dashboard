@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 24 33% 97%;
+    /* #FAF5F2 warm canvas */
+    --foreground: 222 47% 11%;
+    /* #0F172A slate-900 */
+
+    --card: 0 0% 100%;
+    /* #FFFFFF pure white card */
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    --primary: 11 100% 64%;
+    /* #FF6B4A signature brand coral */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 24 20% 93%;
+    /* #F1EAE5 warm neutral accent */
+    --secondary-foreground: 222 47% 11%;
+
+    --muted: 24 15% 92%;
+    /* #EDE7E2 muted grey */
+    --muted-foreground: 215 16% 47%;
+    /* #64748B slate-500 */
+
+    --accent: 14 100% 96%;
+    /* #FFF0EB light coral wash */
+    --accent-foreground: 11 90% 45%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 24 20% 89%;
+    /* #E8DFD8 soft warm border */
+    --input: 24 20% 89%;
+    --ring: 11 100% 64%;
+
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 222 47% 11%;
+    --foreground: 210 40% 98%;
+
+    --card: 217 33% 17%;
+    --card-foreground: 210 40% 98%;
+
+    --popover: 217 33% 17%;
+    --popover-foreground: 210 40% 98%;
+
+    --primary: 11 100% 64%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 217 20% 25%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 217 20% 25%;
+    --muted-foreground: 215 20% 65%;
+
+    --accent: 217 20% 25%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 62% 30%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 217 20% 25%;
+    --input: 217 20% 25%;
+    --ring: 11 100% 64%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased min-h-screen selection:bg-brand-100 selection:text-brand-900;
+  }
+}
