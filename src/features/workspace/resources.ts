@@ -19,11 +19,10 @@ const status = (options: string[]) => f('status','Status',{options,updateOnly:tr
 const institution = f('institutionId','Institution',{source:'/institutions',required:true,createOnly:true});
 const course = f('courseId','Course',{source:'/courses',required:true,createOnly:true});
 const batch = f('batchId','Batch',{source:'/batches',required:true,createOnly:true});
-export const institutionTypes = ['POLYTECHNIC','ARTS_AND_SCIENCE','PUBLIC_INSTITUTION','ENGINEERING','PRIVATE_COLLEGE','SCHOOL','CORPORATE'];
 export const resources: Record<string, Resource> = {
   institutions: { label:'Institutions',path:'/institutions',permission:'institution',columns:['code','name','type','organizationName','districtName','status'],
-    filters:[{key:'organizationId',label:'Organization',source:'/organizations'},{key:'institutionType',label:'Category',options:institutionTypes},{key:'districtId',label:'District',source:'/districts'}],
-    fields:[code,name,f('type','Category',{required:true,options:institutionTypes}),f('organizationId','Organization (leave blank for independent)',{source:'/organizations'}),f('districtId','District',{source:'/districts'}),f('state','State',{required:true}),f('city','City'),f('contactEmail','Contact email',{kind:'email'}),f('contactPhone','Contact phone'),status(['ACTIVE','INACTIVE','ARCHIVED'])] },
+    filters:[{key:'organizationId',label:'Organization',source:'/organizations'},{key:'institutionType',label:'Category',source:'/institution-categories'},{key:'districtId',label:'District',source:'/districts'}],
+    fields:[code,name,f('type','Category',{required:true,source:'/institution-categories'}),f('organizationId','Organization (leave blank for independent)',{source:'/organizations'}),f('districtId','District',{source:'/districts'}),f('state','State',{required:true}),f('city','City'),f('contactEmail','Contact email',{kind:'email'}),f('contactPhone','Contact phone'),status(['ACTIVE','INACTIVE','ARCHIVED'])] },
   organizations: {label:'Organizations',path:'/organizations',permission:'organization',columns:['code','name','type','institutionCount','status'],noDelete:true,
     fields:[code,name,f('type','Organization type',{required:true,options:['GOVERNMENT','PRIVATE','PLATFORM'],createOnly:true}),desc,status(['ACTIVE','INACTIVE','ARCHIVED'])]},
   districts: {label:'Districts',path:'/districts',permission:'district',columns:['code','name','state','status'],noDelete:true,fields:[code,name,f('state','State'),status(['ACTIVE','INACTIVE','ARCHIVED'])]},

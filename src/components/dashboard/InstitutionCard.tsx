@@ -9,17 +9,8 @@ interface AssignedInstitution {
   name: string;
   code?: string;
   type?: string;
+  typeName?: string | null;
 }
-
-const CATEGORY_LABELS: Record<string, string> = {
-  POLYTECHNIC: "Polytechnic",
-  ARTS_AND_SCIENCE: "Arts & Science",
-  ENGINEERING: "Engineering College",
-  PRIVATE_COLLEGE: "Private College",
-  SCHOOL: "School",
-  CORPORATE: "Corporate",
-  PUBLIC_INSTITUTION: "Public Institution",
-};
 
 interface InstitutionCardProps {
   studentCount?: number;
@@ -51,7 +42,7 @@ export function InstitutionCard({ studentCount }: InstitutionCardProps) {
 
   if (!institution) return null;
 
-  const category = institution.type ? CATEGORY_LABELS[institution.type] ?? institution.type : null;
+  const category = institution.typeName ?? null;
   const subtitle = [category, institution.code].filter(Boolean).join(" · ");
 
   return (
