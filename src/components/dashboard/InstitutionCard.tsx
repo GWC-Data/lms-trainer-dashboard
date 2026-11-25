@@ -18,7 +18,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   PRIVATE_COLLEGE: "Private College",
   SCHOOL: "School",
   CORPORATE: "Corporate",
-  SME: "SME",
   PUBLIC_INSTITUTION: "Public Institution",
 };
 
