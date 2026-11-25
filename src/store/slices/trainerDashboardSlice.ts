@@ -44,7 +44,7 @@ export const fetchTrainerDashboardThunk = createAsyncThunk<
       }
       return response.data;
     } catch (err: unknown) {
-      const categorized = categorizeApiError(err, "/api/trainer/dashboard");
+      const categorized = categorizeApiError(err, "/dashboard/overview");
       return rejectWithValue(categorized);
     }
   }

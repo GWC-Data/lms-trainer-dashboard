@@ -10,7 +10,7 @@ import type {
 
 /**
  * Fetch attendance roster and records for a cohort/course on a given date.
- * GET /api/trainer/attendance
+ * GET /attendance/records
  */
 export async function getTrainerAttendanceApi(
   params?: TrainerAttendanceParams
@@ -26,7 +26,7 @@ export async function getTrainerAttendanceApi(
   const queryStr = new URLSearchParams(
     Object.entries(queryParams).map(([k, v]) => [k, String(v)])
   ).toString();
-  const url = `/api/trainer/attendance${queryStr ? `?${queryStr}` : ""}`;
+  const url = `/attendance/records${queryStr ? `?${queryStr}` : ""}`;
 
   const res = await deduplicatedGet<TrainerAttendanceResponse | TrainerAttendanceItem[]>(url);
 

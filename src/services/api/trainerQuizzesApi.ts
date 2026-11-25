@@ -21,7 +21,7 @@ export interface TrainerQuizFilterParams {
 
 /**
  * Returns quizzes scoped to the authenticated trainer's authorized courses and batches.
- * GET /api/trainer/quizzes
+ * GET /assessments
  */
 export async function getTrainerQuizzesApi(
   params?: TrainerQuizFilterParams
@@ -40,7 +40,7 @@ export async function getTrainerQuizzesApi(
   const queryStr = new URLSearchParams(
     Object.entries(cleanParams).map(([k, v]) => [k, String(v)])
   ).toString();
-  const url = `/api/trainer/quizzes${queryStr ? `?${queryStr}` : ""}`;
+  const url = `/assessments${queryStr ? `?${queryStr}` : ""}`;
 
   const data = await deduplicatedGet<TrainerQuizzesResult>(url);
 
@@ -65,7 +65,7 @@ export async function uploadQuizApi(
   formData: FormData
 ): Promise<CreateQuizResponse> {
   const response = await apiClient.post<CreateQuizResponse>(
-    "/api/quizzes/upload",
+    "/assessments/upload",
     formData,
     {
       headers: {
@@ -84,7 +84,7 @@ export async function updateQuizApi(
   payload: UpdateQuizPayload
 ): Promise<UpdateQuizResponse> {
   const response = await apiClient.put<UpdateQuizResponse>(
-    `/api/quizzes/${encodeURIComponent(id)}`,
+    `/assessments/${encodeURIComponent(id)}`,
     payload
   );
   return response.data;
@@ -100,7 +100,7 @@ export async function deleteQuizApi(
     success: boolean;
     statusCode?: number;
     message: string;
-  }>(`/api/quizzes/${encodeURIComponent(id)}`);
+  }>(`/assessments/${encodeURIComponent(id)}`);
   return response.data;
 }
 
@@ -111,7 +111,7 @@ export async function getQuizResultsApi(
   quizId: string
 ): Promise<QuizResultsResponse> {
   const data = await deduplicatedGet<QuizResultsResponse>(
-    `/api/quizzes/${encodeURIComponent(quizId)}/results`
+    `/assessments/${encodeURIComponent(quizId)}/results`
   );
   if (data?.results && Array.isArray(data.results)) {
     data.results = data.results.map((r) => ({

@@ -35,14 +35,20 @@ const initialState: AuthState = {
  * Normalizes backend user profile ensuring fullName is computed from firstName and lastName.
  */
 export const normalizeUser = (user: BackendUser): BackendUser => {
+  // v1 returns snake_case profile fields (first_name, last_name); accept both.
+  const raw = user as any;
+  const firstName = user.firstName ?? raw.first_name;
+  const lastName = user.lastName ?? raw.last_name;
   const computedFullName =
     user.fullName ||
-    [user.firstName, user.lastName].filter(Boolean).join(" ") ||
+    [firstName, lastName].filter(Boolean).join(" ") ||
     user.name ||
     user.email;
 
   return {
     ...user,
+    firstName,
+    lastName,
     fullName: computedFullName,
   };
 };
@@ -80,7 +86,7 @@ export const restoreSessionThunk = createAsyncThunk(
       const data = await authApi.restoreSession();
       return data;
     } catch (err) {
-      const { errorInfo } = categorizeApiError(err, "/auth/refresh-token");
+      const { errorInfo } = categorizeApiError(err, "/auth/refresh");
       return rejectWithValue(errorInfo);
     }
   }
@@ -190,6 +196,7 @@ export const authSlice = createSlice({
       state.isBootstrapping = true;
     });
     builder.addCase(restoreSessionThunk.fulfilled, (state, action: PayloadAction<SessionRestoreResponseData>) => {
+      if (state.status === 'SUCCESS' && state.accessToken) { state.isBootstrapping=false; return; }
       const data = action.payload;
       state.user = normalizeUser(data.user);
       state.accessToken = data.accessToken;
@@ -199,6 +206,7 @@ export const authSlice = createSlice({
       setApiClientToken(data.accessToken);
     });
     builder.addCase(restoreSessionThunk.rejected, (state) => {
+      if (state.status === 'SUCCESS' && state.accessToken) { state.isBootstrapping=false; return; }
       state.user = null;
       state.accessToken = null;
       state.status = "UNAUTHENTICATED";

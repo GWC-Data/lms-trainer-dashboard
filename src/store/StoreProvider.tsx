@@ -13,12 +13,15 @@ interface StoreProviderProps {
 
 export default function StoreProvider({ children }: StoreProviderProps) {
   const storeRef = useRef<AppStore>();
+  const restorationStarted = useRef(false);
 
   if (!storeRef.current) {
     storeRef.current = makeStore();
   }
 
   useEffect(() => {
+    if(restorationStarted.current)return;
+    restorationStarted.current=true;
     if (storeRef.current) {
       const store = storeRef.current;
 

@@ -1,7 +1,7 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axios";
 import { ApiErrorInfo, ApiStateStatus } from "../types/common.types";
 
-const RAW_API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080";
+const RAW_API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
 export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
 
 let inMemoryAccessToken: string | null = null;
@@ -94,7 +94,7 @@ apiClient.interceptors.response.use(
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
-      !originalRequest.url?.includes("/auth/refresh-token") &&
+      !originalRequest.url?.includes("/auth/refresh") &&
       !originalRequest.url?.includes("/auth/login")
     ) {
       if (isRefreshing) {
@@ -113,7 +113,7 @@ apiClient.interceptors.response.use(
 
       try {
         const refreshResponse = await axios.post(
-          `${API_BASE_URL}/auth/refresh-token`,
+          `${API_BASE_URL}/auth/refresh`,
           {},
           { withCredentials: true }
         );

@@ -64,12 +64,12 @@ export const authApi = {
   },
 
   /**
-   * Restores session using the secure httpOnly refreshToken cookie via POST /auth/refresh-token.
+   * Restores session using the secure httpOnly refreshToken cookie via POST /auth/refresh.
    * If cookie is valid, issues fresh in-memory accessToken and user profile.
    */
   async restoreSession(): Promise<SessionRestoreResponseData> {
     const response = await apiClient.post<SessionRestoreResponseData | ApiResponse<SessionRestoreResponseData>>(
-      "/auth/refresh-token",
+      "/auth/refresh",
       {}
     );
 
@@ -142,7 +142,7 @@ export const authApi = {
    */
   async verifySetupToken(token: string, email?: string): Promise<VerifyTokenResponse> {
     const response = await apiClient.get<VerifyTokenResponse>(
-      "/set-password/verify",
+      "/auth/accept-invite/verify",
       {
         params: {
           token,
@@ -158,12 +158,10 @@ export const authApi = {
    */
   async setPassword(payload: SetPasswordPayload): Promise<{ success: boolean; message: string }> {
     const response = await apiClient.post<{ success: boolean; message: string }>(
-      `/set-password?token=${encodeURIComponent(payload.token)}`,
+      `/auth/accept-invite?token=${encodeURIComponent(payload.token)}`,
       {
         newPassword: payload.newPassword,
-        password: payload.newPassword,
         token: payload.token,
-        ...(payload.email ? { email: payload.email.trim().toLowerCase() } : {}),
       }
     );
     return response.data;

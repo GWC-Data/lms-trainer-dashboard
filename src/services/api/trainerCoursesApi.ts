@@ -80,7 +80,7 @@ export async function getTrainerFiltersApi(
 }
 
 /**
- * Real Trainer Courses API: GET /api/trainer/courses
+ * Real Trainer Courses API: GET /courses
  * Bearer JWT authenticated. Returns courses scoped strictly to the trainer with pagination.
  */
 export async function getTrainerCoursesApi(params?: {
@@ -97,7 +97,7 @@ export async function getTrainerCoursesApi(params?: {
   if (params?.courseId && params.courseId !== "all") queryParams.courseId = params.courseId;
   if (params?.batchId && params.batchId !== "all") queryParams.batchId = params.batchId;
 
-  const res = await apiClient.get<TrainerCoursesResponse>("/api/trainer/courses", {
+  const res = await apiClient.get<TrainerCoursesResponse>("/courses", {
     params: Object.keys(queryParams).length > 0 ? queryParams : undefined,
   });
 
@@ -116,7 +116,7 @@ export async function getTrainerCoursesApi(params?: {
 }
 
 /**
- * Real Single Trainer Course Details API: GET /api/trainer/courses/:courseId
+ * Real Single Trainer Course Details API: GET /courses/:courseId
  * Scoped to trainer. Returns course metadata (name, code, hours, deliveryMode, description).
  */
 export async function getTrainerCourseByIdApi(
@@ -126,7 +126,7 @@ export async function getTrainerCourseByIdApi(
     success: boolean;
     data?: TrainerCourseDetail;
     message?: string;
-  }>(`/api/trainer/courses/${encodeURIComponent(courseId)}`);
+  }>(`/courses/${encodeURIComponent(courseId)}`);
 
   if (res.data?.data) {
     res.data.data.name = cleanDisplayString(res.data.data.name || res.data.data.courseName);
@@ -284,7 +284,7 @@ export async function getDocumentsApi(params?: {
     queryParams.search = params.search.trim();
   }
 
-  const response = await apiClient.get<DocumentsResponse>("/api/documents", {
+  const response = await apiClient.get<DocumentsResponse>("/materials", {
     params: Object.keys(queryParams).length > 0 ? queryParams : undefined,
   });
 
@@ -313,7 +313,7 @@ export async function uploadDocumentApi(formData: FormData): Promise<{
     success: boolean;
     message: string;
     document?: BackendDocumentItem;
-  }>("/api/documents/upload", formData, {
+  }>("/materials/upload", formData, {
     headers: {
       "Content-Type": "multipart/form-data",
     },
@@ -332,7 +332,7 @@ export async function updateDocumentApi(
     success: boolean;
     message: string;
     document?: BackendDocumentItem;
-  }>(`/api/documents/${id}`, { title });
+  }>(`/materials/${id}`, { title });
   return response.data;
 }
 
@@ -343,7 +343,7 @@ export async function deleteDocumentApi(
   id: string
 ): Promise<{ success: boolean; message: string }> {
   const response = await apiClient.delete<{ success: boolean; message: string }>(
-    `/api/documents/${id}`
+    `/materials/${id}`
   );
   return response.data;
 }
@@ -356,7 +356,7 @@ export async function downloadDocumentFileApi(
   id: string,
   inline = false
 ): Promise<Blob> {
-  const response = await apiClient.get(`/api/documents/${id}/download`, {
+  const response = await apiClient.get(`/materials/${id}/download`, {
     params: inline ? { inline: 1 } : undefined,
     responseType: "blob",
   });

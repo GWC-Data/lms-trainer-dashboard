@@ -9,7 +9,7 @@ import type {
 /**
  * Fetch scheduled sessions, holidays, and milestones for the trainer calendar.
  * Scoped to trainerId extracted by backend from active JWT token.
- * GET /api/trainer/schedule
+ * GET /attendance/sessions
  */
 export async function getTrainerScheduleApi(
   params?: TrainerScheduleParams
@@ -21,7 +21,7 @@ export async function getTrainerScheduleApi(
   if (params?.endDate) queryParams.endDate = params.endDate;
 
   const queryStr = new URLSearchParams(queryParams).toString();
-  const url = `/api/trainer/schedule${queryStr ? `?${queryStr}` : ""}`;
+  const url = `/attendance/sessions${queryStr ? `?${queryStr}` : ""}`;
 
   const res = await deduplicatedGet<TrainerScheduleResponse | TrainerScheduleItem[]>(url);
 

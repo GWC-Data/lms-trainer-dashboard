@@ -21,7 +21,7 @@ export interface TrainerAssignmentFilterParams {
 
 /**
  * Returns assignments scoped to the authenticated trainer's authorized scope.
- * GET /api/assignments
+ * GET /assessments
  */
 export async function getAssignmentsApi(
   params?: TrainerAssignmentFilterParams
@@ -42,7 +42,7 @@ export async function getAssignmentsApi(
   const queryStr = new URLSearchParams(
     Object.entries(queryParams).map(([k, v]) => [k, String(v)])
   ).toString();
-  const url = `/api/assignments${queryStr ? `?${queryStr}` : ""}`;
+  const url = `/assessments${queryStr ? `?${queryStr}` : ""}`;
 
   const data = await deduplicatedGet<AssignmentsResponse>(url);
 
@@ -59,14 +59,14 @@ export async function getAssignmentsApi(
 }
 
 /**
- * Real Create Assignment API: POST /api/assignments
+ * Real Create Assignment API: POST /assessments
  * Accepts multipart/form-data containing title, batchId, courseId, dueDate, and optional file.
  */
 export async function createAssignmentApi(
   formData: FormData
 ): Promise<CreateAssignmentResponse> {
   const response = await apiClient.post<CreateAssignmentResponse>(
-    "/api/assignments",
+    "/assessments",
     formData,
     {
       headers: {
@@ -78,13 +78,13 @@ export async function createAssignmentApi(
 }
 
 /**
- * Single Assignment Details API: GET /api/assignments/:id
+ * Single Assignment Details API: GET /assessments/:id
  */
 export async function getAssignmentByIdApi(
   id: string
 ): Promise<AssignmentDetailResponse> {
   const data = await deduplicatedGet<AssignmentDetailResponse>(
-    `/api/assignments/${encodeURIComponent(id)}`
+    `/assessments/${encodeURIComponent(id)}`
   );
   if (data?.assignment) {
     data.assignment.title = cleanDisplayString(data.assignment.title);
@@ -95,7 +95,7 @@ export async function getAssignmentByIdApi(
 }
 
 /**
- * Delete Assignment API: DELETE /api/assignments/:id
+ * Delete Assignment API: DELETE /assessments/:id
  */
 export async function deleteAssignmentApi(
   id: string
@@ -104,18 +104,18 @@ export async function deleteAssignmentApi(
     success: boolean;
     statusCode?: number;
     message: string;
-  }>(`/api/assignments/${encodeURIComponent(id)}`);
+  }>(`/assessments/${encodeURIComponent(id)}`);
   return response.data;
 }
 
 /**
- * Real Assignment Submissions API: GET /api/assignments/:assignmentId/submissions
+ * Real Assignment Submissions API: GET /assessments/:assignmentId/submissions
  */
 export async function getAssignmentSubmissionsApi(
   assignmentId: string
 ): Promise<AssignmentSubmissionItem[]> {
   const data = await deduplicatedGet<SubmissionsResponse>(
-    `/api/assignments/${encodeURIComponent(assignmentId)}/submissions`
+    `/assessments/${encodeURIComponent(assignmentId)}/submissions`
   );
   const list = data?.submissions || [];
   return list.map((s) => ({
@@ -125,15 +125,15 @@ export async function getAssignmentSubmissionsApi(
 }
 
 /**
- * Real Score Submission API: PUT /api/assignments/:assignmentId/submissions/:submissionId/score
+ * Real Score Submission API: PUT /assessments/:assignmentId/submissions/:submissionId/score
  */
 export async function scoreAssignmentSubmissionApi(
   assignmentId: string,
   submissionId: string,
   payload: ScoreSubmissionPayload
 ): Promise<ScoreSubmissionResponse> {
-  const response = await apiClient.put<ScoreSubmissionResponse>(
-    `/api/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/score`,
+  const response = await apiClient.post<ScoreSubmissionResponse>(
+    `/assessment-submissions/${encodeURIComponent(submissionId)}/evaluate`,
     payload
   );
   return response.data;

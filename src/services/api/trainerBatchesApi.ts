@@ -10,7 +10,7 @@ import {
 import { cleanDisplayString } from "@/lib/utils";
 
 /**
- * Real Trainer Batches API: GET /api/trainer/batches
+ * Real Trainer Batches API: GET /batches
  * Scoped strictly to batches assigned to the trainer in BigQuery.
  */
 export async function getTrainerBatchesApi(
@@ -24,7 +24,7 @@ export async function getTrainerBatchesApi(
   if (params?.search?.trim()) query.set("search", params.search.trim());
 
   const queryString = query.toString();
-  const url = `/api/trainer/batches${queryString ? `?${queryString}` : ""}`;
+  const url = `/batches${queryString ? `?${queryString}` : ""}`;
 
   const res = await deduplicatedGet<TrainerBatchesResponse>(url);
   if (res?.data && Array.isArray(res.data)) {
@@ -38,13 +38,13 @@ export async function getTrainerBatchesApi(
 }
 
 /**
- * Real Trainer Batch Details API: GET /api/trainer/batches/:batchId
+ * Real Trainer Batch Details API: GET /batches/:batchId
  */
 export async function getTrainerBatchByIdApi(
   batchId: string
 ): Promise<TrainerBatchDetailResponse> {
   const res = await deduplicatedGet<TrainerBatchDetailResponse>(
-    `/api/trainer/batches/${encodeURIComponent(batchId)}`
+    `/batches/${encodeURIComponent(batchId)}`
   );
   if (res?.data) {
     res.data = {
@@ -57,7 +57,7 @@ export async function getTrainerBatchByIdApi(
 }
 
 /**
- * Real Trainer Trainees API: GET /api/trainer/trainees
+ * Real Trainer Trainees API: GET /trainees
  * Scoped strictly to trainees enrolled in trainer's assigned batches.
  */
 export async function getTrainerTraineesApi(
@@ -73,7 +73,7 @@ export async function getTrainerTraineesApi(
   if (params?.riskOnly) query.set("riskOnly", "true");
 
   const queryString = query.toString();
-  const url = `/api/trainer/trainees${queryString ? `?${queryString}` : ""}`;
+  const url = `/trainees${queryString ? `?${queryString}` : ""}`;
 
   const res = await deduplicatedGet<TrainerTraineesResponse>(url);
   const list = res?.data || res?.trainees || [];
@@ -91,7 +91,7 @@ export async function getTrainerTraineesApi(
 }
 
 /**
- * Real Trainer Trainee Details API: GET /api/trainer/trainees/:traineeId
+ * Real Trainer Trainee Details API: GET /trainees/:traineeId
  */
 export async function getTrainerTraineeByIdApi(
   traineeId: string,
@@ -100,7 +100,7 @@ export async function getTrainerTraineeByIdApi(
   const query = new URLSearchParams();
   if (batchId && batchId !== "all") query.set("batchId", batchId);
   const queryString = query.toString();
-  const url = `/api/trainer/trainees/${encodeURIComponent(traineeId)}${
+  const url = `/trainees/${encodeURIComponent(traineeId)}${
     queryString ? `?${queryString}` : ""
   }`;
 

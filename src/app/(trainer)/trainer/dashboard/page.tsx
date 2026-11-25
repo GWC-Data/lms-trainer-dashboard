@@ -20,6 +20,7 @@ import { ScheduleCard } from "@/components/dashboard/ScheduleCard";
 import { MyAttendanceCard } from "@/components/dashboard/MyAttendanceCard";
 import { LearningOverviewCard } from "@/components/dashboard/LearningOverviewCard";
 import { SupportTraineeCard } from "@/components/dashboard/SupportTraineeCard";
+import { InstitutionCard } from "@/components/dashboard/InstitutionCard";
 
 export default function TrainerDashboardPage() {
   const router = useRouter();
@@ -85,9 +86,9 @@ export default function TrainerDashboardPage() {
     return (
       <div className="py-8">
         <ApiUnavailableState
-          endpoint="/api/trainer/dashboard"
+          endpoint="/dashboard/overview"
           featureName="Trainer Dashboard"
-          details="The backend endpoint /api/trainer/dashboard is currently unavailable."
+          details="The backend endpoint /dashboard/overview is currently unavailable."
         />
       </div>
     );
@@ -191,6 +192,8 @@ export default function TrainerDashboardPage() {
       )}
 
       {/* ── Row 1: KPI Cards (1 col mobile, 2 col tablet, 4 col desktop) ───── */}
+      <InstitutionCard studentCount={summary.totalTrainees} />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 lg:gap-4 w-full min-w-0">
         {stats.map((s) => (
           <StatCard

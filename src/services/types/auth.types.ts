@@ -14,6 +14,9 @@ export interface BackendUser {
   fullName?: string;
   name?: string;
   role: UserRole;
+  permissions?: string[];
+  institutions?: {id:string;name:string;type:string}[];
+  organizations?: {id:string;name:string}[];
   institutionId?: string | null;
   institutionName?: string | null;
   status?: string;
