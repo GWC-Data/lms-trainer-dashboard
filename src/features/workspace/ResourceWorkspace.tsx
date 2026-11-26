@@ -374,11 +374,10 @@ export default function ResourceWorkspace({ initial = 'institutions', only }: { 
             </select>
           </label>
         )}
-        <label className="relative min-w-60 flex-1 space-y-1 text-xs font-medium text-slate-600">
-          Search this page
-          <Search className="pointer-events-none absolute left-3 top-[1.9rem] h-4 w-4 text-slate-400" />
-          <input className={`${INPUT} pl-9`} placeholder={`Search ${resource.label.toLowerCase()}…`} value={search} onChange={(event) => setSearch(event.target.value)} />
-        </label>
+        <div className="relative min-w-64 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input aria-label="Search this page" className={`${INPUT} pl-9`} placeholder={`Search ${resource.label.toLowerCase()}…`} value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
         {resource.parent && (
           <label className="min-w-48 space-y-1 text-xs font-medium text-slate-600">
             {resource.parent.label}
