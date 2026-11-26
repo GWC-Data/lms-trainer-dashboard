@@ -5,6 +5,7 @@ export interface Field {
 }
 export interface Resource {
   label: string; path: string; permission: string; columns: string[]; fields: Field[];
+  columnLabels?: Record<string,string>;
   updatePath?: string; deletePath?: string; createPath?: string; parent?: { label: string; source: string };
   updateMethod?: 'put' | 'patch';
   createPermission?: string; updatePermission?: string; deletePermission?: string;
