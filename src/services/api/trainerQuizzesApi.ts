@@ -77,15 +77,26 @@ export async function uploadQuizApi(
 }
 
 /**
- * Update Quiz Metadata: PUT /api/quizzes/:id
+ * Update Quiz Metadata: PUT /assessments/:id
+ * v1 takes title, description, passingMarks, maxAttempts, durationMinutes,
+ * scheduledStart, scheduledEnd and status (DRAFT | PUBLISHED | CLOSED).
+ * The screen's lowercase draft/published is mapped to the v1 enum here.
  */
 export async function updateQuizApi(
   id: string,
   payload: UpdateQuizPayload
 ): Promise<UpdateQuizResponse> {
+  const body: Record<string, unknown> = {};
+  if (payload.title !== undefined) body.title = payload.title;
+  if (payload.status !== undefined) {
+    body.status = payload.status === "published" ? "PUBLISHED" : "DRAFT";
+  }
+  if (payload.durationMinutes !== undefined) body.durationMinutes = payload.durationMinutes;
+  if (payload.maxAttempts !== undefined) body.maxAttempts = payload.maxAttempts;
+
   const response = await apiClient.put<UpdateQuizResponse>(
     `/assessments/${encodeURIComponent(id)}`,
-    payload
+    body
   );
   return response.data;
 }

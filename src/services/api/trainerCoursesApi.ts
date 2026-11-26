@@ -24,8 +24,9 @@ export function clearTrainerFiltersCache(): void {
 }
 
 /**
- * Combined Trainer Filter API: GET /api/trainer/filters
- * Returns courses and batches together in a single request.
+ * Trainer filter lists: courses and batches.
+ * v1 has no combined filter route, so this loads GET /courses and GET /batches
+ * (both scoped to the trainer by the backend). The v1 page size cap is 100.
  * Cached in memory so changing routes/filters never triggers repeated API calls.
  */
 export async function getTrainerFiltersApi(
@@ -38,12 +39,15 @@ export async function getTrainerFiltersApi(
     return trainerFiltersInFlight;
   }
 
-  trainerFiltersInFlight = apiClient
-    .get<{ success: boolean; data?: { courses?: any[]; batches?: any[] } }>(
-      "/api/trainer/filters"
-    )
-    .then((res) => {
-      const rawData = res.data?.data || { courses: [], batches: [] };
+  trainerFiltersInFlight = Promise.all([
+    apiClient.get<{ success: boolean; data?: any[] }>("/courses", { params: { limit: 100 } }),
+    apiClient.get<{ success: boolean; data?: any[] }>("/batches", { params: { limit: 100 } }),
+  ])
+    .then(([coursesRes, batchesRes]) => {
+      const rawData = {
+        courses: Array.isArray(coursesRes.data?.data) ? coursesRes.data.data : [],
+        batches: Array.isArray(batchesRes.data?.data) ? batchesRes.data.data : [],
+      };
       const normalizedCourses: CourseFilterItem[] = (rawData.courses || []).map(
         (c: any) => ({
           id: c.id,
@@ -137,8 +141,24 @@ export async function getTrainerCourseByIdApi(
 }
 
 /**
- * Real Modules API: GET /modules
- * Bearer JWT authenticated. Scoped to trainer's authorized courses and batches.
+ * Maps a v1 module row (title, description, sequence, durationHours, status)
+ * onto the shape the trainer screens already render (moduleName, orderIndex, ...).
+ */
+const mapV1Module = (m: any, courseId: string): BackendModuleItem =>
+  ({
+    ...m,
+    courseId: m.courseId || courseId,
+    courseName: m.courseName ? cleanDisplayString(m.courseName) : undefined,
+    moduleName: cleanDisplayString(m.title || m.moduleName || ""),
+    title: cleanDisplayString(m.title || m.moduleName || ""),
+    moduleDescription: m.description ?? "",
+    orderIndex: m.sequence != null ? Number(m.sequence) : undefined,
+  }) as BackendModuleItem;
+
+/**
+ * Modules of one course: GET /courses/:courseId/modules.
+ * v1 has no flat modules list, so a course must be selected. Without one this
+ * returns an empty list rather than calling a route that does not exist.
  */
 export async function getModulesApi(params?: {
   courseId?: string;
@@ -147,37 +167,26 @@ export async function getModulesApi(params?: {
   page?: number;
   limit?: number;
 }): Promise<ModulesResponse> {
-  const queryParams: Record<string, string | number> = {};
-  if (params?.page && params.page > 0) queryParams.page = params.page;
-  if (params?.limit && params.limit > 0) queryParams.limit = params.limit;
-  if (params?.courseId && params.courseId !== "all" && params.courseId !== "none") {
-    queryParams.courseId = params.courseId;
-  }
-  if (params?.batchId && params.batchId !== "all") {
-    queryParams.batchId = params.batchId;
-  }
-  if (params?.search && params.search.trim()) {
-    queryParams.search = params.search.trim();
+  const courseId = params?.courseId;
+  if (!courseId || courseId === "all" || courseId === "none") {
+    return { success: true, message: "No course selected", modules: [] };
   }
 
-  const response = await apiClient.get<ModulesResponse>("/modules", {
-    params: Object.keys(queryParams).length > 0 ? queryParams : undefined,
-  });
-
-  if (response.data && Array.isArray(response.data.modules)) {
-    response.data.modules = response.data.modules.map((m: any) => ({
-      ...m,
-      courseName: cleanDisplayString(m.courseName),
-      moduleName: cleanDisplayString(m.moduleName || m.title),
-      title: cleanDisplayString(m.title || m.moduleName),
-    }));
-  }
-  return response.data;
+  const response = await apiClient.get<{ success: boolean; message?: string; data?: any[] }>(
+    `/courses/${encodeURIComponent(courseId)}/modules`
+  );
+  const rows = Array.isArray(response.data?.data) ? response.data.data : [];
+  return {
+    success: response.data?.success ?? true,
+    message: response.data?.message,
+    modules: rows.map((m: any) => mapV1Module(m, courseId)),
+  };
 }
 
 /**
- * Real Create Module API: POST /modules
- * Bearer JWT authenticated. Backend verifies trainer authorization for courseId.
+ * Create Module: POST /courses/:courseId/modules.
+ * v1 requires a course and a sequence (the module's order number).
+ * Body: { title, description, sequence, durationHours }.
  */
 export async function createModuleApi(payload: CreateModulePayload): Promise<{
   success: boolean;
@@ -185,21 +194,23 @@ export async function createModuleApi(payload: CreateModulePayload): Promise<{
   moduleId?: string;
   module?: BackendModuleItem;
 }> {
-  const response = await apiClient.post<{
-    success: boolean;
-    message: string;
-    moduleId?: string;
-    module?: BackendModuleItem;
-  }>("/modules", {
-    title: payload.title.trim(),
-    moduleName: payload.title.trim(),
-    courseId: payload.courseId,
-    batchId: payload.batchId,
-    moduleDescription: payload.moduleDescription?.trim() || undefined,
-    durationHours: payload.durationHours,
-    orderIndex: payload.orderIndex,
-  });
-  return response.data;
+  if (!payload.courseId || payload.courseId === "none" || payload.courseId === "all") {
+    return { success: false, message: "Select a course before adding a module." };
+  }
+  if (payload.orderIndex === undefined || !Number.isInteger(payload.orderIndex)) {
+    return { success: false, message: "Enter the module order (a whole number)." };
+  }
+
+  const response = await apiClient.post<{ success: boolean; message: string }>(
+    `/courses/${encodeURIComponent(payload.courseId)}/modules`,
+    {
+      title: payload.title.trim(),
+      description: payload.moduleDescription?.trim() || undefined,
+      sequence: payload.orderIndex,
+      durationHours: payload.durationHours,
+    }
+  );
+  return { success: response.data.success, message: response.data.message };
 }
 
 /**
@@ -214,31 +225,27 @@ export async function updateModuleApi(
   message: string;
   module?: BackendModuleItem;
 }> {
-  const body: Record<string, any> = {};
+  // v1 PUT /modules/:moduleId accepts title, description, sequence, durationHours, status.
+  // A module cannot be moved to another course, so payload.courseId is not sent.
+  const body: Record<string, unknown> = {};
   if (payload.moduleName !== undefined) {
-    body.moduleName = payload.moduleName.trim();
     body.title = payload.moduleName.trim();
   }
   if (payload.moduleDescription !== undefined) {
-    body.moduleDescription = payload.moduleDescription.trim();
+    body.description = payload.moduleDescription.trim();
   }
   if (payload.durationHours !== undefined) {
     body.durationHours = payload.durationHours;
   }
   if (payload.orderIndex !== undefined) {
-    body.orderIndex = payload.orderIndex;
-  }
-  if (payload.courseId !== undefined) {
-    body.courseId = payload.courseId;
+    body.sequence = payload.orderIndex;
   }
 
-  const response = await apiClient.put<{
-    success: boolean;
-    message: string;
-    module?: BackendModuleItem;
-  }>(`/modules/${encodeURIComponent(id)}`, body);
-
-  return response.data;
+  const response = await apiClient.put<{ success: boolean; message: string }>(
+    `/modules/${encodeURIComponent(id)}`,
+    body
+  );
+  return { success: response.data.success, message: response.data.message };
 }
 
 /**
