@@ -1,4 +1,4 @@
-import { apiClient, setApiClientToken } from "./apiClient";
+import { apiClient, refreshSessionData, setApiClientToken } from "./apiClient";
 import {
   LoginPayload,
   LoginResponseData,
@@ -68,12 +68,7 @@ export const authApi = {
    * If cookie is valid, issues fresh in-memory accessToken and user profile.
    */
   async restoreSession(): Promise<SessionRestoreResponseData> {
-    const response = await apiClient.post<SessionRestoreResponseData | ApiResponse<SessionRestoreResponseData>>(
-      "/auth/refresh",
-      {}
-    );
-
-    const data = (response.data as any)?.data || response.data;
+    const data = await refreshSessionData<SessionRestoreResponseData>();
     const accessToken = data?.accessToken;
     const user = data?.user;
 

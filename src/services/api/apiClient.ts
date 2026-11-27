@@ -82,6 +82,23 @@ export function deduplicatedGet<T = unknown>(url: string, config?: InternalAxios
   return promise as Promise<T>;
 }
 
+const REFRESH_LOCK = "teqcertify-session-refresh";
+
+/**
+ * POST /auth/refresh, serialised across tabs. The refresh token rotates on every use
+ * and every tab shares the same cookie. Two tabs refreshing at once would present the
+ * same token twice, and the server treats the second use as theft and ends the session.
+ * Taking a lock makes each refresh use the cookie the previous one just wrote.
+ */
+export const refreshSessionData = <T = any>(): Promise<T> => {
+  const run = async (): Promise<T> => {
+    const response = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
+    return ((response.data as any)?.data ?? response.data) as T;
+  };
+  if (typeof navigator === "undefined" || !navigator.locks) return run();
+  return navigator.locks.request(REFRESH_LOCK, run) as Promise<T>;
+};
+
 // Response Interceptor: 401 Refresh Handling and Token Lifecycle
 apiClient.interceptors.response.use(
   (response) => response,
@@ -112,15 +129,8 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshResponse = await axios.post(
-          `${API_BASE_URL}/auth/refresh`,
-          {},
-          { withCredentials: true }
-        );
-
-        const newAccessToken =
-          refreshResponse.data?.accessToken ||
-          refreshResponse.data?.data?.accessToken;
+        const refreshData = await refreshSessionData<{ accessToken?: string }>();
+        const newAccessToken = refreshData?.accessToken;
 
         const refreshedRole = String(
           refreshResponse.data?.user?.role ?? refreshResponse.data?.data?.user?.role ?? ""
@@ -140,9 +150,12 @@ apiClient.interceptors.response.use(
         }
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        setApiClientToken(null);
-        if (onTokenExpiredCallback) {
-          onTokenExpiredCallback();
+        // Only a rejected session signs the user out. A network error keeps them signed in.
+        if (axios.isAxiosError(refreshErr) && refreshErr.response?.status === 401) {
+          setApiClientToken(null);
+          if (onTokenExpiredCallback) {
+            onTokenExpiredCallback();
+          }
         }
         return Promise.reject(refreshErr);
       } finally {
