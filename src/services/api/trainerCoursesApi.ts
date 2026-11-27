@@ -1,6 +1,19 @@
 import { apiClient, getApiClientToken } from "./apiClient";
 import { cleanDisplayString } from "@/lib/utils";
-import type { TrainerFiltersData, CourseFilterItem, BatchFilterItem } from "../types/trainerCourses.types";
+import type {
+  TrainerFiltersData,
+  CourseFilterItem,
+  BatchFilterItem,
+  TrainerCoursesResponse,
+  TrainerCourseItem,
+  TrainerCourseDetail,
+  ModulesResponse,
+  BackendModuleItem,
+  CreateModulePayload,
+  UpdateModulePayload,
+  DocumentsResponse,
+  BackendDocumentItem,
+} from "../types/trainerCourses.types";
 
 // Cached per signed-in session: keyed by the in-memory access token, so another user (or a signed-out
 // client) can never be served the previous user's courses and batches.

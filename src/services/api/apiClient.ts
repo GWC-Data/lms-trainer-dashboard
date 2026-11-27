@@ -84,6 +84,9 @@ export function deduplicatedGet<T = unknown>(url: string, config?: InternalAxios
 
 const REFRESH_LOCK = "teqcertify-session-refresh";
 
+/** Which dashboard this build is. Sent on sign-in and on every refresh. */
+export const PORTAL = "TRAINER" as const;
+
 /**
  * POST /auth/refresh, serialised across tabs. The refresh token rotates on every use
  * and every tab shares the same cookie. Two tabs refreshing at once would present the
@@ -92,7 +95,17 @@ const REFRESH_LOCK = "teqcertify-session-refresh";
  */
 export const refreshSessionData = <T = any>(): Promise<T> => {
   const run = async (): Promise<T> => {
-    const response = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
+    // `portal` tells the server which dashboard is asking. The refresh cookie is
+    // host-only and browsers ignore the port, so on localhost this app, the trainee
+    // app and the admin app share one cookie: without this the server would hand
+    // back whichever session was created last and this tab would adopt it. With it,
+    // a session belonging to another dashboard is refused (403 PORTAL_MISMATCH)
+    // and — importantly — left unrotated, so that dashboard keeps working.
+    const response = await axios.post(
+      `${API_BASE_URL}/auth/refresh`,
+      { portal: PORTAL },
+      { withCredentials: true }
+    );
     return ((response.data as any)?.data ?? response.data) as T;
   };
   if (typeof navigator === "undefined" || !navigator.locks) return run();
@@ -129,16 +142,11 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
+        // Whether this session belongs to the Trainer dashboard is the server's
+        // answer now, not a role string inspected here: refreshSessionData sends
+        // the portal and a foreign session comes back as a 403, handled below.
         const refreshData = await refreshSessionData<{ accessToken?: string }>();
         const newAccessToken = refreshData?.accessToken;
-
-        const refreshedRole = String(
-          refreshResponse.data?.user?.role ?? refreshResponse.data?.data?.user?.role ?? ""
-        ).toUpperCase();
-        if (newAccessToken && refreshedRole && !["TRAINER", "ADMIN", "SUPER_ADMIN"].includes(refreshedRole)) {
-          // The shared browser cookie now belongs to another portal's account: end this tab's session locally only.
-          throw new Error("The browser session belongs to a different portal.");
-        }
 
         if (newAccessToken) {
           setApiClientToken(newAccessToken);
@@ -150,8 +158,14 @@ apiClient.interceptors.response.use(
         }
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        // Only a rejected session signs the user out. A network error keeps them signed in.
-        if (axios.isAxiosError(refreshErr) && refreshErr.response?.status === 401) {
+        // Only a rejected session signs the user out. A network error keeps them
+        // signed in. 403 is the cross-dashboard cookie: this tab has no session of
+        // its own, so it clears its token and shows the sign-in page — the other
+        // dashboard's session is untouched on the server.
+        if (
+          axios.isAxiosError(refreshErr) &&
+          (refreshErr.response?.status === 401 || refreshErr.response?.status === 403)
+        ) {
           setApiClientToken(null);
           if (onTokenExpiredCallback) {
             onTokenExpiredCallback();

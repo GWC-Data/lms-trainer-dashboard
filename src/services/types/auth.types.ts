@@ -25,10 +25,17 @@ export interface BackendUser {
   createdAt?: string;
 }
 
+/** Which dashboard a sign-in is for. The server refuses a role that does not belong on it. */
+export type PortalName = "ADMIN" | "TRAINER" | "TRAINEE";
+
 export interface LoginPayload {
   email: string;
   password?: string;
   deviceId?: string;
+  /** Set by authApi; callers never pass it. */
+  portal?: PortalName;
+  /** Retry after DEVICE_LIMIT_REACHED: end the account's other sessions and sign in here. */
+  signOutOthers?: boolean;
 }
 
 export interface LoginResponseData {
@@ -47,6 +54,8 @@ export interface VerifyOtpPayload {
   verificationId: string;
   otp: string;
   deviceId?: string;
+  portal?: PortalName;
+  signOutOthers?: boolean;
 }
 
 export interface VerifyOtpResponseData {

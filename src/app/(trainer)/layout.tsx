@@ -38,15 +38,26 @@ export default function TrainerLayout({
     return <PageLoader label="Redirecting to secure login..." />;
   }
 
-  // Role authorization check
-  const isAuthorized =
-    user.role === "TRAINER" || user.role === "ADMIN" || user.role === "SUPER_ADMIN";
-  if (!isAuthorized) {
+  /*
+   * Trainer accounts only — administrators included.
+   *
+   * This used to admit ADMIN and SUPER_ADMIN, which is how administrator
+   * credentials came to sign in here at all. Admitting them was never
+   * harmless: a Super Admin holds every permission in the system, so once a
+   * session existed the trainer screens were fully operable by someone whose
+   * actions belong in the admin dashboard's audit trail, not a trainer's.
+   *
+   * The real stop is on the server — sign-in sends `portal: "TRAINER"` and an
+   * account that does not belong here is refused before a session exists. This
+   * check is the last line for a session that predates that, and it should
+   * now be unreachable.
+   */
+  if (user.role !== "TRAINER") {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 bg-background">
         <UnauthorizedState
           requiredRole="TRAINER"
-          message="Your account is not assigned a Trainer role. Please log in with a designated Trainer account."
+          message="This is the Trainer dashboard. Your account is not a Trainer account — please sign in on the dashboard for your role."
         />
       </div>
     );

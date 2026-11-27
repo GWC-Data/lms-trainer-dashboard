@@ -1,4 +1,4 @@
-import { apiClient, refreshSessionData, setApiClientToken } from "./apiClient";
+import { PORTAL, apiClient, refreshSessionData, setApiClientToken } from "./apiClient";
 import {
   LoginPayload,
   LoginResponseData,
@@ -22,9 +22,12 @@ export const authApi = {
    * If 2FA/OTP is required, returns verificationId and requiresOtp flag.
    */
   async login(payload: LoginPayload): Promise<LoginResponseData> {
+    // `portal` is what stops an account that is not a Trainer from opening a
+    // session here. The server refuses it outright rather than issuing a token
+    // the browser then declines to render — so there is nothing to route around.
     const response = await apiClient.post<LoginResponseData | ApiResponse<LoginResponseData>>(
       "/auth/login",
-      payload
+      { ...payload, portal: PORTAL }
     );
 
     const data = (response.data as any)?.data || response.data;
@@ -41,7 +44,7 @@ export const authApi = {
   async verifyOtp(payload: VerifyOtpPayload): Promise<VerifyOtpResponseData> {
     const response = await apiClient.post<VerifyOtpResponseData | ApiResponse<VerifyOtpResponseData>>(
       "/auth/verify-otp",
-      payload
+      { ...payload, portal: PORTAL }
     );
 
     const data = (response.data as any)?.data || response.data;

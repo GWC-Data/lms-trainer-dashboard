@@ -120,14 +120,20 @@ function LoginContent() {
   // Redirect if already authenticated
   useEffect(() => {
     if (!isBootstrapping && status === "SUCCESS" && user) {
-      if (user.role === "TRAINER" || user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
+      if (user.role === "TRAINER") {
         router.replace("/trainer/dashboard");
       } else {
-        // Only reachable after an explicit sign-in (a restored wrong-role session is dropped in restoreSessionThunk and
-        // never gets here). A Trainee (or any other role) must not hold a session in the Trainer portal: end the session
-        // that sign-in just created and say why.
+        /*
+         * Should no longer be reachable: sign-in sends `portal: "TRAINER"` and
+         * the server refuses any other role with 403 PORTAL_ROLE_MISMATCH
+         * before a session exists, so there is nothing here to end.
+         *
+         * Kept as a backstop for a session restored from before that check
+         * shipped — including the administrator sessions this portal used to
+         * accept. Those are ended rather than redirected.
+         */
         setSubmitError(
-          "This portal is for Trainers. Please sign in with a Trainer account, or use the Trainee portal."
+          "This is the Trainer dashboard. Please sign in with a Trainer account."
         );
         void dispatch(logoutThunk());
       }
