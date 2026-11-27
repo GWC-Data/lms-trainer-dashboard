@@ -37,7 +37,7 @@ export function ScheduleCard({
   return (
     <Card
       className={cn(
-        "w-full min-w-0 max-w-full rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white shadow-xs overflow-hidden flex flex-col justify-between",
+        "w-full min-w-0 max-w-full rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white shadow-xs overflow-hidden flex flex-col",
         className
       )}
     >
@@ -60,7 +60,7 @@ export function ScheduleCard({
         )}
       </CardHeader>
 
-      <CardContent className="p-3 sm:p-4 pt-3.5 space-y-3 flex-1 flex flex-col justify-between">
+      <CardContent className="p-3 sm:p-4 pt-3.5 space-y-3 flex-1 flex flex-col">
         {upcomingSchedule.length === 0 ? (
           <div className="py-6 text-center">
             <Calendar className="mx-auto h-7 w-7 text-[#D8C7BE] mb-1.5" />
@@ -85,7 +85,7 @@ export function ScheduleCard({
                   />
                   <div className="min-w-0 flex-1 rounded-xl border border-[#F0DED4] bg-[#FFFBF9] p-2.5 sm:p-3 transition-colors hover:border-[#DE896A]/40 hover:bg-white">
                     <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#A49288]">
+                      <span className="text-[9.5px] font-bold r text-[#A49288]">
                         {item.date} · {item.time}
                       </span>
                       {isPast && (

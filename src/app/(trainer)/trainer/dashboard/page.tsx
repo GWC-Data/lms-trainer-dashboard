@@ -8,10 +8,8 @@ import { PageLoader } from "@/components/ui/PageLoader";
 import { NetworkErrorState } from "@/components/common/NetworkErrorState";
 import { ApiUnavailableState } from "@/components/common/ApiUnavailableState";
 import { ServerErrorState } from "@/components/common/ServerErrorState";
-import { BlockedDependencyBanner } from "@/components/common/BlockedDependencyBanner";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchTrainerDashboardThunk } from "@/store/slices/trainerDashboardSlice";
-import { DashboardTraineeSupport } from "@/services/types/trainerDashboard.types";
 
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -19,7 +17,7 @@ import { CourseCard } from "@/components/dashboard/CourseCard";
 import { ScheduleCard } from "@/components/dashboard/ScheduleCard";
 import { MyAttendanceCard } from "@/components/dashboard/MyAttendanceCard";
 import { LearningOverviewCard } from "@/components/dashboard/LearningOverviewCard";
-import { SupportTraineeCard } from "@/components/dashboard/SupportTraineeCard";
+import { PendingEvaluationsCard } from "@/components/dashboard/PendingEvaluationsCard";
 import { InstitutionCard } from "@/components/dashboard/InstitutionCard";
 
 export default function TrainerDashboardPage() {
@@ -32,6 +30,11 @@ export default function TrainerDashboardPage() {
 
   const [greeting, setGreeting] = useState("Good morning");
   const [todayFormatted, setTodayFormatted] = useState("");
+
+  // The dashboard owns its request: other pages no longer trigger it from the layout.
+  useEffect(() => {
+    dispatch(fetchTrainerDashboardThunk(false));
+  }, [dispatch]);
 
   // Hydration-safe clock calculation
   useEffect(() => {
@@ -59,10 +62,6 @@ export default function TrainerDashboardPage() {
     dispatch(fetchTrainerDashboardThunk(true));
   };
 
-  const handleTraineeClick = (trainee: DashboardTraineeSupport) => {
-    const query = trainee.batchId ? `?batchId=${encodeURIComponent(trainee.batchId)}` : "";
-    router.push(`/trainer/trainees${query}`);
-  };
 
   // Full loading state when initial data is not yet available
   if (status === "LOADING" && !data) {
@@ -118,7 +117,6 @@ export default function TrainerDashboardPage() {
 
   const courses = data?.courses || [];
   const upcomingSchedule = data?.upcomingSchedule || [];
-  const traineesNeedingSupport = data?.traineesNeedingSupport || [];
 
   const stats = [
     {
@@ -158,20 +156,6 @@ export default function TrainerDashboardPage() {
         isRefreshing={isRefreshing}
       />
 
-      {/* ── Architectural Contract Guard Banners ──────────────────────────── */}
-      <div className="space-y-2.5">
-        <BlockedDependencyBanner
-          featureName="Multi-Institution Context Scoping"
-          reason="The target architecture supports trainers assigned across multiple independent institutions. Context header scoping (X-Institution-Id) is held pending backend contract verification."
-          requiredContract="Backend endpoint to list trainer's assigned institutions and confirm multi-tenant session contract."
-        />
-        <BlockedDependencyBanner
-          featureName="Certificate Recommendation Workflow"
-          reason="Trainers recommend qualified trainees based on attendance and assessment criteria. This workflow is held pending backend certificate endpoints."
-          requiredContract="Backend endpoints for trainer candidate review and recommendation (e.g. POST /api/trainer/certificates/recommend)."
-        />
-      </div>
-
       {/* ── Transient Error Banner ────────────────────────────────────────── */}
       {error && data && (
         <div className="flex items-center justify-between rounded-xl sm:rounded-2xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800 shadow-xs">
@@ -207,29 +191,25 @@ export default function TrainerDashboardPage() {
       </div>
 
       {/* ── Row 2: Courses & Upcoming Schedule (Balanced Operations) ───────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 lg:gap-4.5 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 lg:gap-4.5 items-start w-full min-w-0">
         <div className="lg:col-span-7 xl:col-span-8 min-w-0 flex flex-col">
-          <CourseCard courses={courses} className="h-full" />
+          <CourseCard courses={courses} />
         </div>
         <div className="lg:col-span-5 xl:col-span-4 min-w-0 flex flex-col">
-          <ScheduleCard upcomingSchedule={upcomingSchedule} className="h-full" />
+          <ScheduleCard upcomingSchedule={upcomingSchedule} />
         </div>
       </div>
 
       {/* ── Row 3: My Attendance, Learning Overview & Trainees Needing Support ─ */}
-      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-4.5 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-4.5 items-start w-full min-w-0">
         <div className="min-w-0 flex flex-col">
-          <MyAttendanceCard summary={summary} className="h-full" />
+          <MyAttendanceCard summary={summary} />
         </div>
         <div className="min-w-0 flex flex-col">
-          <LearningOverviewCard className="h-full" />
+          <LearningOverviewCard />
         </div>
         <div className="min-w-0 flex flex-col md:col-span-2 min-[1200px]:col-span-1">
-          <SupportTraineeCard
-            traineesNeedingSupport={traineesNeedingSupport}
-            onTraineeClick={handleTraineeClick}
-            className="h-full"
-          />
+          <PendingEvaluationsCard count={summary.pendingEvaluations ?? 0} />
         </div>
       </div>
     </div>

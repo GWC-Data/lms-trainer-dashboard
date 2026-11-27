@@ -3,7 +3,7 @@ import {
   TrainerDashboardResponse,
   TrainerDashboardData,
 } from "../types/trainerDashboard.types";
-import { cleanDisplayString } from "@/lib/utils";
+import { cleanDisplayString, sessionDateToYmd } from "@/lib/utils";
 
 /**
  * Real Trainer Dashboard API: GET /api/trainer/dashboard
@@ -29,6 +29,25 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
     byCourse.set(key, row);
   }
 
+  // Upcoming class sessions come from GET /attendance/sessions (the trainer's
+  // scope is applied server-side). A failure here must not hide the overview.
+  const today = sessionDateToYmd(new Date().toISOString());
+  let sessions: any[] = [];
+  try {
+    const sres = await deduplicatedGet<{ data?: any[] }>(
+      `/attendance/sessions?startDate=${today}&limit=50`
+    );
+    sessions = Array.isArray(sres?.data) ? sres.data : [];
+  } catch {
+    sessions = [];
+  }
+  const upcoming = sessions
+    .map((x) => ({ x, date: sessionDateToYmd(x.sessionDate) }))
+    .filter((e) => e.date >= today && e.x.status !== "CLOSED")
+    .sort((p, q) =>
+      `${p.date} ${p.x.startTime ?? ""}`.localeCompare(`${q.date} ${q.x.startTime ?? ""}`)
+    );
+
   const res: TrainerDashboardResponse = {
     success: true,
     statusCode: 200,
@@ -38,7 +57,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
         assignedCourses: byCourse.size,
         activeBatches: n(d.assignedBatches),
         totalTrainees: n(d.assignedTrainees),
-        upcomingClasses: 0,
+        upcomingClasses: upcoming.length,
         atRiskTrainees: 0,
         pendingEvaluations: n(d.submissionsAwaitingEvaluation),
         averageAttendance: n(d.averageAttendancePct),
@@ -59,7 +78,19 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
         avgProgress: 0,
         nextSession: null,
       })),
-      upcomingSchedule: [],
+      upcomingSchedule: upcoming.slice(0, 8).map(({ x, date }) => ({
+        id: String(x.id),
+        batchId: x.batchId,
+        batchName: String(x.batchName ?? ""),
+        batchCode: x.batchCode,
+        date,
+        time: x.startTime ? String(x.startTime).slice(0, 5) : "",
+        title: String(x.topic || x.courseName || "Class session"),
+        status: String(x.status ?? ""),
+        description: "",
+        isToday: date === today,
+        isPast: false,
+      })),
       traineesNeedingSupport: [],
     },
   };

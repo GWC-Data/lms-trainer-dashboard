@@ -9,7 +9,7 @@ interface NetworkErrorStateProps {
 }
 
 export function NetworkErrorState({
-  message = "Unable to connect to the TecQCertify LMS backend. Please check your internet connection or verify the backend server is running.",
+  message = "Unable to connect to the TeqCertify LMS backend. Please check your internet connection or verify the backend server is running.",
   onRetry,
   isRetrying = false,
 }: NetworkErrorStateProps) {

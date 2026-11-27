@@ -19,7 +19,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { loginThunk, verifyOtpThunk, resetAuthError, resetOtpState } from "@/store/slices/authSlice";
+import { loginThunk, verifyOtpThunk, logoutThunk, resetAuthError, resetOtpState } from "@/store/slices/authSlice";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { authApi } from "@/services/api/authApi";
 import { categorizeApiError } from "@/services/api/apiClient";
@@ -120,13 +120,19 @@ function LoginContent() {
   // Redirect if already authenticated
   useEffect(() => {
     if (!isBootstrapping && status === "SUCCESS" && user) {
-      if (user.role === "TRAINER" || user.role === "ADMIN") {
+      if (user.role === "TRAINER" || user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
         router.replace("/trainer/dashboard");
-      } else if (user.role === "TRAINEE") {
-        router.replace("/trainee/dashboard");
+      } else {
+        // Only reachable after an explicit sign-in (a restored wrong-role session is dropped in restoreSessionThunk and
+        // never gets here). A Trainee (or any other role) must not hold a session in the Trainer portal: end the session
+        // that sign-in just created and say why.
+        setSubmitError(
+          "This portal is for Trainers. Please sign in with a Trainer account, or use the Trainee portal."
+        );
+        void dispatch(logoutThunk());
       }
     }
-  }, [user, status, isBootstrapping, router]);
+  }, [user, status, isBootstrapping, router, dispatch]);
 
   // Synchronize Redux OTP required state on mount if already requiring OTP
   useEffect(() => {
@@ -382,10 +388,10 @@ function LoginContent() {
           <Image
             src="/assets/logo.png"
             alt="TeqCertify"
-            width={160}
-            height={36}
+            width={154}
+            height={32}
             priority
-            className="h-8 w-auto object-contain"
+            className="h-8 w-[154px] object-contain"
           />
         </div>
 

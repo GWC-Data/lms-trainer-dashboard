@@ -5,7 +5,7 @@ interface PageLoaderProps {
   label?: string;
 }
 
-export function PageLoader({ label = "Loading TecQCertify LMS..." }: PageLoaderProps) {
+export function PageLoader({ label = "Loading TeqCertify LMS..." }: PageLoaderProps) {
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-4">
       <div className="relative flex items-center justify-center">

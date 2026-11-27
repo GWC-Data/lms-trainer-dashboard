@@ -1,3 +1,6 @@
 "use client";
-import ResourceWorkspace from "@/features/workspace/ResourceWorkspace";
-export default function Page() { return <ResourceWorkspace initial="batches" />; }
+import { BatchesPage } from "@/features/academic/AcademicPages";
+
+export default function Page() {
+  return <BatchesPage />;
+}

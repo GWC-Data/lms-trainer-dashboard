@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -97,7 +97,9 @@ export default function TrainerCalendarPage() {
   }, []);
 
   // 2. Load schedule for the current month interval
+  const scheduleRequest = useRef(0);
   const loadSchedule = useCallback(async () => {
+    const requestId = ++scheduleRequest.current;
     try {
       setLoadingSchedule(true);
       setError(null);
@@ -111,13 +113,15 @@ export default function TrainerCalendarPage() {
         courseId: selectedCourseId !== ALL ? selectedCourseId : undefined,
       });
 
+      if (requestId !== scheduleRequest.current) return;
       setScheduleItems(items);
     } catch (err: unknown) {
+      if (requestId !== scheduleRequest.current) return;
       console.error("Failed to fetch trainer schedule:", err);
       const apiErr = err as { response?: { data?: { message?: string } }; message?: string };
       setError(apiErr?.response?.data?.message || apiErr?.message || "Failed to load schedule.");
     } finally {
-      setLoadingSchedule(false);
+      if (requestId === scheduleRequest.current) setLoadingSchedule(false);
     }
   }, [currentMonth, selectedBatchId, selectedCourseId]);
 
@@ -208,7 +212,7 @@ export default function TrainerCalendarPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <CalendarIcon className="size-4 text-[#DE896A]" />
-            <span className="text-xs font-bold uppercase tracking-wider text-[#233047]">
+            <span className="text-xs font-bold r text-[#233047]">
               Scope &amp; Timetable Filters
             </span>
           </div>
@@ -264,7 +268,7 @@ export default function TrainerCalendarPage() {
         {/* Left Column: Month Picker & Day Grid */}
         <div className="lg:col-span-5 rounded-2xl border border-[#F0EAE6] bg-[#FAF7F5] p-5 sm:p-6 shadow-xs">
           {/* Header with Icon and Select Date */}
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#8C7A70] mb-4">
+          <div className="flex items-center gap-2 text-xs font-bold r text-[#8C7A70] mb-4">
             <CalendarIcon className="size-4 text-[#DE896A]" />
             <span>Select Date</span>
           </div>
@@ -360,7 +364,7 @@ export default function TrainerCalendarPage() {
           {/* Header: Date + Count Badge */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F0EAE6]">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#8C7A70]">
+              <p className="text-[11px] font-bold r text-[#8C7A70]">
                 Schedule Overview
               </p>
               <h2 className="text-base sm:text-lg font-bold text-[#233047] mt-0.5">
@@ -437,7 +441,7 @@ export default function TrainerCalendarPage() {
                                 ? "destructive"
                                 : "default"
                             }
-                            className="text-[10px] font-bold uppercase tracking-wider"
+                            className="text-[10px] font-bold r"
                           >
                             {session.type || "Session"}
                           </Badge>

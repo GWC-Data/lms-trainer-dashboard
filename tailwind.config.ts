@@ -3,9 +3,7 @@ import type { Config } from "tailwindcss";
 const config: Config = {
   darkMode: ["class"],
   content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    "./src/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   theme: {
     container: {
@@ -16,6 +14,19 @@ const config: Config = {
       },
     },
     extend: {
+      // Typography and density tokens (px, so they do not depend on the root size). No colour tokens here.
+      fontSize: {
+        "page-title": ["24px", { lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        "modal-title": ["18px", { lineHeight: "26px", fontWeight: "600" }],
+        section: ["14px", { lineHeight: "20px", fontWeight: "600" }],
+        label: ["13px", { lineHeight: "18px", fontWeight: "500" }],
+        control: ["13px", { lineHeight: "20px" }],
+        th: ["12px", { lineHeight: "16px", fontWeight: "600" }],
+        helper: ["12px", { lineHeight: "16px" }],
+      },
+      height: { control: "36px", "control-sm": "32px" },
+      minHeight: { row: "44px" },
+
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
@@ -70,7 +81,7 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        display: ["var(--font-display)", "system-ui", "sans-serif"],
+        display: ["var(--font-sans)", "system-ui", "sans-serif"],
       },
     },
   },

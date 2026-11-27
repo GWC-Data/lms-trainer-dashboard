@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogBody,
 } from "@/components/ui/Dialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -40,7 +41,7 @@ export function SessionDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-[560px] p-0 flex flex-col">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <Badge
@@ -51,7 +52,7 @@ export function SessionDetailModal({
                   ? "destructive"
                   : "default"
               }
-              className="text-[10px] font-bold uppercase tracking-wider"
+              className="text-[10px] font-bold"
             >
               {session.type || "Session"}
             </Badge>
@@ -61,51 +62,51 @@ export function SessionDetailModal({
               </Badge>
             )}
           </div>
-          <DialogTitle className="text-lg font-bold text-[#233047] mt-1.5">
+          <DialogTitle className="text-modal-title font-semibold text-foreground mt-1.5">
             {session.title}
           </DialogTitle>
-          <DialogDescription className="text-xs text-[#8C7A70]">
+          <DialogDescription className="text-xs text-muted-foreground">
             Scheduled event information and cohort details
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 pt-2">
+        <DialogBody className="space-y-4">
           {/* Key metadata grid */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#F0EAE6] bg-[#FAF7F5] p-3">
-              <Calendar className="size-4 text-[#DE896A] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
+              <Calendar className="size-4 text-primary shrink-0 mt-0.5" />
               <div>
-                <p className="text-[10px] font-semibold uppercase text-[#8C7A70]">Date</p>
-                <p className="text-xs font-bold text-[#233047] mt-0.5">{session.date}</p>
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Date</p>
+                <p className="text-xs font-semibold text-foreground mt-0.5">{session.date}</p>
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#F0EAE6] bg-[#FAF7F5] p-3">
-              <Clock className="size-4 text-[#DE896A] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
+              <Clock className="size-4 text-primary shrink-0 mt-0.5" />
               <div>
-                <p className="text-[10px] font-semibold uppercase text-[#8C7A70]">Time</p>
-                <p className="text-xs font-bold text-[#233047] mt-0.5">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Time</p>
+                <p className="text-xs font-semibold text-foreground mt-0.5">
                   {session.startTime || "Flexible"}
                   {session.endTime ? ` - ${session.endTime}` : ""}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#F0EAE6] bg-[#FAF7F5] p-3">
-              <Users className="size-4 text-[#DE896A] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
+              <Users className="size-4 text-primary shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase text-[#8C7A70]">Cohort / Batch</p>
-                <p className="text-xs font-bold text-[#233047] mt-0.5 truncate">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Cohort / Batch</p>
+                <p className="text-xs font-semibold text-foreground mt-0.5 truncate">
                   {session.batchName || "Assigned Cohort"}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-xl border border-[#F0EAE6] bg-[#FAF7F5] p-3">
-              <BookOpen className="size-4 text-[#DE896A] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
+              <BookOpen className="size-4 text-primary shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase text-[#8C7A70]">Course</p>
-                <p className="text-xs font-bold text-[#233047] mt-0.5 truncate">
+                <p className="text-[10px] font-semibold uppercase text-muted-foreground">Course</p>
+                <p className="text-xs font-semibold text-foreground mt-0.5 truncate">
                   {session.courseName || "Curriculum Track"}
                 </p>
               </div>
@@ -114,12 +115,12 @@ export function SessionDetailModal({
 
           {/* Description / Topic */}
           {session.description && (
-            <div className="rounded-xl border border-[#F0EAE6] bg-white p-3.5 space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#233047]">
-                <Info className="size-3.5 text-[#DE896A]" />
+            <div className="rounded-xl border border-border bg-card p-3.5 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Info className="size-3.5 text-primary" />
                 <span>Description &amp; Agenda</span>
               </div>
-              <p className="text-xs text-[#8C7A70] leading-relaxed whitespace-pre-wrap">
+              <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
                 {session.description}
               </p>
             </div>
@@ -141,7 +142,7 @@ export function SessionDetailModal({
             <div className="pt-1">
               <Button
                 asChild
-                className="w-full h-10 rounded-xl bg-[#DE896A] hover:bg-[#C87556] text-white font-semibold text-xs gap-2 shadow-xs"
+                className="w-full h-10 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs gap-2 shadow-xs"
               >
                 <a
                   href={session.meetingLink}
@@ -156,7 +157,7 @@ export function SessionDetailModal({
               </Button>
             </div>
           )}
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

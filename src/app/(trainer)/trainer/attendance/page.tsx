@@ -1,3 +1,3 @@
 "use client";
-import AttendancePage from "@/features/workspace/AttendancePage";
+import AttendancePage from "@/features/attendance/AttendancePage";
 export default AttendancePage;

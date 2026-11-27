@@ -1,3 +1,6 @@
 "use client";
-import ResourceWorkspace from "@/features/workspace/ResourceWorkspace";
-export default function Page() { return <ResourceWorkspace initial="trainees" />; }
+import TraineesPage from "@/features/trainees/TraineesPage";
+
+export default function Page() {
+  return <TraineesPage />;
+}

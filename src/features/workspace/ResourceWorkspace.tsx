@@ -48,7 +48,19 @@ function IconButton({ title, onClick, className, disabled, children }: { title: 
   );
 }
 
-export default function ResourceWorkspace({ initial = 'institutions', only }: { initial?: string; only?: string[] }) {
+export interface WorkspaceExtras {
+  /** Treat the page as dedicated to one section: never show the Section switcher. */
+  lockSection?: boolean;
+  /** Preselect the parent record (e.g. the assessment whose questions are listed). */
+  parentId?: string;
+  title?: string;
+  subtitle?: string;
+  createLabel?: string;
+  emptyTitle?: string;
+  emptyHint?: string;
+}
+
+export default function ResourceWorkspace({ initial = 'institutions', only, lockSection, parentId, title, subtitle, createLabel, emptyTitle, emptyHint }: { initial?: string; only?: string[] } & WorkspaceExtras) {
   const user = useAppSelector((state) => state.auth.user);
   const allowed = (code: string) => Boolean(user?.permissions?.includes(code));
   const available = Object.entries(resources)
@@ -59,7 +71,14 @@ export default function ResourceWorkspace({ initial = 'institutions', only }: { 
   const resource = resources[key];
   const [rows, setRows] = useState<Row[]>([]);
   const [lookups, setLookups] = useState<Record<string, Row[]>>({});
-  const [parent, setParent] = useState('');
+  const [parent, setParent] = useState(parentId ?? '');
+  useEffect(() => {
+    if (parentId !== undefined) {
+      setParent(parentId);
+      setPage(1);
+      setLoading(true);
+    }
+  }, [parentId]);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -342,9 +361,9 @@ export default function ResourceWorkspace({ initial = 'institutions', only }: { 
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#CD7355]">{scopeText}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{resource.label}</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{title ?? resource.label}</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {total.toLocaleString()} {total === 1 ? 'record' : 'records'}
+            {subtitle ? `${subtitle} · ` : ''}{total.toLocaleString()} {total === 1 ? 'record' : 'records'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -355,14 +374,14 @@ export default function ResourceWorkspace({ initial = 'institutions', only }: { 
           {canCreate && (!resource.parent || parent) && (
             <Button onClick={() => openForm(null)}>
               <Plus className="mr-2 h-4 w-4" />
-              Create {singular.toLowerCase()}
+              {createLabel ?? `Create ${singular.toLowerCase()}`}
             </Button>
           )}
         </div>
       </header>
 
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        {available.length > 1 && (
+        {!lockSection && available.length > 1 && (
           <label className="min-w-48 space-y-1 text-xs font-medium text-slate-600">
             Section
             <select aria-label="Management section" className={INPUT} value={key} onChange={(event) => selectSection(event.target.value)}>
@@ -542,8 +561,9 @@ export default function ResourceWorkspace({ initial = 'institutions', only }: { 
                 ? `Select a ${resource.parent.label.toLowerCase()} to see its records.`
                 : search
                   ? 'No records match this search on the current page.'
-                  : 'No records in your scope yet.'}
+                  : emptyTitle ?? 'No records in your scope yet.'}
             </p>
+            {emptyHint && !(resource.parent && !parent) && !search && <p className="mt-1 text-xs text-slate-500">{emptyHint}</p>}
           </div>
         )}
       </div>

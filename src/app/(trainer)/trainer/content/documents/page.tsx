@@ -1,3 +1,6 @@
 "use client";
-import ResourceWorkspace from "@/features/workspace/ResourceWorkspace";
-export default function Page() { return <ResourceWorkspace initial="materials" />; }
+import MaterialsPage from "@/features/materials/MaterialsPage";
+
+export default function Page() {
+  return <MaterialsPage />;
+}

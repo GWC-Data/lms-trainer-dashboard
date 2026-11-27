@@ -4,6 +4,7 @@ import React from "react";
 import { useAppSelector } from "@/store/hooks";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
+import AccountSecurity from "@/components/account/AccountSecurity";
 import { User, Mail, Shield, Building } from "lucide-react";
 
 export default function TrainerProfilePage() {
@@ -29,7 +30,7 @@ export default function TrainerProfilePage() {
         <CardHeader>
           <CardTitle>Account Details</CardTitle>
           <CardDescription>
-            Identity claims confirmed by TecQCertify authentication service.
+            Identity details from your TeqCertify account.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -69,13 +70,15 @@ export default function TrainerProfilePage() {
               <div>
                 <p className="text-xs text-muted-foreground">Assigned Institution</p>
                 <p className="text-sm font-semibold text-foreground">
-                  {user?.institutionName || user?.institutionId || "Unassigned"}
+                  {user?.institutions?.map((item) => item.name).join(", ") || user?.organizations?.map((item) => item.name).join(", ") || "No institution assigned"}
                 </p>
               </div>
             </div>
           </div>
         </CardContent>
       </Card>
+
+      <AccountSecurity />
     </div>
   );
 }

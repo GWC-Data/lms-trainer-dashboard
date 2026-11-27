@@ -1,5 +1,5 @@
 import { deduplicatedGet } from "./apiClient";
-import { cleanDisplayString } from "@/lib/utils";
+import { cleanDisplayString, sessionDateToYmd } from "@/lib/utils";
 import type {
   TrainerScheduleItem,
   TrainerScheduleParams,
@@ -31,11 +31,23 @@ export async function getTrainerScheduleApi(
     ? (res as TrainerScheduleResponse).data
     : [];
 
-  return rawItems.map((item) => ({
-    ...item,
-    courseName: cleanDisplayString(item.courseName || ""),
-    batchName: cleanDisplayString(item.batchName || ""),
-    title: cleanDisplayString(item.title || "Scheduled Session"),
-    description: item.description || "",
-  }));
+  // GET /attendance/sessions rows use sessionDate / startTime / endTime / topic /
+  // batchName / courseName; map them to the calendar's item shape.
+  return rawItems.map((raw) => {
+    const item = raw as TrainerScheduleItem & {
+      sessionDate?: string;
+      topic?: string | null;
+    };
+    return {
+      ...item,
+      date: sessionDateToYmd(item.date ?? item.sessionDate),
+      startTime: item.startTime ? String(item.startTime).slice(0, 5) : undefined,
+      endTime: item.endTime ? String(item.endTime).slice(0, 5) : undefined,
+      type: item.type || "class",
+      courseName: cleanDisplayString(item.courseName || ""),
+      batchName: cleanDisplayString(item.batchName || ""),
+      title: cleanDisplayString(item.title || item.topic || "Class session"),
+      description: item.description || "",
+    };
+  });
 }

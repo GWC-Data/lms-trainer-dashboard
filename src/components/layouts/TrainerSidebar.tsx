@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -23,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { toggleSidebar, setMobileDrawerOpen } from "@/store/slices/uiSlice";
 import { logoutThunk } from "@/store/slices/authSlice";
@@ -145,28 +145,9 @@ export function TrainerSidebar() {
               "flex items-center gap-2.5 overflow-hidden group",
               isCollapsed && "md:justify-center"
             )}
-            title="TecQCertify Trainer Portal"
+            title="TeqCertify Trainer Portal" aria-label="TeqCertify Trainer Portal – Dashboard"
           >
-            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-              <Image
-                src="/assets/favicon.png"
-                alt="TecQCertify Logo"
-                width={32}
-                height={32}
-                className="h-8 w-8 object-contain drop-shadow-xs"
-                priority
-              />
-            </div>
-            {(!isCollapsed || isMobileOpen) && (
-              <div className="flex flex-col min-w-0">
-                <span className="font-bol6 text-[15px] tracking-tight text-[#233047] leading-none">
-                  TECQCERTIFY
-                </span>
-                <span className="text-[9px] font-bold text-[#DE896A] tracking-[0.18em] uppercase mt-1 leading-none">
-                  TRAINER PORTAL
-                </span>
-              </div>
-            )}
+            <BrandLogo collapsed={isCollapsed && !isMobileOpen} portalLabel="Trainer Portal" height={30} />
           </Link>
 
           {/* Close button for mobile drawer */}
@@ -184,7 +165,7 @@ export function TrainerSidebar() {
           {NAV_SECTIONS.map((section, idx) => (
             <div key={idx} className={cn(idx > 0 && (isCollapsed ? "mt-1.5" : "mt-2.5"))}>
               {section.label && !isCollapsed && (
-                <p className="px-3 pb-1 pt-1 text-[9.5px] font-bold uppercase tracking-wider text-[#A49288]">
+                <p className="px-3 pb-1 pt-1 text-[9.5px] font-bold r text-[#A49288]">
                   {section.label}
                 </p>
               )}
@@ -211,7 +192,7 @@ export function TrainerSidebar() {
                       >
                         <Icon className="h-4 w-4 shrink-0 group-hover:scale-105 transition-transform" />
                         {(!isCollapsed || isMobileOpen) && (
-                          <span className="text-[12.5px] tracking-tight">{item.label}</span>
+                          <span className="text-[13px] tracking-tight">{item.label}</span>
                         )}
                       </Link>
                     </li>
@@ -263,28 +244,28 @@ export function TrainerSidebar() {
 
       {/* Logout Confirmation Dialog */}
       <Dialog open={showLogoutConfirm} onOpenChange={setShowLogoutConfirm}>
-        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-[420px] p-6 rounded-2xl border border-[#F5E2DA] bg-white shadow-xl">
+        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-[420px] p-6 rounded-2xl border border-border bg-card shadow-xl">
           <div className="flex items-start gap-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FBECE7] text-[#DE896A]">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <LogOut className="h-5 w-5" />
             </div>
             <div className="space-y-1 pr-6">
-              <DialogTitle className="text-base font-bold text-[#3A2A22]">
+              <DialogTitle className="text-base font-bold text-foreground">
                 Are you sure you want to logout?
               </DialogTitle>
-              <DialogDescription className="text-xs text-[#8C7A70] leading-relaxed">
-                You will be signed out of your TecQCertify Trainer session.
+              <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
+                You will be signed out of your TeqCertify Trainer session.
               </DialogDescription>
             </div>
           </div>
 
-          <DialogFooter className="mt-6 flex flex-row items-center justify-end gap-2.5">
+          <div className="mt-6 flex flex-row items-center justify-end gap-2.5">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => setShowLogoutConfirm(false)}
-              className="h-9 px-4 rounded-xl border-[#F0DED4] text-xs font-semibold text-[#6B5A52] hover:bg-[#FDF7F5] hover:text-[#3A2A22] cursor-pointer"
+              className="h-9 px-4 rounded-xl text-xs font-semibold text-foreground hover:bg-muted"
             >
               Cancel
             </Button>
@@ -292,12 +273,12 @@ export function TrainerSidebar() {
               type="button"
               size="sm"
               onClick={handleLogout}
-              className="h-9 px-4 rounded-xl bg-[#DE896A] text-xs font-semibold text-white shadow-sm shadow-[#DE896A]/30 hover:bg-[#D47A5A] active:bg-[#C26D4D] cursor-pointer"
+              className="h-9 px-4 rounded-xl bg-primary text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90"
             >
               <LogOut className="mr-1.5 h-3.5 w-3.5" />
               Logout
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </>

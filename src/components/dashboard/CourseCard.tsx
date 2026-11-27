@@ -24,7 +24,7 @@ export function CourseCard({ courses, className }: CourseCardProps) {
   return (
     <Card
       className={cn(
-        "w-full min-w-0 max-w-full rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white shadow-xs overflow-hidden flex flex-col justify-between",
+        "w-full min-w-0 max-w-full rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white shadow-xs overflow-hidden flex flex-col",
         className
       )}
     >

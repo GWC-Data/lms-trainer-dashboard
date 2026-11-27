@@ -84,6 +84,14 @@ export const restoreSessionThunk = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const data = await authApi.restoreSession();
+      // The refresh cookie is host-only ("localhost") and browsers ignore the port, so the Trainee portal's cookie reaches
+      // this app too. Such a session is not ours: drop the token it just issued WITHOUT calling /auth/logout (that would end
+      // the Trainee's session) and start from a clean, signed-out login page.
+      const restoredRole = String((data.user as { role?: unknown } | undefined)?.role ?? "").toUpperCase();
+      if (restoredRole && !["TRAINER", "ADMIN", "SUPER_ADMIN"].includes(restoredRole)) {
+        setApiClientToken(null);
+        return rejectWithValue({ foreignRole: true } as never);
+      }
       return data;
     } catch (err) {
       const { errorInfo } = categorizeApiError(err, "/auth/refresh");

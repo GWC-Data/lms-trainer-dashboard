@@ -15,7 +15,7 @@ export const DialogOverlay = React.forwardRef<
   <RadixDialog.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-black/40 backdrop-blur-xs data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -32,13 +32,13 @@ export const DialogContent = React.forwardRef<
     <RadixDialog.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 max-h-[85vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto no-scrollbar rounded-2xl border border-[#F5E2DA] bg-white p-6 shadow-lg shadow-black/10 focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+        "fixed left-1/2 top-1/2 z-50 flex flex-col max-h-[90dvh] w-[calc(100%-2rem)] max-w-[720px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-card shadow-2xl shadow-black/15 focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
         className
       )}
       {...props}
     >
       {children}
-      <RadixDialog.Close className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-lg text-[#8C7A70] hover:bg-[#FBECE7] hover:text-[#DE896A] focus:outline-none">
+      <RadixDialog.Close className="absolute right-4 top-4.5 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </RadixDialog.Close>
@@ -51,7 +51,15 @@ export function DialogHeader({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("mb-4 space-y-1 pr-6", className)} {...props} />;
+  return (
+    <div
+      className={cn(
+        "flex flex-col space-y-1 px-5 py-4 sm:px-6 sm:py-5 border-b border-border shrink-0 pr-12 text-left bg-card",
+        className
+      )}
+      {...props}
+    />
+  );
 }
 
 export const DialogTitle = React.forwardRef<
@@ -60,7 +68,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDialog.Title
     ref={ref}
-    className={cn("text-lg font-bold text-[#3A2A22]", className)}
+    className={cn("text-modal-title font-semibold text-foreground tracking-tight", className)}
     {...props}
   />
 ));
@@ -72,11 +80,26 @@ export const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDialog.Description
     ref={ref}
-    className={cn("text-sm text-[#8C7A70]", className)}
+    className={cn("text-sm text-muted-foreground leading-normal mt-0.5", className)}
     {...props}
   />
 ));
 DialogDescription.displayName = RadixDialog.Description.displayName;
+
+export function DialogBody({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn(
+        "flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-5",
+        className
+      )}
+      {...props}
+    />
+  );
+}
 
 export function DialogFooter({
   className,
@@ -84,7 +107,10 @@ export function DialogFooter({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("mt-6 flex items-center justify-end gap-3", className)}
+      className={cn(
+        "flex items-center justify-end gap-2.5 px-5 py-3.5 sm:px-6 sm:py-4 border-t border-border shrink-0 bg-secondary/30",
+        className
+      )}
       {...props}
     />
   );

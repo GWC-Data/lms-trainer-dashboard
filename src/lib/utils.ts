@@ -29,3 +29,11 @@ export function triggerDownload(url: string, filename: string): void {
   a.click();
   a.remove();
 }
+
+
+import { dateOnly } from "@/lib/dateOnly";
+
+/** Calendar day (YYYY-MM-DD) of a backend date-only value; see lib/dateOnly.ts. */
+export function sessionDateToYmd(value?: string | null): string {
+  return dateOnly(value);
+}

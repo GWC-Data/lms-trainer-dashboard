@@ -107,21 +107,43 @@ export interface SelectTriggerProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   className?: string;
   children?: React.ReactNode;
+  invalid?: boolean;
+  error?: boolean;
+  describedBy?: string;
 }
 
 export const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
-  ({ className, children, ...props }, ref) => {
+  (
+    {
+      className,
+      children,
+      invalid,
+      error,
+      describedBy,
+      "aria-invalid": ariaInvalidProp,
+      "aria-describedby": ariaDescribedbyProp,
+      ...props
+    },
+    ref
+  ) => {
     const ctx = useContext(SelectContext);
     if (!ctx) throw new Error("SelectTrigger must be used inside Select");
+
+    const isInvalid = Boolean(invalid ?? error);
+    const computedAriaDescribedby = ariaDescribedbyProp ?? describedBy;
 
     return (
       <button
         ref={ref}
         type="button"
+        aria-expanded={ctx.open}
         disabled={ctx.disabled}
         onClick={() => ctx.setOpen(!ctx.open)}
+        aria-describedby={computedAriaDescribedby}
+        data-invalid={isInvalid ? "true" : undefined}
         className={cn(
-          "flex h-10 w-full items-center justify-between rounded-xl border border-[#F0EAE6] bg-white px-3 py-2 text-xs font-semibold text-[#233047] shadow-xs placeholder:text-[#B7A79D] focus:border-[#DE896A] focus:outline-none focus:ring-2 focus:ring-[#DE896A]/20 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 transition-all",
+          "flex h-control w-full items-center justify-between rounded-lg border border-input bg-card px-3 py-1.5 text-control text-foreground shadow-xs placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 transition-all",
+          isInvalid && "border-destructive focus:ring-destructive",
           className
         )}
         {...props}

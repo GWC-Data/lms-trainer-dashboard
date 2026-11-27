@@ -7,7 +7,6 @@ import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { UnauthorizedState } from "@/components/common/UnauthorizedState";
-import { fetchTrainerDashboardThunk } from "@/store/slices/trainerDashboardSlice";
 
 export default function TrainerLayout({
   children,
@@ -29,24 +28,7 @@ export default function TrainerLayout({
     }
   }, [status, isBootstrapping, router]);
 
-  // Fetch trainer dashboard metrics once on layout mount for authenticated trainer
-  useEffect(() => {
-    if (status === "SUCCESS" && user) {
-      dispatch(fetchTrainerDashboardThunk(false));
-    }
-  }, [status, user, dispatch]);
 
-  // Listen for schedule/calendar changes to automatically invalidate and refetch dashboard data
-  useEffect(() => {
-    const handleScheduleUpdate = () => {
-      dispatch(fetchTrainerDashboardThunk(true));
-    };
-
-    window.addEventListener("lms:schedule-updated", handleScheduleUpdate);
-    return () => {
-      window.removeEventListener("lms:schedule-updated", handleScheduleUpdate);
-    };
-  }, [dispatch]);
 
   if (!mounted || isBootstrapping) {
     return <PageLoader label="Verifying trainer credentials..." />;

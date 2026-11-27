@@ -9,6 +9,8 @@ export interface Resource {
   updatePath?: string; deletePath?: string; createPath?: string; parent?: { label: string; source: string };
   updateMethod?: 'put' | 'patch';
   createPermission?: string; updatePermission?: string; deletePermission?: string;
+  /** Backend supports ?search= (min 2 chars) for this list. */ searchable?: boolean;
+  /** Dedicated detail page, :id is the row id. */ detailPath?: string;
   noCreate?: boolean; noUpdate?: boolean; noDelete?: boolean; deleteStatus?: string;
   filters?: { key: string; label: string; source?: string; options?: readonly string[] }[];
 }
@@ -50,3 +52,8 @@ export const labelFor = (key: string) => key.replace(/([A-Z])/g,' $1').replace(/
 
 resources.trainees={label:'Assigned trainees',path:'/trainees',permission:'trainee',columns:['registrationNumber','firstName','lastName','email','institutionName','overallProgressPct','attendancePct','status'],noCreate:true,noUpdate:true,noDelete:true,fields:[],filters:[{key:'batchId',label:'Batch',source:'/batches'}]};
 resources.batches.filters=[{key:'courseId',label:'Course',source:'/courses'}];
+
+resources.courses.searchable=true; resources.courses.detailPath='/trainer/courses/:id';
+resources.batches.searchable=true; resources.batches.detailPath='/trainer/batches/:id';
+resources.trainees.searchable=true;
+resources.enrollments.searchable=true;

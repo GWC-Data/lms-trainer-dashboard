@@ -1,3 +1,6 @@
 "use client";
-import ResourceWorkspace from "@/features/workspace/ResourceWorkspace";
-export default function Page() { return <ResourceWorkspace initial="assessments" />; }
+import AssessmentsPage from "@/features/assessments/AssessmentsPage";
+
+export default function Page() {
+  return <AssessmentsPage kind="QUIZ" />;
+}

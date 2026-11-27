@@ -130,7 +130,7 @@ function SetPasswordContent() {
         </div>
         <CardTitle className="text-xl font-bold">
           {isSuccess
-            ? "Welcome to TecQCertify"
+            ? "Welcome to TeqCertify"
             : !tokenValid
             ? "Invalid Activation Link"
             : "Set Account Password"}

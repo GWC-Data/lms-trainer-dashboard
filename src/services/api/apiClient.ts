@@ -122,6 +122,14 @@ apiClient.interceptors.response.use(
           refreshResponse.data?.accessToken ||
           refreshResponse.data?.data?.accessToken;
 
+        const refreshedRole = String(
+          refreshResponse.data?.user?.role ?? refreshResponse.data?.data?.user?.role ?? ""
+        ).toUpperCase();
+        if (newAccessToken && refreshedRole && !["TRAINER", "ADMIN", "SUPER_ADMIN"].includes(refreshedRole)) {
+          // The shared browser cookie now belongs to another portal's account: end this tab's session locally only.
+          throw new Error("The browser session belongs to a different portal.");
+        }
+
         if (newAccessToken) {
           setApiClientToken(newAccessToken);
           processQueue(null, newAccessToken);

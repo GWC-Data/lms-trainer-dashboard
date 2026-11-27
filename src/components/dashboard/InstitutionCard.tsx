@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Building2 } from "lucide-react";
-import { apiClient } from "@/services/api/apiClient";
+import { useAppSelector } from "@/store/hooks";
 
 interface AssignedInstitution {
   id: string;
@@ -22,23 +22,8 @@ interface InstitutionCardProps {
  * already scoped by the server, so this card only presents the two figures.
  */
 export function InstitutionCard({ studentCount }: InstitutionCardProps) {
-  const [institution, setInstitution] = useState<AssignedInstitution | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiClient
-      .get("/auth/me")
-      .then((response) => {
-        const list: AssignedInstitution[] = response.data?.data?.institutions ?? [];
-        if (!cancelled && list.length > 0) setInstitution(list[0]);
-      })
-      .catch(() => {
-        /* Supplementary card: the dashboard works without it. */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Already loaded by the session restore (/auth/me): no second request.
+  const institution = useAppSelector((state) => state.auth.user?.institutions?.[0]) ?? null;
 
   if (!institution) return null;
 
@@ -51,7 +36,7 @@ export function InstitutionCard({ studentCount }: InstitutionCardProps) {
         <Building2 className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8C7A70]">Your institution</p>
+        <p className="text-[11px] font-semibold text-[#8C7A70]">Your institution</p>
         <p className="truncate text-sm font-semibold text-[#2E1F18]" title={institution.name}>
           {institution.name}
         </p>
