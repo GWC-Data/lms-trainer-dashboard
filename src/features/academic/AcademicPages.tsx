@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { BookOpen, Boxes, Layers } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import ListPage from "@/components/data/ListPage";
 import { col } from "@/features/detail/columns";
@@ -22,21 +23,21 @@ export function CoursesPage() {
         col("categoryName", "Category"), col("deliveryMode", "Delivery", "enum"), col("durationHours", "Hours", "number"),
         col("moduleCount", "Modules", "number"), col("batchCount", "Your batches", "number"), col("status", "Status", "status"),
       ]}
-      emptyTitle="No courses assigned" emptyHint="Courses appear here when one of your batches is linked to them."
+      emptyTitle="No courses assigned" emptyHint="Courses appear here when one of your batches is linked to them." emptyIcon={BookOpen}
       actions={(row) => openLink("/trainer/courses", row, String(row.name))}
     />
   );
 }
 
 export function BatchesPage() {
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const canReadCourses = useAppSelector((state) => Boolean(state.auth.user?.permissions?.includes("course:read")));
   const [courses, setCourses] = useState<Row[]>([]);
   useEffect(() => {
-    if (!permissions.includes("course:read")) return;
+    if (!canReadCourses) return;
     let cancelled = false;
     listAll("/courses").then((rows) => { if (!cancelled) setCourses(rows); }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [permissions]);
+  }, [canReadCourses]);
   return (
     <ListPage
       title="Batches" subtitle="Batches assigned to you." permission="batch:read" path="/batches"
@@ -47,22 +48,22 @@ export function BatchesPage() {
         col("courseName", "Course"), col("institutionName", "Institution"), col("startDate", "Starts", "date"), col("endDate", "Ends", "date"),
         col("enrolledCount", "Trainees", "number"), col("status", "Status", "status"),
       ]}
-      emptyTitle="No batches assigned" emptyHint="You will see a batch once an administrator assigns you to it."
+      emptyTitle="No batches assigned" emptyHint="You will see a batch once an administrator assigns you to it." emptyIcon={Layers}
       actions={(row) => openLink("/trainer/batches", row, String(row.name))}
     />
   );
 }
 
 export function ModulesPage() {
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const canReadCourses = useAppSelector((state) => Boolean(state.auth.user?.permissions?.includes("course:read")));
   const [courses, setCourses] = useState<Row[]>([]);
   const [courseId, setCourseId] = useState("");
   useEffect(() => {
-    if (!permissions.includes("course:read")) return;
+    if (!canReadCourses) return;
     let cancelled = false;
     listAll("/courses").then((rows) => { if (!cancelled) { setCourses(rows); setCourseId((current) => current || (rows.length === 1 ? String(rows[0].id) : "")); } }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [permissions]);
+  }, [canReadCourses]);
   return (
     <ListPage
       title="Course modules" subtitle="The modules of a course, in teaching order." permission="module:read"
@@ -71,10 +72,11 @@ export function ModulesPage() {
       caption="Course modules"
       emptyTitle={courseId ? "No modules for this course" : "Select a course"}
       emptyHint={courseId ? "Modules are created by your administrator and will appear here once published." : "Choose a course to see its modules."}
+      emptyIcon={Boxes}
     >
       <div>
         <label htmlFor="m-course-select" className="mb-1.5 block text-xs font-medium text-muted-foreground">Course</label>
-        <select id="m-course-select" className="h-control min-w-56 rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={courseId} onChange={(event) => setCourseId(event.target.value)}>
+        <select id="m-course-select" className="h-control min-w-56 rounded-xl border border-[#F1E4DC] bg-white px-3 text-control text-[#1E293B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15" value={courseId} onChange={(event) => setCourseId(event.target.value)}>
           <option value="">Select a course</option>
           {courses.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}
         </select>

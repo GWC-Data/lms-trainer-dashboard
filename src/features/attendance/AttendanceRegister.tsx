@@ -130,7 +130,7 @@ export default function AttendanceRegister({ canMark, sessionId, onSessionChange
           <div className="max-h-[28rem] overflow-auto">
             <table className="w-full min-w-[480px] text-left text-sm">
               <caption className="sr-only">Trainee attendance for the selected session</caption>
-              <thead className="sticky top-0 bg-secondary/80 text-xs font-semibold text-muted-foreground backdrop-blur"><tr><th scope="col" className="px-4 py-2.5">Trainee</th><th scope="col" className="px-4 py-2.5">Registration no.</th><th scope="col" className="px-4 py-2.5">Attendance</th></tr></thead>
+              <thead className="sticky top-0 bg-[#FFF1E8]/90 text-[15px] font-semibold text-[#1E293B] backdrop-blur"><tr><th scope="col" className="px-4 py-3">Trainee</th><th scope="col" className="px-4 py-3">Registration no.</th><th scope="col" className="px-4 py-3">Attendance</th></tr></thead>
               <tbody>
                 {loading ? Array.from({ length: 4 }, (_, i) => <tr key={i} className="border-t border-border"><td colSpan={3} className="px-4 py-3"><div className="h-3.5 w-1/2 animate-pulse rounded bg-secondary" /></td></tr>)
                   : shown.map((row) => {

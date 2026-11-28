@@ -15,7 +15,14 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
   // batches list. Map it to the TrainerDashboardResponse the screen renders.
   // Schedule and at-risk trainees are not provided by the v1 overview yet, so
   // they are empty rather than invented.
-  const v1 = await deduplicatedGet<{ data: any }>("/dashboard/overview");
+  // Fetch overview and upcoming class sessions in parallel since they are independent.
+  const today = sessionDateToYmd(new Date().toISOString());
+  const [v1, sres] = await Promise.all([
+    deduplicatedGet<{ data: any }>("/dashboard/overview"),
+    deduplicatedGet<{ data?: any[] }>(
+      `/attendance/sessions?startDate=${today}&limit=50`
+    ).catch(() => null),
+  ]);
   const d = v1?.data ?? {};
   const n = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
   const batches: any[] = Array.isArray(d.batches) ? d.batches : [];
@@ -29,18 +36,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
     byCourse.set(key, row);
   }
 
-  // Upcoming class sessions come from GET /attendance/sessions (the trainer's
-  // scope is applied server-side). A failure here must not hide the overview.
-  const today = sessionDateToYmd(new Date().toISOString());
-  let sessions: any[] = [];
-  try {
-    const sres = await deduplicatedGet<{ data?: any[] }>(
-      `/attendance/sessions?startDate=${today}&limit=50`
-    );
-    sessions = Array.isArray(sres?.data) ? sres.data : [];
-  } catch {
-    sessions = [];
-  }
+  const sessions: any[] = Array.isArray(sres?.data) ? sres.data : [];
   const upcoming = sessions
     .map((x) => ({ x, date: sessionDateToYmd(x.sessionDate) }))
     .filter((e) => e.date >= today && e.x.status !== "CLOSED")

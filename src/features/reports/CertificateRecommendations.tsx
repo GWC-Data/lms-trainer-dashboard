@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Award } from 'lucide-react';
 import { listAll, mutate } from '@/features/workspace/api';
 import { getApiErrorMessage } from '@/features/workspace/errors';
 import { apiClient as api } from '@/services/api/apiClient';
@@ -26,6 +27,12 @@ export default function CertificateRecommendations() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const isMounted = useRef(true);
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => { isMounted.current = false; };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -34,10 +41,15 @@ export default function CertificateRecommendations() {
         listAll('/enrollments', { enrollmentStatus: 'ACTIVE' }),
         canReadRequests ? listAll('/certificates/requests') : Promise.resolve([] as Row[]),
       ]);
+      if (!isMounted.current) return;
       setEnrollments(rows);
       setRequests(new Map(reqs.map(r => [String(r.enrollmentId), String(r.status)])));
-    } catch (cause) { setError(getApiErrorMessage(cause, 'Unable to load enrolled trainees.')); }
-    finally { setLoading(false); }
+    } catch (cause) {
+      if (isMounted.current) setError(getApiErrorMessage(cause, 'Unable to load enrolled trainees.'));
+    }
+    finally {
+      if (isMounted.current) setLoading(false);
+    }
   }, [canReadRequests]);
   useEffect(() => { if (canRecommend) void load(); else setLoading(false); }, [load, canRecommend]);
 
@@ -45,9 +57,13 @@ export default function CertificateRecommendations() {
     setBusy(id); setError(''); setNotice('');
     try {
       const response = await api.get<{ data: Eligibility }>(`/certificates/eligibility/${encodeURIComponent(id)}`);
-      setChecks(prev => ({ ...prev, [id]: response.data.data }));
-    } catch (cause) { setError(getApiErrorMessage(cause, 'Unable to check eligibility.')); }
-    finally { setBusy(''); }
+      if (isMounted.current) setChecks(prev => ({ ...prev, [id]: response.data.data }));
+    } catch (cause) {
+      if (isMounted.current) setError(getApiErrorMessage(cause, 'Unable to check eligibility.'));
+    }
+    finally {
+      if (isMounted.current) setBusy('');
+    }
   };
   const recommend = async (row: Row) => {
     const id = String(row.id);
@@ -68,16 +84,16 @@ export default function CertificateRecommendations() {
       <p className="text-sm text-muted-foreground">Check each active trainee against the course attendance and score requirements, then recommend those who are eligible. Approval and issuing are done by an administrator.</p>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
-      <div className="overflow-auto rounded-xl border border-border bg-card shadow-xs">
+      <div className="overflow-auto rounded-2xl border border-[#F1E4DC] bg-white shadow-[0_2px_10px_rgba(0,0,0,0.04)]">
         <table className="w-full text-left text-sm">
-          <thead className="bg-secondary text-helper text-muted-foreground"><tr>
+          <thead className="bg-[#FFF1E8]/80 text-[15px] font-semibold text-[#1E293B]"><tr>
             {['Trainee', 'Batch', 'Course', 'Request', 'Eligibility', 'Action'].map(h => <th key={h} className="whitespace-nowrap px-4 py-3 font-semibold">{h}</th>)}
           </tr></thead>
           <tbody>
             {enrollments.map(row => {
               const id = String(row.id); const result = checks[id]; const request = requests.get(id);
               return (
-                <tr key={id} className="border-t border-border align-top">
+                <tr key={id} className="border-t border-[#F1E4DC]/70 align-top transition-colors hover:bg-[#FFF7F2]/70">
                   <td className="px-4 py-3 font-medium text-foreground">{String(row.traineeName ?? '—')}</td>
                   <td className="px-4 py-3">{String(row.batchName ?? '—')}</td>
                   <td className="px-4 py-3">{String(row.courseName ?? '—')}</td>
@@ -103,8 +119,14 @@ export default function CertificateRecommendations() {
             })}
           </tbody>
         </table>
-        {loading ? <p role="status" className="p-6 text-sm text-muted-foreground">Loading…</p> : enrollments.length === 0 && (
-          <div className="px-6 py-12 text-center"><p className="text-sm font-semibold text-foreground">No active enrollments</p><p className="mx-auto mt-1 max-w-md text-helper text-muted-foreground">Trainees appear here once they are enrolled in one of your batches.</p></div>
+        {loading ? <p role="status" className="p-6 text-sm text-[#64748B]">Loading…</p> : enrollments.length === 0 && (
+          <div className="flex flex-col items-center px-6 py-12 text-center">
+            <span className="mb-3.5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FFF1E8] text-[#EA580C]">
+              <Award className="h-8 w-8 stroke-[1.75]" aria-hidden="true" />
+            </span>
+            <p className="text-[16px] font-bold text-[#1E293B]">No active enrollments</p>
+            <p className="mx-auto mt-1 max-w-md text-helper text-[#64748B]">Trainees appear here once they are enrolled in one of your batches.</p>
+          </div>
         )}
       </div>
     </section>

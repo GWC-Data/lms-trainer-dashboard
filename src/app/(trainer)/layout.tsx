@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
+import { TrainerPortalBackground } from "@/components/layouts/TrainerPortalBackground";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { UnauthorizedState } from "@/components/common/UnauthorizedState";
 
@@ -64,12 +65,13 @@ export default function TrainerLayout({
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#FFF8F6]">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#FFFCFA]">
       <TrainerSidebar />
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <TrainerTopbar />
-        <main className="relative flex-1 overflow-hidden">
-          <div className="h-full overflow-y-auto overflow-x-hidden px-3 sm:px-4.5 lg:px-6 py-3 sm:py-4">
+        <main className="relative min-h-0 flex-1 overflow-hidden bg-[#FFFCFA]">
+          <TrainerPortalBackground />
+          <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden overscroll-contain px-4 sm:px-6 py-5">
             <div className="mx-auto max-w-[1536px] min-w-0">{children}</div>
           </div>
         </main>

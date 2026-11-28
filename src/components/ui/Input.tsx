@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface InputProps
@@ -26,16 +27,35 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const computedAriaInvalid = ariaInvalidProp ?? (isInvalid ? true : undefined);
     const computedAriaDescribedby = ariaDescribedbyProp ?? describedBy;
 
+    const baseClasses = cn(
+      "flex h-control w-full border border-[#F1E4DC] bg-white py-1.5 text-control text-[#1E293B] ring-offset-background file:border-0 file:bg-transparent file:text-control file:font-medium placeholder:text-[#64748B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15 disabled:cursor-not-allowed disabled:opacity-50 transition-colors",
+      type === "search" ? "rounded-full pl-9 pr-4 shadow-[0_1px_4px_rgba(0,0,0,0.03)]" : "rounded-xl px-3.5",
+      isInvalid && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
+      className
+    );
+
+    if (type === "search") {
+      return (
+        <div className="relative flex w-full items-center">
+          <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#64748B]" aria-hidden="true" />
+          <input
+            type={type}
+            aria-invalid={computedAriaInvalid}
+            aria-describedby={computedAriaDescribedby}
+            className={baseClasses}
+            ref={ref}
+            {...props}
+          />
+        </div>
+      );
+    }
+
     return (
       <input
         type={type}
         aria-invalid={computedAriaInvalid}
         aria-describedby={computedAriaDescribedby}
-        className={cn(
-          "flex h-control w-full rounded-lg border border-input bg-card px-3 py-1.5 text-control text-foreground ring-offset-background file:border-0 file:bg-transparent file:text-control file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 transition-colors",
-          isInvalid && "border-destructive focus-visible:ring-destructive",
-          className
-        )}
+        className={baseClasses}
         ref={ref}
         {...props}
       />

@@ -24,20 +24,20 @@ export function CourseCard({ courses, className }: CourseCardProps) {
   return (
     <Card
       className={cn(
-        "w-full min-w-0 max-w-full rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white shadow-xs overflow-hidden flex flex-col",
+        "h-full w-full min-w-0 max-w-full rounded-2xl border border-[#F2DED2] bg-white shadow-[0_2px_10px_rgba(23,43,69,0.05)] overflow-hidden flex flex-col",
         className
       )}
     >
-      <CardHeader className="flex flex-row items-center justify-between border-b border-[#F5E2DA]/80 px-3.5 sm:px-5 py-3 bg-[#FFFDFB]">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FBECE7] text-[#DE896A]">
+      <CardHeader className="flex flex-row items-center justify-between border-b border-[#F2DED2]/80 px-5 py-3.5 bg-white">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF1E8] text-[#F36B16]">
             <BookOpen className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <CardTitle className="text-sm sm:text-base font-bold text-[#2E1F18] truncate">
+            <CardTitle className="text-[17px] font-semibold text-[#172B45] truncate">
               Courses
             </CardTitle>
-            <p className="text-[11px] sm:text-[11.5px] text-[#8C7A70] truncate">
+            <p className="text-xs text-[#64748B] truncate">
               Assigned courses across delivery modes
             </p>
           </div>

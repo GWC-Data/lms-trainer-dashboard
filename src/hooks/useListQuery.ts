@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiClient } from "@/services/api/apiClient";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { parseApiError } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 
@@ -32,20 +32,26 @@ export function useListQuery(path: string, params: Record<string, string | numbe
   useEffect(() => {
     if (!enabled) { setState((prev) => ({ ...prev, rows: [], loading: false, error: "" })); return; }
     const id = ++latest.current;
+    let cancelled = false;
     setState((prev) => ({ ...prev, loading: true, error: "" }));
     const clean = Object.fromEntries(Object.entries(JSON.parse(key) as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== ""));
-    apiClient.get(path, { params: { ...clean, page, limit } })
-      .then((response) => {
-        if (id !== latest.current) return;
-        const data = response.data?.data;
+    deduplicatedGet<{ data?: Row[]; pagination?: { page?: number; totalPages?: number; totalRecords?: number } }>(path, {
+      params: { ...clean, page, limit },
+    })
+      .then((payload) => {
+        if (cancelled || id !== latest.current) return;
+        const data = payload?.data;
         if (!Array.isArray(data)) throw new Error("unexpected list");
-        const meta = response.data?.pagination ?? {};
+        const meta = payload?.pagination ?? {};
         setState({ rows: data, page: Number(meta.page ?? page), totalPages: Math.max(1, Number(meta.totalPages ?? 1)), totalRecords: Number(meta.totalRecords ?? data.length), loading: false, error: "" });
       })
       .catch((cause) => {
-        if (id !== latest.current) return;
+        if (cancelled || id !== latest.current) return;
         setState((prev) => ({ ...prev, rows: [], loading: false, error: parseApiError(cause, "Unable to load records.").message }));
       });
+    return () => {
+      cancelled = true;
+    };
   }, [path, key, page, limit, enabled, tick]);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);

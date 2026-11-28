@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, Check } from "lucide-react";
-import { apiClient } from "@/services/api/apiClient";
+import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
 import { parseApiError } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -36,16 +36,32 @@ export function TrainerNotificationMenu() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const lastLoadedAt = useRef(0);
+  const isMounted = useRef(true);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+
+  const load = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && lastLoadedAt.current > 0 && now - lastLoadedAt.current < 15000) {
+      return;
+    }
+
     try {
-      // Parallel fetch: notifications list and dedicated unread count endpoint
-      const [feedResponse, countResponse] = await Promise.all([
-        apiClient.get("/notifications", { params: { limit: 20 } }),
-        apiClient.get("/notifications/unread-count").catch(() => null),
+      // Parallel, deduplicated fetch: coalesces Strict Mode double-mounts and concurrent calls
+      const [feedData, countData] = await Promise.all([
+        deduplicatedGet<{ data?: Record<string, unknown>[] }>("/notifications", { params: { limit: 20 } }),
+        deduplicatedGet<{ data?: { unread?: number } }>("/notifications/unread-count").catch(() => null),
       ]);
+      if (!isMounted.current) return;
 
-      const rows = feedResponse.data?.data;
+      lastLoadedAt.current = Date.now();
+      const rows = feedData?.data;
       const parsedItems: Item[] = Array.isArray(rows)
         ? rows.map((row: Record<string, unknown>) => ({
             id: String(row.id),
@@ -60,17 +76,20 @@ export function TrainerNotificationMenu() {
 
       setItems(parsedItems);
 
-      if (countResponse?.data?.data?.unread !== undefined) {
-        setUnreadCount(Number(countResponse.data.data.unread));
+      if (countData?.data?.unread !== undefined) {
+        setUnreadCount(Number(countData.data.unread));
       } else {
         setUnreadCount(parsedItems.filter((item) => item.unread).length);
       }
 
       setError("");
     } catch (cause) {
+      if (!isMounted.current) return;
       setError(parseApiError(cause, "Could not load notifications.").message);
     } finally {
-      setLoading(false);
+      if (isMounted.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -80,7 +99,7 @@ export function TrainerNotificationMenu() {
 
   // Only a write to notifications themselves is relevant to the bell; other writes no longer reload it.
   useEffect(() => onDataChanged(() => {
-    void load();
+    void load(true);
   }, "/notifications"), [load]);
 
   const markRead = (id: string) => {
@@ -88,13 +107,15 @@ export function TrainerNotificationMenu() {
       prev.map((item) => (item.id === id ? { ...item, unread: false } : item))
     );
     setUnreadCount((prev) => Math.max(0, prev - 1));
-    void apiClient.put(`/notifications/${encodeURIComponent(id)}/read`).catch(() => void load());
+    lastLoadedAt.current = Date.now();
+    void apiClient.put(`/notifications/${encodeURIComponent(id)}/read`).catch(() => void load(true));
   };
 
   const markAll = () => {
     setItems((prev) => prev.map((item) => ({ ...item, unread: false })));
     setUnreadCount(0);
-    void apiClient.put("/notifications/read-all").catch(() => void load());
+    lastLoadedAt.current = Date.now();
+    void apiClient.put("/notifications/read-all").catch(() => void load(true));
   };
 
   return (
@@ -141,7 +162,7 @@ export function TrainerNotificationMenu() {
               <p className="text-sm text-foreground">{error}</p>
               <button
                 type="button"
-                onClick={() => void load()}
+                onClick={() => void load(true)}
                 className="mt-2 text-xs font-semibold text-primary hover:underline cursor-pointer"
               >
                 Try again

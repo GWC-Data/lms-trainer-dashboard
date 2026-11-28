@@ -13,14 +13,14 @@ export default function TrainerProfilePage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF1E8] text-[#F36B16]">
           <User className="h-5 w-5" />
         </div>
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
+          <h1 className="text-2xl font-bold tracking-tight text-[#172B45] sm:text-page-title">
             Trainer Profile
           </h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-[#64748B]">
             Verified institutional identity and credentials.
           </p>
         </div>

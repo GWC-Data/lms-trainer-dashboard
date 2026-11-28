@@ -124,11 +124,11 @@ export function TrainerSidebar() {
 
       <aside
         className={cn(
-          "h-full shrink-0 flex-col border-r border-[#F0DED4] bg-white transition-all duration-300 z-50",
+          "h-screen shrink-0 flex-col border-r border-[#F2DED2] bg-white transition-[width,transform] duration-200 ease-out motion-reduce:transition-none z-50",
           isMobileOpen
             ? "fixed inset-y-0 left-0 flex w-64 max-w-[80vw] shadow-2xl translate-x-0"
             : "hidden md:flex md:static md:translate-x-0",
-          isCollapsed ? "md:w-16" : "md:w-56 lg:w-60"
+          isCollapsed ? "md:w-16" : "md:w-64"
         )}
       >
         {/* Brand Header */}
@@ -145,31 +145,31 @@ export function TrainerSidebar() {
               "flex items-center gap-2.5 overflow-hidden group",
               isCollapsed && "md:justify-center"
             )}
-            title="TeqCertify Trainer Portal" aria-label="TeqCertify Trainer Portal – Dashboard"
+            title="TeqCertify" aria-label="TeqCertify – Dashboard"
           >
-            <BrandLogo collapsed={isCollapsed && !isMobileOpen} portalLabel="Trainer Portal" height={30} />
+            <BrandLogo collapsed={isCollapsed && !isMobileOpen} height={30} />
           </Link>
 
           {/* Close button for mobile drawer */}
           <button
             onClick={closeMobile}
-            className="flex h-7.5 w-7.5 items-center justify-center rounded-lg text-[#B7A79D] hover:bg-[#FBECE7] hover:text-[#DE896A] md:hidden cursor-pointer"
+            className="flex h-7.5 w-7.5 items-center justify-center rounded-lg text-[#B7A79D] hover:bg-[#FFF1E8] hover:text-[#EA590A] md:hidden cursor-pointer"
             aria-label="Close sidebar"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Navigation items scroll area */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 pb-3 pt-2.5 space-y-0.5">
+        {/* Navigation items area */}
+        <nav className="flex-1 min-h-0 overflow-y-auto [&::-webkit-scrollbar]:hidden px-3 py-2">
           {NAV_SECTIONS.map((section, idx) => (
-            <div key={idx} className={cn(idx > 0 && (isCollapsed ? "mt-1.5" : "mt-2.5"))}>
-              {section.label && !isCollapsed && (
-                <p className="px-3 pb-1 pt-1 text-[9.5px] font-bold r text-[#A49288]">
+            <div key={idx} className={cn(idx > 0 && isCollapsed && "md:mt-3")}>
+              {section.label && (!isCollapsed || isMobileOpen) && (
+                <p className="mt-[18px] mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 [@media(max-height:800px)]:mt-2.5">
                   {section.label}
                 </p>
               )}
-              <ul className="space-y-0.5">
+              <ul className="space-y-2 [@media(max-height:800px)]:space-y-1">
                 {section.items.map((item) => {
                   const isActive =
                     pathname === item.href ||
@@ -182,17 +182,17 @@ export function TrainerSidebar() {
                         href={item.href}
                         onClick={closeMobile}
                         className={cn(
-                          "group flex items-center rounded-xl transition-all duration-150",
-                          isCollapsed ? "md:justify-center p-2" : "gap-2.5 px-3 py-1.5",
+                          "group flex items-center gap-3 h-10 px-3 rounded-xl text-[15px] font-medium transition-all duration-150 [@media(max-height:800px)]:h-8",
+                          isCollapsed && !isMobileOpen && "md:justify-center md:px-0",
                           isActive
-                            ? "bg-gradient-to-r from-[#DE896A] to-[#E59779] text-white font-semibold shadow-xs shadow-[#DE896A]/20"
-                            : "text-[#5C4A40] hover:bg-[#FDF3EE] hover:text-[#DE896A] font-medium"
+                            ? "bg-[linear-gradient(135deg,#F36B16_0%,#E85D0B_100%)] text-white font-semibold shadow-[0_2px_8px_rgba(243,107,22,0.22)]"
+                            : "text-[#172B45]/85 hover:bg-[#FFF1E8] hover:text-[#F36B16]"
                         )}
                         title={isCollapsed ? item.label : undefined}
                       >
-                        <Icon className="h-4 w-4 shrink-0 group-hover:scale-105 transition-transform" />
+                        <Icon className="h-5 w-5 shrink-0" />
                         {(!isCollapsed || isMobileOpen) && (
-                          <span className="text-[13px] tracking-tight">{item.label}</span>
+                          <span className="truncate">{item.label}</span>
                         )}
                       </Link>
                     </li>
@@ -204,39 +204,47 @@ export function TrainerSidebar() {
         </nav>
 
         {/* User Card & Collapse toggle Footer */}
-        <div className={cn("p-2.5 shrink-0 border-t border-[#F5E2DA]", isCollapsed ? "px-1.5" : "px-2.5")}>
+        <div
+          className={cn(
+            "shrink-0 border-t border-[#F5E2DA] px-3 pb-3 pt-2",
+            isCollapsed && !isMobileOpen && "md:px-1.5"
+          )}
+        >
           <div
             className={cn(
-              "flex items-center rounded-xl border border-[#F5E2DA] bg-[#FFFBF9] p-2 transition-all shadow-xs",
-              isCollapsed ? "flex-col gap-2 justify-center py-2" : "gap-2.5"
+              "flex items-center gap-3 rounded-xl border border-[#F5E2DA] bg-[#FFFBF9] p-2.5 transition-all shadow-xs",
+              isCollapsed && !isMobileOpen && "md:flex-col md:gap-2 md:justify-center md:p-1.5"
             )}
           >
             <div className="relative shrink-0">
-              <Avatar initials={trainerInitials} className="h-8 w-8 text-xs font-bold" />
+              <Avatar initials={trainerInitials} className="h-9 w-9 shrink-0 rounded-full text-xs font-bold" />
               <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />
             </div>
-            {!isCollapsed && (
+            {(!isCollapsed || isMobileOpen) && (
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-[#3A2A22]">{trainerName}</p>
-                <p className="truncate text-[10.5px] font-medium text-[#8C7A70]">{trainerRole}</p>
+                <p className="truncate text-sm font-semibold text-[#3A2A22]">{trainerName}</p>
+                <p className="truncate text-xs text-gray-500">{trainerRole}</p>
               </div>
             )}
             <button
               onClick={() => setShowLogoutConfirm(true)}
               title="Log out"
               aria-label="Log out"
-              className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg text-[#B7A79D] hover:bg-[#FBECE7] hover:text-[#DE896A] transition-colors cursor-pointer"
+              className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg text-[#B7A79D] hover:bg-[#FFF1E8] hover:text-[#EA590A] transition-colors cursor-pointer"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4 shrink-0" />
             </button>
           </div>
 
           {/* Desktop collapse toggle button */}
           <button
             onClick={() => dispatch(toggleSidebar())}
-            className="mt-1.5 hidden md:flex w-full items-center justify-center gap-1.5 rounded-lg py-1 text-[11px] font-semibold text-[#A49288] hover:bg-[#FBECE7] hover:text-[#DE896A] transition-colors cursor-pointer"
+            className={cn(
+              "mt-2 hidden md:flex h-8 w-full items-center gap-2 px-3 text-xs text-gray-500 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer",
+              isCollapsed && "md:justify-center md:px-0"
+            )}
           >
-            {isCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+            {isCollapsed ? <ChevronRight className="h-4 w-4 shrink-0" /> : <ChevronLeft className="h-4 w-4 shrink-0" />}
             {!isCollapsed && <span>Collapse Sidebar</span>}
           </button>
         </div>

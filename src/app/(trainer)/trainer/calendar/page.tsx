@@ -177,7 +177,7 @@ export default function TrainerCalendarPage() {
       {/* Page Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#233047]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#1E293B] sm:text-page-title">
             Instructional Calendar
           </h1>
           <p className="mt-1 text-sm text-[#8C7A70]">

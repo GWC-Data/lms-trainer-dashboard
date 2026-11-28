@@ -58,6 +58,8 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
   const [saving, setSaving] = useState(false);
   const [courses, setCourses] = useState<Row[]>([]);
   const [batches, setBatches] = useState<Row[]>([]);
+  const [loadingCourses, setLoadingCourses] = useState(false);
+  const [loadingBatches, setLoadingBatches] = useState(false);
   const [optionsError, setOptionsError] = useState("");
 
   useEffect(() => {
@@ -66,14 +68,55 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
     setErrors({});
   }, [open, row]);
 
+  // Load assigned courses once when creating (cached for 60s via listAll/listCache)
   useEffect(() => {
     if (!open || editing) return;
     let cancelled = false;
-    Promise.all([listAll("/courses"), listAll("/batches")])
-      .then(([c, b]) => { if (!cancelled) { setCourses(c); setBatches(b); setOptionsError(""); } })
-      .catch((cause) => { if (!cancelled) setOptionsError(parseApiError(cause, "Unable to load courses and batches.").message); });
+    setLoadingCourses(true);
+    setOptionsError("");
+    listAll("/courses")
+      .then((c) => {
+        if (!cancelled) {
+          setCourses(c);
+          setOptionsError("");
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) setOptionsError(parseApiError(cause, "Unable to load courses.").message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCourses(false);
+      });
     return () => { cancelled = true; };
   }, [open, editing]);
+
+  // Load batches only after a course is selected, scoped to that courseId
+  useEffect(() => {
+    if (!open || editing || !values.courseId) {
+      setBatches([]);
+      setLoadingBatches(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingBatches(true);
+    listAll("/batches", { courseId: values.courseId })
+      .then((b) => {
+        if (!cancelled) {
+          setBatches(b);
+          setOptionsError("");
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setBatches([]);
+          setOptionsError(parseApiError(cause, "Unable to load batches for the selected course.").message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingBatches(false);
+      });
+    return () => { cancelled = true; };
+  }, [open, editing, values.courseId]);
 
   const courseBatches = useMemo(() => batches.filter((batch) => String(batch.courseId) === values.courseId), [batches, values.courseId]);
   const set = (key: keyof FormValues) => (value: string) => setValues((prev) => ({ ...prev, [key]: value }));
@@ -182,18 +225,56 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                 </>
               ) : (
                 <>
-                  <Field id="a-course" label="Course" required error={errors.courseId}>
+                  <Field
+                    id="a-course"
+                    label="Course"
+                    required
+                    error={errors.courseId}
+                    hint={!loadingCourses && !optionsError && courses.length === 0 ? "No courses are assigned to your trainer profile yet." : undefined}
+                  >
                     {(p) => (
-                      <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring" value={values.courseId} onChange={(e) => setValues((prev) => ({ ...prev, courseId: e.target.value, batchId: "" }))}>
-                        <option value="">Select a course</option>
+                      <select
+                        id={p.id}
+                        aria-describedby={p.describedBy}
+                        aria-invalid={p.invalid ? true : undefined}
+                        disabled={loadingCourses || courses.length === 0}
+                        className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
+                        value={values.courseId}
+                        onChange={(e) => setValues((prev) => ({ ...prev, courseId: e.target.value, batchId: "" }))}
+                      >
+                        <option value="">
+                          {loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course"}
+                        </option>
                         {courses.map((course) => <option key={String(course.id)} value={String(course.id)}>{String(course.name)}</option>)}
                       </select>
                     )}
                   </Field>
-                  <Field id="a-batch" label="Batch" required error={errors.batchId} hint={values.courseId && courseBatches.length === 0 ? "No batch of this course is assigned to you." : undefined}>
+                  <Field
+                    id="a-batch"
+                    label="Batch"
+                    required
+                    error={errors.batchId}
+                    hint={values.courseId && !loadingBatches && !optionsError && courseBatches.length === 0 ? "No batch of this course is assigned to you." : undefined}
+                  >
                     {(p) => (
-                      <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} disabled={!values.courseId} className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60" value={values.batchId} onChange={(e) => set("batchId")(e.target.value)}>
-                        <option value="">{values.courseId ? "Select a batch" : "Choose a course first"}</option>
+                      <select
+                        id={p.id}
+                        aria-describedby={p.describedBy}
+                        aria-invalid={p.invalid ? true : undefined}
+                        disabled={!values.courseId || loadingBatches || courseBatches.length === 0}
+                        className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
+                        value={values.batchId}
+                        onChange={(e) => set("batchId")(e.target.value)}
+                      >
+                        <option value="">
+                          {!values.courseId
+                            ? "Choose a course first"
+                            : loadingBatches
+                              ? "Loading batches..."
+                              : courseBatches.length === 0
+                                ? "No batches available"
+                                : "Select a batch"}
+                        </option>
                         {courseBatches.map((batch) => <option key={String(batch.id)} value={String(batch.id)}>{String(batch.code)} · {String(batch.name)}</option>)}
                       </select>
                     )}

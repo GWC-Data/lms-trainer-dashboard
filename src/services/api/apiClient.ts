@@ -1,4 +1,4 @@
-import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axios";
+import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from "axios";
 import { ApiErrorInfo, ApiStateStatus } from "../types/common.types";
 
 const RAW_API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
@@ -63,7 +63,7 @@ apiClient.interceptors.request.use(
 // to eliminate duplicate network calls (e.g. from React StrictMode double-mounting or multiple widgets)
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
 
-export function deduplicatedGet<T = unknown>(url: string, config?: InternalAxiosRequestConfig): Promise<T> {
+export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestConfig): Promise<T> {
   const paramsKey = config?.params ? JSON.stringify(config.params) : "";
   const key = `${url}?${paramsKey}`;
 
@@ -142,11 +142,14 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        // Whether this session belongs to the Trainer dashboard is the server's
-        // answer now, not a role string inspected here: refreshSessionData sends
-        // the portal and a foreign session comes back as a 403, handled below.
-        const refreshData = await refreshSessionData<{ accessToken?: string }>();
+        const refreshData = await refreshSessionData<{ accessToken?: string; user?: { role?: string } }>();
         const newAccessToken = refreshData?.accessToken;
+
+        const refreshedRole = String(refreshData?.user?.role ?? "").toUpperCase();
+        if (newAccessToken && refreshedRole && !["TRAINER", "ADMIN", "SUPER_ADMIN"].includes(refreshedRole)) {
+          // The shared browser cookie now belongs to another portal's account: end this tab's session locally only.
+          throw new Error("The browser session belongs to a different portal.");
+        }
 
         if (newAccessToken) {
           setApiClientToken(newAccessToken);

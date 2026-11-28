@@ -37,20 +37,20 @@ export function ScheduleCard({
   return (
     <Card
       className={cn(
-        "w-full min-w-0 max-w-full rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white shadow-xs overflow-hidden flex flex-col",
+        "h-full w-full min-w-0 max-w-full rounded-2xl border border-[#F2DED2] bg-white shadow-[0_2px_10px_rgba(23,43,69,0.05)] overflow-hidden flex flex-col",
         className
       )}
     >
-      <CardHeader className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-[#F5E2DA]/80 px-3.5 sm:px-4.5 py-3 bg-[#FFFDFB]">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-[#FBECE7] text-[#DE896A]">
-            <Calendar className="h-3.5 w-3.5" />
+      <CardHeader className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-[#F2DED2]/80 px-5 py-3.5 bg-white">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF1E8] text-[#F36B16]">
+            <Calendar className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <CardTitle className="text-sm sm:text-base font-bold text-[#2E1F18] truncate">
+            <CardTitle className="text-[17px] font-semibold text-[#172B45] truncate">
               Upcoming Schedule
             </CardTitle>
-            <p className="text-[11px] text-[#8C7A70] truncate">Timeline of scheduled classes</p>
+            <p className="text-xs text-[#64748B] truncate">Timeline of scheduled classes</p>
           </div>
         </div>
         {upcomingSchedule.length > 0 && upcomingSchedule[0].batchName && (

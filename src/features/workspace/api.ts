@@ -1,7 +1,7 @@
 import { apiClient as api, getApiClientToken } from '@/services/api/apiClient';
 // Lists are shared for a few seconds so Strict Mode double effects, several panels on one page and
 // repeated lookup lists (courses, batches...) do not hit the backend again. Any write clears it.
-const LIST_TTL_MS = 15000;
+const LIST_TTL_MS = 60000;
 const listCache = new Map<string, { at: number; promise: Promise<Row[]> }>();
 const clearApiCache = (path = '') => {
   // Only lookups of the written resource family (and what derives from it) are dropped; the rest stay cached.

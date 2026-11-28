@@ -16,12 +16,12 @@ const config: Config = {
     extend: {
       // Typography and density tokens (px, so they do not depend on the root size). No colour tokens here.
       fontSize: {
-        "page-title": ["24px", { lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        "page-title": ["28px", { lineHeight: "36px", letterSpacing: "-0.015em", fontWeight: "700" }],
         "modal-title": ["18px", { lineHeight: "26px", fontWeight: "600" }],
-        section: ["14px", { lineHeight: "20px", fontWeight: "600" }],
+        section: ["17px", { lineHeight: "24px", fontWeight: "600" }],
         label: ["13px", { lineHeight: "18px", fontWeight: "500" }],
         control: ["13px", { lineHeight: "20px" }],
-        th: ["12px", { lineHeight: "16px", fontWeight: "600" }],
+        th: ["15px", { lineHeight: "22px", fontWeight: "600" }],
         helper: ["12px", { lineHeight: "16px" }],
       },
       height: { control: "36px", "control-sm": "32px" },

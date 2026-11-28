@@ -31,16 +31,16 @@ export function InstitutionCard({ studentCount }: InstitutionCardProps) {
   const subtitle = [category, institution.code].filter(Boolean).join(" · ");
 
   return (
-    <div className="w-full min-w-0 flex items-center gap-3 rounded-xl sm:rounded-2xl border border-[#F0DED4] bg-white p-3 sm:p-4 shadow-xs">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBECE7] text-[#DE896A]">
+    <div className="w-full min-w-0 flex items-center gap-3.5 rounded-2xl border border-[#F2DED2] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(23,43,69,0.05)]">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF1E8] text-[#F36B16]">
         <Building2 className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold text-[#8C7A70]">Your institution</p>
-        <p className="truncate text-sm font-semibold text-[#2E1F18]" title={institution.name}>
+        <p className="text-xs font-semibold text-[#64748B]">Your institution</p>
+        <p className="truncate text-[15px] font-semibold text-[#172B45]" title={institution.name}>
           {institution.name}
         </p>
-        {subtitle && <p className="truncate text-xs text-[#8C7A70]">{subtitle}</p>}
+        {subtitle && <p className="truncate text-xs text-[#64748B]">{subtitle}</p>}
       </div>
       {typeof studentCount === "number" && (
         <div className="shrink-0 text-right">

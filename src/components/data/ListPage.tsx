@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Input } from "@/components/ui/Input";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { useListQuery } from "@/hooks/useListQuery";
@@ -13,9 +13,9 @@ export interface ListFilter { key: string; label: string; options: { value: stri
  * Standard list page: header, optional search (backend `search`, 2+ characters), optional select filters,
  * the shared DataTable with backend pagination, and a read-permission guard. Pages supply columns and copy only.
  */
-export default function ListPage({ title, subtitle, permission, path, params, columns, caption, emptyTitle, emptyHint, searchPlaceholder, filters, headerAction, actions, enabled = true, children }: {
+export default function ListPage({ title, subtitle, permission, path, params, columns, caption, emptyTitle, emptyHint, emptyIcon, searchPlaceholder, filters, headerAction, actions, enabled = true, children }: {
   title: string; subtitle: string; permission: string; path: string; params?: Record<string, string | undefined>;
-  columns: Column[]; caption?: string; emptyTitle: string; emptyHint: string; searchPlaceholder?: string;
+  columns: Column[]; caption?: string; emptyTitle: string; emptyHint: string; emptyIcon?: ComponentType<{ className?: string }>; searchPlaceholder?: string;
   filters?: ListFilter[]; headerAction?: ReactNode; actions?: (row: Row) => ReactNode; enabled?: boolean; children?: ReactNode;
 }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
@@ -57,7 +57,7 @@ export default function ListPage({ title, subtitle, permission, path, params, co
           {(filters ?? []).filter((f) => f.options.length > 0).map((filter) => (
             <div key={filter.key}>
               <label htmlFor={`f-${filter.key}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">{filter.label}</label>
-              <select id={`f-${filter.key}`} className="h-control min-w-44 rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={selected[filter.key] ?? ""} onChange={(event) => { setSelected((prev) => ({ ...prev, [filter.key]: event.target.value })); setPage(1); }}>
+              <select id={`f-${filter.key}`} className="h-control min-w-44 rounded-xl border border-[#F1E4DC] bg-white px-3 text-control text-[#1E293B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15" value={selected[filter.key] ?? ""} onChange={(event) => { setSelected((prev) => ({ ...prev, [filter.key]: event.target.value })); setPage(1); }}>
                 <option value="">{filter.allLabel}</option>
                 {filter.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
@@ -78,6 +78,7 @@ export default function ListPage({ title, subtitle, permission, path, params, co
         onRetry={list.reload}
         emptyTitle={filtered ? "Nothing matches these filters" : emptyTitle}
         emptyHint={filtered ? "Change or clear the filters." : emptyHint}
+        emptyIcon={emptyIcon}
         page={page}
         totalPages={list.totalPages}
         totalRecords={list.totalRecords}

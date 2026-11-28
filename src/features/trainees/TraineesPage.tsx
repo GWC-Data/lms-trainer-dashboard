@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { Users } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -74,7 +75,7 @@ export default function TraineesPage() {
         {batches.length > 0 && (
           <div>
             <label htmlFor="t-batch" className="mb-1.5 block text-xs font-medium text-muted-foreground">Batch</label>
-            <select id="t-batch" className="h-control min-w-44 rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={batchId} onChange={(event) => { setBatchId(event.target.value); setPage(1); }}>
+            <select id="t-batch" className="h-control min-w-44 rounded-xl border border-[#F1E4DC] bg-white px-3 text-control text-[#1E293B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15" value={batchId} onChange={(event) => { setBatchId(event.target.value); setPage(1); }}>
               <option value="">All batches</option>
               {batches.map((batch) => <option key={String(batch.id)} value={String(batch.id)}>{String(batch.code)} · {String(batch.name)}</option>)}
             </select>
@@ -82,7 +83,7 @@ export default function TraineesPage() {
         )}
         <div>
           <label htmlFor="t-status" className="mb-1.5 block text-xs font-medium text-muted-foreground">Account status</label>
-          <select id="t-status" className="h-control rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+          <select id="t-status" className="h-control rounded-xl border border-[#F1E4DC] bg-white px-3 text-control text-[#1E293B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
             <option value="">Any</option>
             <option value="ACTIVE">Active</option>
             <option value="INACTIVE">Inactive</option>
@@ -101,6 +102,7 @@ export default function TraineesPage() {
         onRetry={list.reload}
         emptyTitle={filtered ? "No trainees match these filters" : "No trainees found"}
         emptyHint={filtered ? "Change or clear the filters." : "Trainees appear here once they are enrolled in one of your batches."}
+        emptyIcon={Users}
         page={page}
         totalPages={list.totalPages}
         totalRecords={list.totalRecords}

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { ClipboardList, PencilLine, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -103,6 +103,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         onRetry={list.reload}
         emptyTitle={term ? `No ${copy.noun}s match your search` : copy.empty}
         emptyHint={term ? "Try a different word." : copy.hint}
+        emptyIcon={kind === "QUIZ" ? ClipboardList : PencilLine}
         page={page}
         totalPages={list.totalPages}
         totalRecords={list.totalRecords}

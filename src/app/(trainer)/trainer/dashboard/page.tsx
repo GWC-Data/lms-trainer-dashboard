@@ -123,30 +123,30 @@ export default function TrainerDashboardPage() {
       label: "Assigned Courses",
       value: summary.assignedCourses,
       icon: BookOpen,
-      chipBg: "bg-[#FBECE7] text-[#DE896A]",
+      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
     },
     {
       label: "Active Batches",
       value: summary.activeBatches,
       icon: Layers,
-      chipBg: "bg-purple-50 text-purple-600",
+      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
     },
     {
       label: "Total Trainees",
       value: summary.totalTrainees,
       icon: Users,
-      chipBg: "bg-sky-50 text-sky-600",
+      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
     },
     {
       label: "Upcoming Classes",
       value: summary.upcomingClasses,
       icon: Clock,
-      chipBg: "bg-emerald-50 text-emerald-600",
+      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
     },
   ];
 
   return (
-    <div className="w-full min-w-0 space-y-3.5 sm:space-y-4 max-w-[1536px] mx-auto pb-8">
+    <div className="w-full min-w-0 space-y-5 max-w-[1536px] mx-auto pb-8">
       {/* ── Top Greeting Hero ────────────────────────────────────────────── */}
       <DashboardHeader
         greeting={greeting}
@@ -178,7 +178,7 @@ export default function TrainerDashboardPage() {
       {/* ── Row 1: KPI Cards (1 col mobile, 2 col tablet, 4 col desktop) ───── */}
       <InstitutionCard studentCount={summary.totalTrainees} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 lg:gap-4 w-full min-w-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 items-stretch w-full min-w-0">
         {stats.map((s) => (
           <StatCard
             key={s.label}
@@ -191,17 +191,17 @@ export default function TrainerDashboardPage() {
       </div>
 
       {/* ── Row 2: Courses & Upcoming Schedule (Balanced Operations) ───────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 lg:gap-4.5 items-start w-full min-w-0">
-        <div className="lg:col-span-7 xl:col-span-8 min-w-0 flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch w-full min-w-0">
+        <div className="lg:col-span-8 min-w-0 flex flex-col">
           <CourseCard courses={courses} />
         </div>
-        <div className="lg:col-span-5 xl:col-span-4 min-w-0 flex flex-col">
+        <div className="lg:col-span-4 min-w-0 flex flex-col">
           <ScheduleCard upcomingSchedule={upcomingSchedule} />
         </div>
       </div>
 
       {/* ── Row 3: My Attendance, Learning Overview & Trainees Needing Support ─ */}
-      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-4.5 items-start w-full min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4 sm:gap-5 items-stretch w-full min-w-0">
         <div className="min-w-0 flex flex-col">
           <MyAttendanceCard summary={summary} />
         </div>

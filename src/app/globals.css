@@ -12,48 +12,49 @@
 }
 html {
   font-size: 15px;
+  overscroll-behavior: none;
 }
 
 @layer base {
   :root {
-    --background: 24 33% 97%;
-    /* #FAF5F2 warm canvas */
-    --foreground: 222 47% 11%;
-    /* #0F172A slate-900 */
+    --background: 24 100% 99%;
+    /* #FFFCFA near-white warm canvas */
+    --foreground: 214 50% 18%;
+    /* #172B45 primary navy text */
 
     --card: 0 0% 100%;
     /* #FFFFFF pure white card */
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 214 50% 18%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 214 50% 18%;
 
-    --primary: 11 100% 64%;
-    /* #FF6B4A signature brand coral */
+    --primary: 23 90% 52%;
+    /* #F36B16 primary orange */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 24 20% 93%;
-    /* #F1EAE5 warm neutral accent */
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 24 100% 97%;
+    /* #FFF7F2 soft peach */
+    --secondary-foreground: 214 50% 18%;
 
-    --muted: 24 15% 92%;
-    /* #EDE7E2 muted grey */
+    --muted: 24 100% 97%;
+    /* #FFF7F2 soft peach */
     --muted-foreground: 215 16% 47%;
-    /* #64748B slate-500 */
+    /* #64748B secondary text */
 
-    --accent: 14 100% 96%;
-    /* #FFF0EB light coral wash */
-    --accent-foreground: 11 90% 45%;
+    --accent: 24 100% 95%;
+    /* #FFF1E8 light peach */
+    --accent-foreground: 22 91% 48%;
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 24 20% 89%;
-    /* #E8DFD8 soft warm border */
-    --input: 24 20% 89%;
-    --ring: 11 100% 64%;
+    --border: 22 55% 89%;
+    /* #F2DED2 subtle warm border */
+    --input: 22 55% 89%;
+    --ring: 23 90% 52%;
 
-    --radius: 0.75rem;
+    --radius: 0.875rem;
   }
 
   .dark {
@@ -93,6 +94,6 @@ html {
   }
 
   body {
-    @apply bg-background text-foreground antialiased min-h-screen selection:bg-brand-100 selection:text-brand-900;
+    @apply bg-background text-foreground antialiased min-h-screen overscroll-none selection:bg-brand-100 selection:text-brand-900;
   }
 }

@@ -361,7 +361,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-[#CD7355]">{scopeText}</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{title ?? resource.label}</h1>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#1E293B] sm:text-page-title">{title ?? resource.label}</h1>
           <p className="mt-1 text-sm text-slate-500">
             {subtitle ? `${subtitle} · ` : ''}{total.toLocaleString()} {total === 1 ? 'record' : 'records'}
           </p>
@@ -480,14 +480,14 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200">
-            <thead className="bg-slate-50">
+            <thead className="bg-[#FFF1E8]/80">
               <tr>
                 {resource.columns.map((column) => (
-                  <th key={column} scope="col" className="whitespace-nowrap px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <th key={column} scope="col" className="whitespace-nowrap px-5 py-3 text-left text-[15px] font-semibold text-[#1E293B]">
                     {resource.columnLabels?.[column] ?? labelFor(column)}
                   </th>
                 ))}
-                <th scope="col" className="px-5 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th scope="col" className="px-5 py-3 text-right text-[15px] font-semibold text-[#1E293B]">
                   Actions
                 </th>
               </tr>

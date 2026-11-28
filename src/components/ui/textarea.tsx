@@ -33,8 +33,8 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
         aria-invalid={computedAriaInvalid}
         aria-describedby={computedAriaDescribedby}
         className={cn(
-          "flex min-h-[72px] w-full resize-y rounded-lg border border-input bg-card px-3 py-1.5 text-control text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-          isInvalid && "border-destructive focus-visible:ring-destructive",
+          "flex min-h-[72px] w-full resize-y rounded-xl border border-[#F1E4DC] bg-white px-3.5 py-2 text-control text-[#1E293B] placeholder:text-[#64748B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15 disabled:cursor-not-allowed disabled:opacity-50 transition-colors",
+          isInvalid && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
           className
         )}
         {...props}

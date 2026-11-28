@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { CalendarClock, Plus, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -82,7 +82,7 @@ export default function AttendancePage() {
 
         <TabsContent value="sessions">
           <DataTable caption="Class sessions" columns={sessionColumns} rows={sessions.rows} rowKey={(row) => String(row.id)} loading={sessions.loading} error={sessions.error} onRetry={sessions.reload}
-            emptyTitle="No class sessions yet" emptyHint="Create a class session for one of your batches, then take attendance for it."
+            emptyTitle="No class sessions yet" emptyHint="Create a class session for one of your batches, then take attendance for it." emptyIcon={CalendarClock}
             page={page} totalPages={sessions.totalPages} totalRecords={sessions.totalRecords} onPage={setPage} pageSize={pageSize} onPageSize={(size) => { setPageSize(size); setPage(1); }}
             actions={(row) => (
               <>
