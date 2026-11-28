@@ -38,6 +38,7 @@ const LABELS: Record<string, string> = {
   attendance: "Attendance",
   trainees: "Trainees",
   reports: "Reports",
+  feedback: "Support & feedback",
   profile: "Profile & Settings",
   calendar: "Calendar",
 };
