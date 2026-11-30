@@ -41,7 +41,7 @@ export function SessionDetailModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[560px] p-0 flex flex-col">
+      <DialogContent className="w-[calc(100%-2rem)] max-w-[560px] p-0 flex flex-col">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <Badge
@@ -62,17 +62,17 @@ export function SessionDetailModal({
               </Badge>
             )}
           </div>
-          <DialogTitle className="text-modal-title font-semibold text-foreground mt-1.5">
+          <DialogTitle className="text-modal-title font-semibold text-[#102747] mt-1.5">
             {session.title}
           </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
+          <DialogDescription className="text-xs text-[#64748B]">
             Scheduled event information and cohort details
           </DialogDescription>
         </DialogHeader>
 
         <DialogBody className="space-y-4">
           {/* Key metadata grid */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3">
               <Calendar className="size-4 text-primary shrink-0 mt-0.5" />
               <div>

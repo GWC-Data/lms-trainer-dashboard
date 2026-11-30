@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/textarea";
+import { DropdownSelect } from "@/components/ui/Select";
 import { Field, FormSection } from "@/components/forms/Field";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogBody, DialogFooter } from "@/components/ui/Dialog";
 import { listAll, mutate } from "@/features/workspace/api";
@@ -56,6 +57,8 @@ export default function MaterialForm({ row, open, onClose }: { row: Row | null; 
   const [courses, setCourses] = useState<Row[]>([]);
   const [batches, setBatches] = useState<Row[]>([]);
   const [modules, setModules] = useState<Row[]>([]);
+  const [loadingOptions, setLoadingOptions] = useState(false);
+  const [loadingModules, setLoadingModules] = useState(false);
   const [optionsError, setOptionsError] = useState("");
 
   useEffect(() => {
@@ -71,17 +74,23 @@ export default function MaterialForm({ row, open, onClose }: { row: Row | null; 
   useEffect(() => {
     if (!open || editing) return;
     let cancelled = false;
+    setLoadingOptions(true);
     Promise.all([listAll("/courses"), listAll("/batches")])
       .then(([c, b]) => { if (!cancelled) { setCourses(c); setBatches(b); setOptionsError(""); } })
-      .catch((cause) => { if (!cancelled) setOptionsError(parseApiError(cause, "Unable to load courses and batches.").message); });
+      .catch((cause) => { if (!cancelled) setOptionsError(parseApiError(cause, "Unable to load courses and batches.").message); })
+      .finally(() => { if (!cancelled) setLoadingOptions(false); });
     return () => { cancelled = true; };
   }, [open, editing]);
 
   const courseId = values.courseId;
   useEffect(() => {
-    if (!open || !canReadModules || !courseId) { setModules([]); return; }
+    if (!open || !canReadModules || !courseId) { setModules([]); setLoadingModules(false); return; }
     let cancelled = false;
-    listAll(`/courses/${encodeURIComponent(courseId)}/modules`).then((rows) => { if (!cancelled) setModules(rows); }).catch(() => { if (!cancelled) setModules([]); });
+    setLoadingModules(true);
+    listAll(`/courses/${encodeURIComponent(courseId)}/modules`)
+      .then((rows) => { if (!cancelled) setModules(rows); })
+      .catch(() => { if (!cancelled) setModules([]); })
+      .finally(() => { if (!cancelled) setLoadingModules(false); });
     return () => { cancelled = true; };
   }, [open, canReadModules, courseId]);
 
@@ -135,33 +144,56 @@ export default function MaterialForm({ row, open, onClose }: { row: Row | null; 
     } finally { setSaving(false); }
   };
 
-  const select = "h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60";
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-[680px] p-0 flex flex-col">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-[740px] p-0 flex flex-col rounded-2xl border border-[#F3E3D9] bg-white shadow-[0_12px_40px_rgba(16,39,71,0.14)]">
         <form onSubmit={submit} noValidate className="flex flex-col flex-1 overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit material" : "Add link material"}</DialogTitle>
-            <DialogDescription>Trainees open the link you add. File upload is not available yet.</DialogDescription>
+          <DialogHeader className="px-6 py-5 border-b border-[#F3E3D9]/80 text-left">
+            <DialogTitle className="text-[#102747]">{editing ? "Edit material" : "Add link material"}</DialogTitle>
+            <DialogDescription className="text-[#64748B]">Trainees open the link you add. File upload is not available yet.</DialogDescription>
           </DialogHeader>
 
-          <DialogBody className="space-y-5">
-            {errors.form && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-control text-destructive">{errors.form}</p>}
-            {optionsError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-control text-destructive">{optionsError}</p>}
+          <DialogBody className="px-6 py-5 space-y-5 overflow-y-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none] [-ms-overflow-style:none]">
+            {errors.form && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-control text-destructive">{errors.form}</p>}
+            {optionsError && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-control text-destructive">{optionsError}</p>}
 
             <FormSection title="Basic information">
               <Field id="m-title" label="Title" required error={errors.title} className="sm:col-span-2">
-                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} maxLength={200} value={values.title} onChange={(e) => set("title")(e.target.value)} />}
+                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} maxLength={200} value={values.title} onChange={(e) => set("title")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
               </Field>
               <Field id="m-url" label="Link" required error={errors.externalUrl} className="sm:col-span-2">
-                {(p) => <Input id={p.id} type="url" inputMode="url" aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} placeholder="https://" value={values.externalUrl} onChange={(e) => set("externalUrl")(e.target.value)} />}
+                {(p) => <Input id={p.id} type="url" inputMode="url" aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} placeholder="https://" value={values.externalUrl} onChange={(e) => set("externalUrl")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
               </Field>
-              <Field id="m-type" label="Type">
-                {(p) => <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className={select} value={values.type} onChange={(e) => set("type")(e.target.value)}>{TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>}
+              <Field id="m-type" label="Type" className={editing ? undefined : "sm:col-span-2"}>
+                {(p) => (
+                  <DropdownSelect
+                    id={p.id}
+                    describedBy={p.describedBy}
+                    invalid={p.invalid}
+                    value={values.type}
+                    onValueChange={set("type")}
+                    options={TYPES}
+                    className="h-10 rounded-xl border-[#F3E3D9]"
+                  />
+                )}
               </Field>
               {editing && (
                 <Field id="m-status" label="Status" hint="Archived materials are hidden from trainees.">
-                  {(p) => <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className={select} value={values.status} onChange={(e) => set("status")(e.target.value)}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="ARCHIVED">Archived</option></select>}
+                  {(p) => (
+                    <DropdownSelect
+                      id={p.id}
+                      describedBy={p.describedBy}
+                      invalid={p.invalid}
+                      value={values.status}
+                      onValueChange={set("status")}
+                      options={[
+                        { value: "ACTIVE", label: "Active" },
+                        { value: "INACTIVE", label: "Inactive" },
+                        { value: "ARCHIVED", label: "Archived" },
+                      ]}
+                      className="h-10 rounded-xl border-[#F3E3D9]"
+                    />
+                  )}
                 </Field>
               )}
             </FormSection>
@@ -169,36 +201,81 @@ export default function MaterialForm({ row, open, onClose }: { row: Row | null; 
             <FormSection title="Course and batch" description={editing ? "Course and batch cannot be changed after creation." : "Assign to a course and cohort."}>
               {editing ? (
                 <>
-                  <div className="space-y-1"><p className="text-label text-muted-foreground">Course</p><p className="text-control font-medium text-foreground">{String(row?.courseName ?? "—")}</p></div>
-                  <div className="space-y-1"><p className="text-label text-muted-foreground">Batch</p><p className="text-control font-medium text-foreground">{String(row?.batchName ?? "All batches of the course")}</p></div>
+                  <div className="space-y-1"><p className="text-label text-muted-foreground">Course</p><p className="text-control font-medium text-[#102747]">{String(row?.courseName ?? "—")}</p></div>
+                  <div className="space-y-1"><p className="text-label text-muted-foreground">Batch</p><p className="text-control font-medium text-[#102747]">{String(row?.batchName ?? "All batches of the course")}</p></div>
                 </>
               ) : (
                 <>
                   <Field id="m-course" label="Course" required error={errors.courseId} hint="Used to find the batch.">
-                    {(p) => <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className={select} value={values.courseId} onChange={(e) => setValues((prev) => ({ ...prev, courseId: e.target.value, batchId: "", courseModuleId: "" }))}><option value="">Select a course</option>{courses.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.name)}</option>)}</select>}
+                    {(p) => (
+                      <DropdownSelect
+                        id={p.id}
+                        describedBy={p.describedBy}
+                        invalid={p.invalid}
+                        disabled={loadingOptions || courses.length === 0}
+                        value={values.courseId}
+                        onValueChange={(val) => setValues((prev) => ({ ...prev, courseId: val, batchId: "", courseModuleId: "" }))}
+                        placeholder={loadingOptions ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course"}
+                        options={[
+                          { value: "", label: loadingOptions ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course" },
+                          ...courses.map((c) => ({ value: String(c.id), label: String(c.name) })),
+                        ]}
+                        className="h-10 rounded-xl border-[#F3E3D9]"
+                      />
+                    )}
                   </Field>
-                  <Field id="m-batch" label="Batch" required={!platform} error={errors.batchId} hint={values.courseId && courseBatches.length === 0 ? "No batch of this course is assigned to you." : platform ? "Leave empty to share with every batch of the course." : undefined}>
-                    {(p) => <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} disabled={!values.courseId} className={select} value={values.batchId} onChange={(e) => set("batchId")(e.target.value)}><option value="">{values.courseId ? "Select a batch" : "Choose a course first"}</option>{courseBatches.map((b) => <option key={String(b.id)} value={String(b.id)}>{String(b.code)} · {String(b.name)}</option>)}</select>}
+                  <Field id="m-batch" label="Batch" required={!platform} error={errors.batchId} hint={values.courseId && !loadingOptions && courseBatches.length === 0 ? "No batch of this course is assigned to you." : platform ? "Leave empty to share with every batch of the course." : undefined}>
+                    {(p) => (
+                      <DropdownSelect
+                        id={p.id}
+                        describedBy={p.describedBy}
+                        invalid={p.invalid}
+                        disabled={!values.courseId || loadingOptions || courseBatches.length === 0}
+                        value={values.batchId}
+                        onValueChange={set("batchId")}
+                        placeholder={!values.courseId ? "Choose a course first" : loadingOptions ? "Loading batches..." : courseBatches.length === 0 ? "No batches available" : "Select a batch"}
+                        options={[
+                          { value: "", label: !values.courseId ? "Choose a course first" : loadingOptions ? "Loading batches..." : courseBatches.length === 0 ? "No batches available" : "Select a batch" },
+                          ...courseBatches.map((b) => ({ value: String(b.id), label: `${String(b.code)} · ${String(b.name)}` })),
+                        ]}
+                        className="h-10 rounded-xl border-[#F3E3D9]"
+                      />
+                    )}
                   </Field>
                 </>
               )}
               {canReadModules && (
-                <Field id="m-module" label="Module" error={errors.courseModuleId} hint={values.courseId && modules.length === 0 ? "No modules yet. It will be listed under course resources." : "Optional"}>
-                  {(p) => <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} disabled={modules.length === 0} className={select} value={values.courseModuleId} onChange={(e) => set("courseModuleId")(e.target.value)}><option value="">No module</option>{modules.map((m) => <option key={String(m.id)} value={String(m.id)}>{String(m.sequence)}. {String(m.title)}</option>)}</select>}
+                <Field id="m-module" label="Module" error={errors.courseModuleId} hint={values.courseId && !loadingModules && modules.length === 0 ? "No modules yet. It will be listed under course resources." : "Optional"} className="sm:col-span-2">
+                  {(p) => (
+                    <DropdownSelect
+                      id={p.id}
+                      describedBy={p.describedBy}
+                      invalid={p.invalid}
+                      disabled={loadingModules || modules.length === 0}
+                      value={values.courseModuleId}
+                      onValueChange={set("courseModuleId")}
+                      placeholder={loadingModules ? "Loading modules..." : "No module"}
+                      options={[
+                        { value: "", label: loadingModules ? "Loading modules..." : "No module" },
+                        ...modules.map((m) => ({ value: String(m.id), label: `${String(m.sequence)}. ${String(m.title)}` })),
+                      ]}
+                      className="h-10 rounded-xl border-[#F3E3D9]"
+                    />
+                  )}
                 </Field>
               )}
             </FormSection>
 
             <FormSection title="Description">
               <Field id="m-desc" label="Description" error={errors.description} className="sm:col-span-2">
-                {(p) => <Textarea id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} rows={3} className="min-h-[64px]" maxLength={2000} value={values.description} onChange={(e) => set("description")(e.target.value)} />}
+                {(p) => <Textarea id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} rows={2} className="min-h-[60px] rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" maxLength={2000} value={values.description} onChange={(e) => set("description")(e.target.value)} />}
               </Field>
             </FormSection>
           </DialogBody>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button type="submit" isLoading={saving} disabled={saving}>{editing ? "Save changes" : "Add material"}</Button>
+          <DialogFooter className="border-t border-[#F3E3D9]/80 bg-white px-6 py-4 flex items-center justify-end gap-3">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="h-10 rounded-xl border-[#F3E3D9] text-[#102747] hover:bg-[#FFF0E6]">Cancel</Button>
+            <Button type="submit" isLoading={saving} disabled={saving} className="h-10 rounded-xl">{editing ? "Save changes" : "Add material"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DatePicker } from "@/components/ui/date-picker";
 import { TimeInput } from "@/components/ui/time-input";
+import { DropdownSelect } from "@/components/ui/Select";
 import { Field, FormSection } from "@/components/forms/Field";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogBody, DialogFooter } from "@/components/ui/Dialog";
 import { listAll, mutate } from "@/features/workspace/api";
@@ -29,6 +30,7 @@ export default function SessionForm({ row, open, onClose }: { row: Row | null; o
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
   const [batches, setBatches] = useState<Row[]>([]);
+  const [loadingBatches, setLoadingBatches] = useState(false);
   const [optionsError, setOptionsError] = useState("");
 
   useEffect(() => {
@@ -42,8 +44,11 @@ export default function SessionForm({ row, open, onClose }: { row: Row | null; o
   useEffect(() => {
     if (!open || editing) return;
     let cancelled = false;
-    listAll("/batches").then((rows) => { if (!cancelled) { setBatches(rows); setOptionsError(""); } })
-      .catch((cause) => { if (!cancelled) setOptionsError(parseApiError(cause, "Unable to load your batches.").message); });
+    setLoadingBatches(true);
+    listAll("/batches")
+      .then((rows) => { if (!cancelled) { setBatches(rows); setOptionsError(""); } })
+      .catch((cause) => { if (!cancelled) setOptionsError(parseApiError(cause, "Unable to load your batches.").message); })
+      .finally(() => { if (!cancelled) setLoadingBatches(false); });
     return () => { cancelled = true; };
   }, [open, editing]);
 
@@ -112,12 +117,28 @@ export default function SessionForm({ row, open, onClose }: { row: Row | null; o
               {editing ? (
                 <div className="space-y-1.5 sm:col-span-2"><p className="text-label text-muted-foreground">Batch</p><p className="text-control font-medium text-foreground">{String(row?.batchName ?? "—")}</p></div>
               ) : (
-                <Field id="s-batch" label="Batch" required error={errors.batchId} className="sm:col-span-2">
+                <Field
+                  id="s-batch"
+                  label="Batch"
+                  required
+                  error={errors.batchId}
+                  hint={!loadingBatches && !optionsError && batches.length === 0 ? "No batches are assigned to your trainer profile yet." : undefined}
+                  className="sm:col-span-2"
+                >
                   {(p) => (
-                    <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring" value={values.batchId} onChange={(e) => set("batchId")(e.target.value)}>
-                      <option value="">Select a batch</option>
-                      {batches.map((batch) => <option key={String(batch.id)} value={String(batch.id)}>{String(batch.code)} · {String(batch.name)}</option>)}
-                    </select>
+                    <DropdownSelect
+                      id={p.id}
+                      describedBy={p.describedBy}
+                      invalid={p.invalid}
+                      disabled={loadingBatches || batches.length === 0}
+                      value={values.batchId}
+                      onValueChange={set("batchId")}
+                      placeholder={loadingBatches ? "Loading batches..." : batches.length === 0 ? "No batches assigned" : "Select a batch"}
+                      options={[
+                        { value: "", label: loadingBatches ? "Loading batches..." : batches.length === 0 ? "No batches assigned" : "Select a batch" },
+                        ...batches.map((batch) => ({ value: String(batch.id), label: `${String(batch.code)} · ${String(batch.name)}` })),
+                      ]}
+                    />
                   )}
                 </Field>
               )}
@@ -142,10 +163,17 @@ export default function SessionForm({ row, open, onClose }: { row: Row | null; o
               <FormSection title="Status">
                 <Field id="s-status" label="Status" error={errors.status} hint="Attendance can only be taken while a session is open." className="sm:col-span-2">
                   {(p) => (
-                    <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring" value={values.status} onChange={(e) => set("status")(e.target.value)}>
-                      <option value="OPEN">Open</option>
-                      <option value="CLOSED">Closed</option>
-                    </select>
+                    <DropdownSelect
+                      id={p.id}
+                      describedBy={p.describedBy}
+                      invalid={p.invalid}
+                      value={values.status}
+                      onValueChange={set("status")}
+                      options={[
+                        { value: "OPEN", label: "Open" },
+                        { value: "CLOSED", label: "Closed" },
+                      ]}
+                    />
                   )}
                 </Field>
               </FormSection>

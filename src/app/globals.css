@@ -9,6 +9,15 @@
   --control-height-sm: 32px;
   --dialog-padding: 20px;
   --field-gap: 14px;
+  --page-title-size-mobile: 24px;
+  --page-title-size-tablet: 28px;
+  --page-title-size-desktop: 30px;
+  --page-title-size-wide: 32px;
+  --page-title-color: #142B4A;
+  --page-subtitle-size: 15px;
+  --page-subtitle-color: #64748B;
+  --section-heading-size: 20px;
+  --section-heading-color: #142B4A;
 }
 html {
   font-size: 15px;
@@ -17,25 +26,25 @@ html {
 
 @layer base {
   :root {
-    --background: 24 100% 99%;
-    /* #FFFCFA near-white warm canvas */
-    --foreground: 214 50% 18%;
-    /* #172B45 primary navy text */
+    --background: 0 0% 100%;
+    /* #FFFFFF pure white canvas */
+    --foreground: 215 63% 17%;
+    /* #102747 primary navy text */
 
     --card: 0 0% 100%;
     /* #FFFFFF pure white card */
-    --card-foreground: 214 50% 18%;
+    --card-foreground: 215 63% 17%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 214 50% 18%;
+    --popover-foreground: 215 63% 17%;
 
-    --primary: 23 90% 52%;
-    /* #F36B16 primary orange */
+    --primary: 24 100% 50%;
+    /* #FF6500 primary orange */
     --primary-foreground: 0 0% 100%;
 
     --secondary: 24 100% 97%;
     /* #FFF7F2 soft peach */
-    --secondary-foreground: 214 50% 18%;
+    --secondary-foreground: 215 63% 17%;
 
     --muted: 24 100% 97%;
     /* #FFF7F2 soft peach */
@@ -43,16 +52,16 @@ html {
     /* #64748B secondary text */
 
     --accent: 24 100% 95%;
-    /* #FFF1E8 light peach */
-    --accent-foreground: 22 91% 48%;
+    /* #FFF0E6 light peach */
+    --accent-foreground: 22 100% 46%;
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 22 55% 89%;
-    /* #F2DED2 subtle warm border */
-    --input: 22 55% 89%;
-    --ring: 23 90% 52%;
+    --border: 22 52% 90%;
+    /* #F3E3D9 subtle warm border */
+    --input: 22 52% 90%;
+    --ring: 24 100% 50%;
 
     --radius: 0.875rem;
   }
@@ -95,5 +104,47 @@ html {
 
   body {
     @apply bg-background text-foreground antialiased min-h-screen overscroll-none selection:bg-brand-100 selection:text-brand-900;
+  }
+}
+
+@layer components {
+  .page-title {
+    font-size: var(--page-title-size-mobile);
+    font-weight: 750;
+    line-height: 1.25;
+    letter-spacing: -0.6px;
+    color: var(--page-title-color);
+  }
+
+  @media (min-width: 640px) {
+    .page-title {
+      font-size: var(--page-title-size-tablet);
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .page-title {
+      font-size: var(--page-title-size-desktop);
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .page-title {
+      font-size: var(--page-title-size-wide);
+    }
+  }
+
+  .page-subtitle {
+    font-size: var(--page-subtitle-size);
+    font-weight: 400;
+    line-height: 1.6;
+    color: var(--page-subtitle-color);
+  }
+
+  .section-heading {
+    font-size: var(--section-heading-size);
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--section-heading-color);
   }
 }

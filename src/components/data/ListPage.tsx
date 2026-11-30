@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Input } from "@/components/ui/Input";
+import { DropdownSelect } from "@/components/ui/Select";
+import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { useListQuery } from "@/hooks/useListQuery";
 import { useAppSelector } from "@/store/hooks";
@@ -27,40 +29,44 @@ export default function ListPage({ title, subtitle, permission, path, params, co
   const [selected, setSelected] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    const id = setTimeout(() => { const next = search.trim(); setTerm(next.length >= 2 ? next : ""); setPage(1); }, 400);
+    const next = search.trim();
+    const resolved = next.length >= 2 ? next : "";
+    if (resolved === term) return;
+    const id = setTimeout(() => { setTerm(resolved); setPage(1); }, 400);
     return () => clearTimeout(id);
-  }, [search]);
+  }, [search, term]);
 
   const list = useListQuery(path, { ...(params ?? {}), ...selected, search: searchPlaceholder ? term || undefined : undefined }, page, pageSize, allowed && enabled);
   const filtered = Boolean(term || Object.values(selected).some(Boolean));
 
-  if (!allowed) return <div role="alert" className="rounded-xl border border-border bg-card p-6 text-sm">Your account does not have access to {title.toLowerCase()}.</div>;
+  if (!allowed) return <div role="alert" className="rounded-xl border border-[#F3E3D9] bg-white p-6 text-sm text-[#102747]">Your account does not have access to {title.toLowerCase()}.</div>;
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-page-title">{title}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
-        </div>
-        {headerAction}
-      </header>
+      <PageHeader title={title} subtitle={subtitle} action={headerAction} />
 
       {(searchPlaceholder || (filters && filters.some((f) => f.options.length > 0))) && (
         <div className="flex flex-wrap items-end gap-3">
           {searchPlaceholder && (
             <div className="min-w-56 flex-1 sm:max-w-xs">
-              <label htmlFor="list-search" className="mb-1.5 block text-xs font-medium text-muted-foreground">Search</label>
-              <Input id="list-search" type="search" placeholder={searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} />
+              <label htmlFor="list-search" className="mb-1.5 block text-xs font-medium text-[#64748B]">Search</label>
+              <Input id="list-search" type="search" placeholder={searchPlaceholder} value={search} onChange={(event) => setSearch(event.target.value)} className="h-10 border-[#F3E3D9] bg-white shadow-xs" />
             </div>
           )}
           {(filters ?? []).filter((f) => f.options.length > 0).map((filter) => (
-            <div key={filter.key}>
-              <label htmlFor={`f-${filter.key}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">{filter.label}</label>
-              <select id={`f-${filter.key}`} className="h-control min-w-44 rounded-xl border border-[#F1E4DC] bg-white px-3 text-control text-[#1E293B] focus-visible:outline-none focus-visible:border-[#EA580C] focus-visible:ring-2 focus-visible:ring-[#EA580C]/15" value={selected[filter.key] ?? ""} onChange={(event) => { setSelected((prev) => ({ ...prev, [filter.key]: event.target.value })); setPage(1); }}>
-                <option value="">{filter.allLabel}</option>
-                {filter.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
+            <div key={filter.key} className="min-w-44">
+              <label htmlFor={`f-${filter.key}`} className="mb-1.5 block text-xs font-medium text-[#64748B]">{filter.label}</label>
+              <DropdownSelect
+                id={`f-${filter.key}`}
+                value={selected[filter.key] ?? ""}
+                onValueChange={(val) => { setSelected((prev) => ({ ...prev, [filter.key]: val })); setPage(1); }}
+                placeholder={filter.allLabel}
+                options={[
+                  { value: "", label: filter.allLabel },
+                  ...filter.options,
+                ]}
+                className="h-10 rounded-xl border-[#F3E3D9]"
+              />
             </div>
           ))}
         </div>

@@ -12,8 +12,8 @@ export const humanize = (value: string): string =>
   value.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 /** Status chip with a consistent colour per state; never shows the raw enum casing. */
-export function StatusBadge({ status }: { status?: unknown }) {
+export function StatusBadge({ status, className }: { status?: unknown; className?: string }) {
   if (status == null || status === "") return <span className="text-muted-foreground">—</span>;
   const key = String(status).toUpperCase();
-  return <Badge tone={TONES[key] ?? "neutral"}>{humanize(key)}</Badge>;
+  return <Badge tone={TONES[key] ?? "neutral"} className={className}>{humanize(key)}</Badge>;
 }

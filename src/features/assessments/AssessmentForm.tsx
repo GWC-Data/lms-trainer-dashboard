@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/textarea";
 import { DatePicker } from "@/components/ui/date-picker";
+import { DropdownSelect } from "@/components/ui/Select";
 import { Field, FormSection } from "@/components/forms/Field";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogBody, DialogFooter } from "@/components/ui/Dialog";
 import { listAll, mutate } from "@/features/workspace/api";
@@ -195,25 +196,25 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
   const publishHint = Number(row?.questionCount ?? 0) === 0 ? "Add at least one question before publishing." : "Published items are visible to trainees in the batch.";
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-[720px] p-0 flex flex-col">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-[760px] p-0 flex flex-col rounded-2xl border border-[#F3E3D9] bg-white shadow-[0_12px_40px_rgba(16,39,71,0.14)]">
         <form onSubmit={submit} noValidate className="flex flex-col flex-1 overflow-hidden">
-          <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${noun}` : `Create ${noun}`}</DialogTitle>
-            <DialogDescription>
+          <DialogHeader className="px-6 py-5 border-b border-[#F3E3D9]/80 text-left">
+            <DialogTitle className="text-[#102747]">{editing ? `Edit ${noun}` : `Create ${noun}`}</DialogTitle>
+            <DialogDescription className="text-[#64748B]">
               {editing ? "Update the details trainees will see." : `New ${noun.toLowerCase()}s start as a draft. Trainees cannot see them until you publish.`}
             </DialogDescription>
           </DialogHeader>
 
-          <DialogBody className="space-y-5">
+          <DialogBody className="px-6 py-5 space-y-6 overflow-y-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none] [-ms-overflow-style:none]">
             {errors.form && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{errors.form}</p>}
             {optionsError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{optionsError}</p>}
 
             <FormSection title="Basic information">
               <Field id="a-title" label="Title" required error={errors.title} className="sm:col-span-2">
-                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} maxLength={200} value={values.title} onChange={(e) => set("title")(e.target.value)} placeholder={kind === "QUIZ" ? "e.g. Module 1 quiz" : "e.g. Week 2 assignment"} />}
+                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} maxLength={200} value={values.title} onChange={(e) => set("title")(e.target.value)} placeholder={kind === "QUIZ" ? "e.g. Module 1 quiz" : "e.g. Week 2 assignment"} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
               </Field>
               <Field id="a-desc" label={kind === "QUIZ" ? "Description" : "Instructions"} error={errors.description} hint={kind === "ASSIGNMENT" ? "Question-by-question instructions are added as questions after saving." : undefined} className="sm:col-span-2">
-                {(p) => <Textarea id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} rows={3} maxLength={2000} value={values.description} onChange={(e) => set("description")(e.target.value)} />}
+                {(p) => <Textarea id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} rows={3} maxLength={2000} value={values.description} onChange={(e) => set("description")(e.target.value)} className="rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
               </Field>
             </FormSection>
 
@@ -233,20 +234,22 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                     hint={!loadingCourses && !optionsError && courses.length === 0 ? "No courses are assigned to your trainer profile yet." : undefined}
                   >
                     {(p) => (
-                      <select
+                      <DropdownSelect
                         id={p.id}
-                        aria-describedby={p.describedBy}
-                        aria-invalid={p.invalid ? true : undefined}
+                        describedBy={p.describedBy}
+                        invalid={p.invalid}
                         disabled={loadingCourses || courses.length === 0}
-                        className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
                         value={values.courseId}
-                        onChange={(e) => setValues((prev) => ({ ...prev, courseId: e.target.value, batchId: "" }))}
-                      >
-                        <option value="">
-                          {loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course"}
-                        </option>
-                        {courses.map((course) => <option key={String(course.id)} value={String(course.id)}>{String(course.name)}</option>)}
-                      </select>
+                        onValueChange={(val) => setValues((prev) => ({ ...prev, courseId: val, batchId: "" }))}
+                        placeholder={loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course"}
+                        options={[
+                          {
+                            value: "",
+                            label: loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course",
+                          },
+                          ...courses.map((course) => ({ value: String(course.id), label: String(course.name) })),
+                        ]}
+                      />
                     )}
                   </Field>
                   <Field
@@ -257,26 +260,36 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                     hint={values.courseId && !loadingBatches && !optionsError && courseBatches.length === 0 ? "No batch of this course is assigned to you." : undefined}
                   >
                     {(p) => (
-                      <select
+                      <DropdownSelect
                         id={p.id}
-                        aria-describedby={p.describedBy}
-                        aria-invalid={p.invalid ? true : undefined}
+                        describedBy={p.describedBy}
+                        invalid={p.invalid}
                         disabled={!values.courseId || loadingBatches || courseBatches.length === 0}
-                        className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
                         value={values.batchId}
-                        onChange={(e) => set("batchId")(e.target.value)}
-                      >
-                        <option value="">
-                          {!values.courseId
+                        onValueChange={set("batchId")}
+                        placeholder={
+                          !values.courseId
                             ? "Choose a course first"
                             : loadingBatches
                               ? "Loading batches..."
                               : courseBatches.length === 0
                                 ? "No batches available"
-                                : "Select a batch"}
-                        </option>
-                        {courseBatches.map((batch) => <option key={String(batch.id)} value={String(batch.id)}>{String(batch.code)} · {String(batch.name)}</option>)}
-                      </select>
+                                : "Select a batch"
+                        }
+                        options={[
+                          {
+                            value: "",
+                            label: !values.courseId
+                              ? "Choose a course first"
+                              : loadingBatches
+                                ? "Loading batches..."
+                                : courseBatches.length === 0
+                                  ? "No batches available"
+                                  : "Select a batch",
+                          },
+                          ...courseBatches.map((batch) => ({ value: String(batch.id), label: `${String(batch.code)} · ${String(batch.name)}` })),
+                        ]}
+                      />
                     )}
                   </Field>
                 </>
@@ -284,24 +297,26 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
             </FormSection>
 
             <FormSection title="Assessment configuration">
-              {editing ? (
-                <Field id="a-pass" label="Passing marks" error={errors.passingMarks} hint={`Total marks: ${totalMarks} (sum of question marks).`}>
-                  {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="decimal" value={values.passingMarks} onChange={(e) => set("passingMarks")(e.target.value)} />}
+              <div className={kind === "QUIZ" ? "sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4 items-start" : "sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start"}>
+                {editing ? (
+                  <Field id="a-pass" label="Passing marks" error={errors.passingMarks} hint={`Total marks: ${totalMarks} (sum of question marks).`}>
+                    {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="decimal" value={values.passingMarks} onChange={(e) => set("passingMarks")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                  </Field>
+                ) : (
+                  <div className="space-y-1.5">
+                    <p className="text-label text-[#102747]">Marks</p>
+                    <p className="text-helper text-[#64748B] leading-relaxed">Total marks come from the questions you add. Set passing marks after adding them.</p>
+                  </div>
+                )}
+                <Field id="a-attempts" label="Maximum attempts" required error={errors.maxAttempts} hint="1 to 20">
+                  {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.maxAttempts} onChange={(e) => set("maxAttempts")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
                 </Field>
-              ) : (
-                <div className="space-y-1.5">
-                  <p className="text-label text-foreground">Marks</p>
-                  <p className="text-helper text-muted-foreground leading-normal">Total marks come from the questions you add. Set passing marks after adding them.</p>
-                </div>
-              )}
-              <Field id="a-attempts" label="Maximum attempts" required error={errors.maxAttempts} hint="1 to 20">
-                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.maxAttempts} onChange={(e) => set("maxAttempts")(e.target.value)} />}
-              </Field>
-              {kind === "QUIZ" && (
-                <Field id="a-duration" label="Duration (minutes)" error={errors.durationMinutes} hint="Optional. Separate from the availability dates.">
-                  {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.durationMinutes} onChange={(e) => set("durationMinutes")(e.target.value)} />}
-                </Field>
-              )}
+                {kind === "QUIZ" && (
+                  <Field id="a-duration" label="Duration (minutes)" error={errors.durationMinutes} hint="Optional. Separate from availability dates.">
+                    {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.durationMinutes} onChange={(e) => set("durationMinutes")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                  </Field>
+                )}
+              </div>
             </FormSection>
 
             <FormSection title="Availability" description="Trainees can start on the first day and submit through the whole deadline day.">
@@ -317,20 +332,27 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
               <FormSection title="Status">
                 <Field id="a-status" label="Status" error={errors.status} hint={publishHint}>
                   {(p) => (
-                    <select id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid ? true : undefined} className="h-control w-full rounded-lg border border-input bg-card px-3 text-control focus-visible:outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring" value={values.status} onChange={(e) => set("status")(e.target.value)}>
-                      <option value="DRAFT">Draft</option>
-                      <option value="PUBLISHED">Published</option>
-                      <option value="CLOSED">Closed</option>
-                    </select>
+                    <DropdownSelect
+                      id={p.id}
+                      describedBy={p.describedBy}
+                      invalid={p.invalid}
+                      value={values.status}
+                      onValueChange={set("status")}
+                      options={[
+                        { value: "DRAFT", label: "Draft" },
+                        { value: "PUBLISHED", label: "Published" },
+                        { value: "CLOSED", label: "Closed" },
+                      ]}
+                    />
                   )}
                 </Field>
               </FormSection>
             )}
           </DialogBody>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button type="submit" isLoading={saving} disabled={saving}>{editing ? "Save changes" : `Create ${noun.toLowerCase()}`}</Button>
+          <DialogFooter className="border-t border-[#F3E3D9]/80 bg-white px-6 py-4 flex items-center justify-end gap-3">
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="h-10 rounded-xl border-[#F3E3D9] text-[#102747] hover:bg-[#FFF0E6]">Cancel</Button>
+            <Button type="submit" isLoading={saving} disabled={saving} className="h-10 rounded-xl">{editing ? "Save changes" : `Create ${noun.toLowerCase()}`}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

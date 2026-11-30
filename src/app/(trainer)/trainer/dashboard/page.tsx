@@ -123,25 +123,25 @@ export default function TrainerDashboardPage() {
       label: "Assigned Courses",
       value: summary.assignedCourses,
       icon: BookOpen,
-      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
+      chipBg: "bg-orange-100 text-[#FF6500]",
     },
     {
       label: "Active Batches",
       value: summary.activeBatches,
       icon: Layers,
-      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
+      chipBg: "bg-orange-100 text-[#FF6500]",
     },
     {
       label: "Total Trainees",
       value: summary.totalTrainees,
       icon: Users,
-      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
+      chipBg: "bg-orange-100 text-[#FF6500]",
     },
     {
       label: "Upcoming Classes",
       value: summary.upcomingClasses,
       icon: Clock,
-      chipBg: "bg-[#FFF1E8] text-[#F36B16]",
+      chipBg: "bg-orange-100 text-[#FF6500]",
     },
   ];
 

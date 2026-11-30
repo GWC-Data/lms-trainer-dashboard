@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -93,6 +93,9 @@ export function TrainerSidebar() {
   const { user } = useAppSelector((state) => state.auth);
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
 
   const trainerName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
@@ -107,9 +110,53 @@ export function TrainerSidebar() {
     router.replace("/login");
   };
 
-  const closeMobile = () => {
+  const closeMobile = useCallback(() => {
     dispatch(setMobileDrawerOpen(false));
-  };
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!isMobileOpen) {
+      if (lastFocusedRef.current) {
+        lastFocusedRef.current.focus();
+        lastFocusedRef.current = null;
+      }
+      return;
+    }
+
+    lastFocusedRef.current = document.activeElement as HTMLElement | null;
+    const raf = requestAnimationFrame(() => closeBtnRef.current?.focus());
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMobile();
+        return;
+      }
+      if (e.key === "Tab" && asideRef.current) {
+        const focusables = Array.from(
+          asideRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isMobileOpen, closeMobile]);
 
   return (
     <>
@@ -123,37 +170,70 @@ export function TrainerSidebar() {
       )}
 
       <aside
+        ref={asideRef}
+        role={isMobileOpen ? "dialog" : undefined}
+        aria-modal={isMobileOpen ? true : undefined}
+        aria-label={isMobileOpen ? "Trainer navigation" : undefined}
         className={cn(
-          "h-screen shrink-0 flex-col border-r border-[#F2DED2] bg-white transition-[width,transform] duration-200 ease-out motion-reduce:transition-none z-50",
+          "h-dvh shrink-0 flex-col border-r border-[#F3E3D9] bg-white transition-[width,transform] duration-200 ease-out motion-reduce:transition-none z-50",
           isMobileOpen
-            ? "fixed inset-y-0 left-0 flex w-64 max-w-[80vw] shadow-2xl translate-x-0"
+            ? "fixed inset-y-0 left-0 flex w-[260px] max-w-[80vw] shadow-2xl translate-x-0"
             : "hidden md:flex md:static md:translate-x-0",
-          isCollapsed ? "md:w-16" : "md:w-64"
+          isCollapsed ? "md:w-20" : "md:w-[260px]"
         )}
       >
         {/* Brand Header */}
         <div
           className={cn(
-            "flex h-14 shrink-0 items-center justify-between border-b border-[#F5E2DA]/80 px-4",
-            isCollapsed && "md:justify-center md:px-0"
+            "flex h-16 shrink-0 items-center justify-between px-4",
+            isCollapsed && !isMobileOpen && "md:justify-center md:gap-1.5 md:px-2"
           )}
         >
           <Link
             href="/trainer/dashboard"
             onClick={closeMobile}
             className={cn(
-              "flex items-center gap-2.5 overflow-hidden group",
-              isCollapsed && "md:justify-center"
+              "flex shrink-0 items-center gap-2.5 overflow-hidden group",
+              isCollapsed && !isMobileOpen && "md:justify-center"
             )}
-            title="TeqCertify" aria-label="TeqCertify – Dashboard"
+            title="TeqCertify"
+            aria-label="TeqCertify – Dashboard"
           >
-            <BrandLogo collapsed={isCollapsed && !isMobileOpen} height={30} />
+            <BrandLogo
+              collapsed={isCollapsed && !isMobileOpen}
+              height={isCollapsed && !isMobileOpen ? 34 : 30}
+            />
           </Link>
+
+          {/* Desktop icon-only collapse toggle */}
+          {(!isCollapsed || isMobileOpen) ? (
+            <button
+              type="button"
+              onClick={() => dispatch(toggleSidebar())}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              className="hidden md:flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#FFF0E5] hover:text-[#FF6500] transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => dispatch(toggleSidebar())}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="hidden md:flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#64748B] hover:bg-[#FFF0E5] hover:text-[#FF6500] transition-colors cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          )}
 
           {/* Close button for mobile drawer */}
           <button
+            ref={closeBtnRef}
+            type="button"
             onClick={closeMobile}
-            className="flex h-7.5 w-7.5 items-center justify-center rounded-lg text-[#B7A79D] hover:bg-[#FFF1E8] hover:text-[#EA590A] md:hidden cursor-pointer"
+            className="flex h-7.5 w-7.5 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#FFF0E6] hover:text-[#FF6500] md:hidden cursor-pointer"
             aria-label="Close sidebar"
           >
             <X className="h-4 w-4" />
@@ -161,15 +241,15 @@ export function TrainerSidebar() {
         </div>
 
         {/* Navigation items area */}
-        <nav className="flex-1 min-h-0 overflow-y-auto [&::-webkit-scrollbar]:hidden px-3 py-2">
+        <nav className="flex-1 min-h-0 overflow-y-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none] px-3 py-2">
           {NAV_SECTIONS.map((section, idx) => (
-            <div key={idx} className={cn(idx > 0 && isCollapsed && "md:mt-3")}>
+            <div key={idx} className={cn(idx > 0 && isCollapsed && !isMobileOpen && "md:mt-2.5")}>
               {section.label && (!isCollapsed || isMobileOpen) && (
-                <p className="mt-[18px] mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 [@media(max-height:800px)]:mt-2.5">
+                <p className="mt-3.5 mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#64748B]">
                   {section.label}
                 </p>
               )}
-              <ul className="space-y-2 [@media(max-height:800px)]:space-y-1">
+              <ul className="space-y-1">
                 {section.items.map((item) => {
                   const isActive =
                     pathname === item.href ||
@@ -181,16 +261,17 @@ export function TrainerSidebar() {
                       <Link
                         href={item.href}
                         onClick={closeMobile}
+                        aria-current={isActive ? "page" : undefined}
                         className={cn(
-                          "group flex items-center gap-3 h-10 px-3 rounded-xl text-[15px] font-medium transition-all duration-150 [@media(max-height:800px)]:h-8",
+                          "group flex items-center gap-3 h-10 px-3 rounded-xl text-[14px] font-medium transition-all duration-200",
                           isCollapsed && !isMobileOpen && "md:justify-center md:px-0",
                           isActive
-                            ? "bg-[linear-gradient(135deg,#F36B16_0%,#E85D0B_100%)] text-white font-semibold shadow-[0_2px_8px_rgba(243,107,22,0.22)]"
-                            : "text-[#172B45]/85 hover:bg-[#FFF1E8] hover:text-[#F36B16]"
+                            ? "bg-[linear-gradient(110deg,#FF8A24_0%,#FF6500_55%,#F45100_100%)] text-white font-semibold shadow-[0_4px_12px_rgba(244,81,0,0.28)] hover:bg-[linear-gradient(110deg,#F57C16_0%,#ED5A00_55%,#DC4600_100%)]"
+                            : "text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500]"
                         )}
                         title={isCollapsed ? item.label : undefined}
                       >
-                        <Icon className="h-5 w-5 shrink-0" />
+                        <Icon className="h-[19px] w-[19px] shrink-0" />
                         {(!isCollapsed || isMobileOpen) && (
                           <span className="truncate">{item.label}</span>
                         )}
@@ -203,50 +284,39 @@ export function TrainerSidebar() {
           ))}
         </nav>
 
-        {/* User Card & Collapse toggle Footer */}
+        {/* Trainer Profile Footer */}
         <div
           className={cn(
-            "shrink-0 border-t border-[#F5E2DA] px-3 pb-3 pt-2",
+            "shrink-0 px-3 pb-3 pt-2",
             isCollapsed && !isMobileOpen && "md:px-1.5"
           )}
         >
           <div
             className={cn(
-              "flex items-center gap-3 rounded-xl border border-[#F5E2DA] bg-[#FFFBF9] p-2.5 transition-all shadow-xs",
+              "flex items-center gap-3 rounded-xl border border-[#F3E3D9] bg-white p-2.5 transition-all",
               isCollapsed && !isMobileOpen && "md:flex-col md:gap-2 md:justify-center md:p-1.5"
             )}
           >
             <div className="relative shrink-0">
               <Avatar initials={trainerInitials} className="h-9 w-9 shrink-0 rounded-full text-xs font-bold" />
-              <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />
+              <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#10B981] ring-2 ring-white" />
             </div>
             {(!isCollapsed || isMobileOpen) && (
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-[#3A2A22]">{trainerName}</p>
-                <p className="truncate text-xs text-gray-500">{trainerRole}</p>
+                <p className="truncate text-sm font-semibold text-[#102747]">{trainerName}</p>
+                <p className="truncate text-[11px] font-medium uppercase tracking-wide text-[#64748B]">{trainerRole}</p>
               </div>
             )}
             <button
+              type="button"
               onClick={() => setShowLogoutConfirm(true)}
               title="Log out"
               aria-label="Log out"
-              className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg text-[#B7A79D] hover:bg-[#FFF1E8] hover:text-[#EA590A] transition-colors cursor-pointer"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#FFF0E6] hover:text-[#FF6500] transition-colors cursor-pointer"
             >
               <LogOut className="h-4 w-4 shrink-0" />
             </button>
           </div>
-
-          {/* Desktop collapse toggle button */}
-          <button
-            onClick={() => dispatch(toggleSidebar())}
-            className={cn(
-              "mt-2 hidden md:flex h-8 w-full items-center gap-2 px-3 text-xs text-gray-500 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer",
-              isCollapsed && "md:justify-center md:px-0"
-            )}
-          >
-            {isCollapsed ? <ChevronRight className="h-4 w-4 shrink-0" /> : <ChevronLeft className="h-4 w-4 shrink-0" />}
-            {!isCollapsed && <span>Collapse Sidebar</span>}
-          </button>
         </div>
       </aside>
 

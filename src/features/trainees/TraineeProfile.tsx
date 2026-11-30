@@ -2,12 +2,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { apiClient as api } from "@/services/api/apiClient";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { Button } from "@/components/ui/Button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/components/layouts/PageHeader";
 import { StatusBadge, humanize } from "@/components/data/StatusBadge";
 import { formatPercent, col } from "@/features/detail/columns";
 import RelatedList from "@/features/detail/RelatedList";
@@ -37,8 +38,8 @@ export default function TraineeProfile({ id }: { id: string }) {
   useEffect(() => {
     let cancelled = false;
     setRow(null); setError("");
-    api.get<Envelope<Row>>(`/trainees/${encodeURIComponent(id)}`)
-      .then((response) => { if (!cancelled) setRow(response.data.data); })
+    deduplicatedGet<Envelope<Row>>(`/trainees/${encodeURIComponent(id)}`)
+      .then((envelope) => { if (!cancelled) setRow(envelope.data); })
       .catch((cause) => { if (!cancelled) setError(parseApiError(cause, "Unable to load this trainee.").message); });
     return () => { cancelled = true; };
   }, [id, tick]);
@@ -59,13 +60,12 @@ export default function TraineeProfile({ id }: { id: string }) {
   return (
     <div className="space-y-5">
       {back}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-page-title">{traineeName(row)}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{[row.registrationNumber, row.institutionName].filter(Boolean).join(" · ")}</p>
-        </div>
-        <div className="flex items-center gap-2">{row.traineeType != null && <span className="text-helper text-muted-foreground">{humanize(String(row.traineeType))}</span>}<StatusBadge status={row.status} /></div>
-      </header>
+      <PageHeader
+        title={traineeName(row)}
+        subtitle={[row.registrationNumber, row.institutionName].filter(Boolean).join(" · ") || undefined}
+        action={<div className="flex items-center gap-2">{row.traineeType != null && <span className="text-helper text-muted-foreground">{humanize(String(row.traineeType))}</span>}<StatusBadge status={row.status} /></div>}
+        className="flex-row flex-wrap items-start"
+      />
 
       <div className="grid gap-3 sm:grid-cols-3">
         {stats.map((stat) => (

@@ -33,6 +33,7 @@ import {
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/layouts/PageHeader";
 import {
   Select,
   SelectContent,
@@ -72,29 +73,27 @@ export default function TrainerCalendarPage() {
 
   // Modal state
   const [selectedSession, setSelectedSession] = useState<TrainerScheduleItem | null>(null);
+  const [filterError, setFilterError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // 1. Load batches & courses for filtering
-  useEffect(() => {
-    let mounted = true;
-    async function loadFilters() {
-      try {
-        setLoadingSelectors(true);
-        const res = await getTrainerFiltersApi();
-        if (!mounted) return;
-        setBatches(res.batches || []);
-        setCourses(res.courses || []);
-      } catch (err) {
-        console.error("Failed to load calendar filters:", err);
-      } finally {
-        if (mounted) setLoadingSelectors(false);
-      }
+  const loadFilters = useCallback(async () => {
+    try {
+      setLoadingSelectors(true);
+      setFilterError(null);
+      const res = await getTrainerFiltersApi();
+      setBatches(res.batches || []);
+      setCourses(res.courses || []);
+    } catch {
+      setFilterError("Unable to load batch and course filters.");
+    } finally {
+      setLoadingSelectors(false);
     }
-    loadFilters();
-    return () => {
-      mounted = false;
-    };
   }, []);
+
+  useEffect(() => {
+    loadFilters();
+  }, [loadFilters]);
 
   // 2. Load schedule for the current month interval
   const scheduleRequest = useRef(0);
@@ -173,51 +172,48 @@ export default function TrainerCalendarPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-6">
       {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1E293B] sm:text-page-title">
-            Instructional Calendar
-          </h1>
-          <p className="mt-1 text-sm text-[#8C7A70]">
-            Scheduled class sessions, batch milestones, and holiday timetable across assigned cohorts.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleToday}
-            className="h-10 rounded-xl border-[#F0EAE6] text-xs font-semibold text-[#233047] hover:bg-white bg-white shadow-xs"
-          >
-            Today
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadSchedule}
-            disabled={loadingSchedule}
-            className="h-10 rounded-xl border-[#F0EAE6] text-xs font-semibold text-[#233047] hover:bg-white bg-white shadow-xs gap-1.5"
-          >
-            <RefreshCw className={`size-3.5 text-[#DE896A] ${loadingSchedule ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Instructional Calendar"
+        subtitle="Scheduled class sessions, batch milestones, and holiday timetable across assigned cohorts."
+        action={
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleToday}
+              className="h-10 rounded-xl border-[#F3E3D9] bg-white px-4 text-xs font-semibold text-[#102747] shadow-[0_2px_8px_rgba(31,41,55,0.04)] hover:bg-[#FFF0E6] hover:text-[#FF6500] hover:border-[#FF6500]/40 transition-colors"
+            >
+              Today
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadSchedule}
+              disabled={loadingSchedule}
+              className="h-10 rounded-xl border-[#F3E3D9] bg-white px-4 text-xs font-semibold text-[#102747] shadow-[0_2px_8px_rgba(31,41,55,0.04)] hover:bg-[#FFF0E6] hover:text-[#FF6500] hover:border-[#FF6500]/40 transition-colors gap-1.5"
+            >
+              <RefreshCw className={`size-3.5 text-[#FF6500] ${loadingSchedule ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </Button>
+          </div>
+        }
+      />
 
       {/* Filter Toolbar */}
-      <div className="rounded-2xl border border-[#F0EAE6] bg-white p-4 shadow-xs">
+      <div className="rounded-2xl border border-[#F3E3D9] bg-white p-4 sm:p-5 shadow-[0_4px_16px_rgba(30,41,59,0.07)] hover:shadow-[0_6px_20px_rgba(30,41,59,0.10)] transition-shadow duration-200">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <CalendarIcon className="size-4 text-[#DE896A]" />
-            <span className="text-xs font-bold r text-[#233047]">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-[#FFF0E6] text-[#FF6500]">
+              <CalendarIcon className="size-4" />
+            </span>
+            <span className="text-sm font-semibold text-[#102747]">
               Scope &amp; Timetable Filters
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-3">
             {/* Batch Filter */}
             <div className="w-full sm:w-52">
               <Select
@@ -225,7 +221,7 @@ export default function TrainerCalendarPage() {
                 onValueChange={(val) => setSelectedBatchId(val)}
                 disabled={loadingSelectors}
               >
-                <SelectTrigger className="h-10 rounded-xl border-[#F0EAE6] bg-white text-xs font-semibold text-[#233047] shadow-xs">
+                <SelectTrigger className="h-10 rounded-xl border-[#F3E3D9] bg-white text-xs font-semibold text-[#102747] shadow-xs hover:border-[#FF6500]/60 focus:border-[#FF6500] focus:ring-2 focus:ring-[#FF6500]/15">
                   <SelectValue placeholder="All Batches" />
                 </SelectTrigger>
                 <SelectContent className="w-full min-w-[220px]">
@@ -246,7 +242,7 @@ export default function TrainerCalendarPage() {
                 onValueChange={(val) => setSelectedCourseId(val)}
                 disabled={loadingSelectors}
               >
-                <SelectTrigger className="h-10 rounded-xl border-[#F0EAE6] bg-white text-xs font-semibold text-[#233047] shadow-xs">
+                <SelectTrigger className="h-10 rounded-xl border-[#F3E3D9] bg-white text-xs font-semibold text-[#102747] shadow-xs hover:border-[#FF6500]/60 focus:border-[#FF6500] focus:ring-2 focus:ring-[#FF6500]/15">
                   <SelectValue placeholder="All Courses" />
                 </SelectTrigger>
                 <SelectContent className="w-full min-w-[240px]">
@@ -261,28 +257,36 @@ export default function TrainerCalendarPage() {
             </div>
           </div>
         </div>
+        {filterError && (
+          <p role="alert" className="mt-2.5 flex items-center gap-2 text-xs text-destructive">
+            <span>{filterError}</span>
+            <button type="button" onClick={loadFilters} className="font-semibold underline hover:text-[#FF6500]">
+              Retry
+            </button>
+          </p>
+        )}
       </div>
 
-      {/* Main 2-Column Responsive Calendar Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Main 2-Column Responsive Calendar Layout (40% Calendar / 60% Schedule Overview) */}
+      <div className="grid grid-cols-1 lg:grid-cols-10 gap-6 items-stretch">
         {/* Left Column: Month Picker & Day Grid */}
-        <div className="lg:col-span-5 rounded-2xl border border-[#F0EAE6] bg-[#FAF7F5] p-5 sm:p-6 shadow-xs">
+        <div className="lg:col-span-4 rounded-2xl border border-[#F3E3D9] bg-white p-5 sm:p-6 shadow-[0_4px_16px_rgba(30,41,59,0.07)] hover:shadow-[0_6px_20px_rgba(30,41,59,0.10)] transition-shadow duration-200 flex flex-col">
           {/* Header with Icon and Select Date */}
-          <div className="flex items-center gap-2 text-xs font-bold r text-[#8C7A70] mb-4">
-            <CalendarIcon className="size-4 text-[#DE896A]" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] mb-4">
+            <CalendarIcon className="size-4 text-[#FF6500]" />
             <span>Select Date</span>
           </div>
 
           {/* Month Navigation Row */}
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base sm:text-lg font-bold text-[#233047]">
+          <div className="flex items-center justify-between mb-5">
+            <h2 className="text-lg font-bold text-[#102747]">
               {format(currentMonth, "MMMM yyyy")}
             </h2>
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={handlePrevMonth}
-                className="p-1.5 hover:bg-white rounded-lg transition-colors text-[#8C7A70] hover:text-[#233047] cursor-pointer"
+                className="flex size-8 items-center justify-center rounded-lg border border-transparent text-[#64748B] hover:bg-[#FFF0E6] hover:text-[#FF6500] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] transition-colors cursor-pointer"
                 aria-label="Previous month"
               >
                 <ChevronLeft className="size-4" />
@@ -290,7 +294,7 @@ export default function TrainerCalendarPage() {
               <button
                 type="button"
                 onClick={handleNextMonth}
-                className="p-1.5 hover:bg-white rounded-lg transition-colors text-[#8C7A70] hover:text-[#233047] cursor-pointer"
+                className="flex size-8 items-center justify-center rounded-lg border border-transparent text-[#64748B] hover:bg-[#FFF2E9] hover:text-[#FF6500] transition-colors cursor-pointer"
                 aria-label="Next month"
               >
                 <ChevronRight className="size-4" />
@@ -301,45 +305,49 @@ export default function TrainerCalendarPage() {
           {/* Weekday Names Header */}
           <div className="grid grid-cols-7 text-center mb-2">
             {["SU", "MO", "TU", "WE", "TH", "FR", "SA"].map((d) => (
-              <div key={d} className="text-[11px] font-bold text-[#8C7A70] tracking-wider py-1">
+              <div key={d} className="text-[11px] font-bold text-[#64748B] tracking-wider py-1.5">
                 {d}
               </div>
             ))}
           </div>
 
           {/* Calendar Days Grid */}
-          <div className="grid grid-cols-7 gap-y-1.5 text-center">
+          <div className="grid grid-cols-7 gap-y-2 text-center">
             {calendarDays.map((day) => {
               const dayStr = format(day, "yyyy-MM-dd");
               const isSelected = isSameDay(day, selectedDate);
               const inCurrentMonth = isSameMonth(day, currentMonth);
               const dayToday = isToday(day);
-              const hasEvents = (eventsByDate.get(dayStr) || []).length > 0;
+              const eventCount = (eventsByDate.get(dayStr) || []).length;
+              const hasEvents = eventCount > 0;
 
               return (
                 <button
                   key={dayStr}
                   type="button"
                   onClick={() => setSelectedDate(day)}
-                  className="relative flex flex-col items-center justify-center h-10 group cursor-pointer focus:outline-none"
+                  aria-current={dayToday ? "date" : undefined}
+                  aria-pressed={isSelected}
+                  aria-label={`${format(day, "EEEE, MMMM d, yyyy")}${hasEvents ? `, ${eventCount} ${eventCount === 1 ? "session" : "sessions"}` : ", no sessions"}`}
+                  className="relative flex flex-col items-center justify-center h-11 rounded-xl group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] focus-visible:ring-offset-1"
                 >
                   <span
-                    className={`size-8 sm:size-9 flex items-center justify-center rounded-full text-xs font-semibold transition-all ${
+                    className={`size-9 flex items-center justify-center rounded-full text-xs font-semibold transition-colors ${
                       isSelected
-                        ? "bg-white text-[#233047] font-bold border border-[#F0EAE6] shadow-sm"
+                        ? "bg-[#FF6500] text-white font-bold shadow-[0_2px_8px_rgba(255,101,0,0.3)]"
                         : inCurrentMonth
                         ? dayToday
-                          ? "bg-[#DE896A]/10 text-[#DE896A] font-bold"
-                          : "text-[#233047] hover:bg-white/70"
-                        : "text-[#C4B5AD] hover:bg-white/40"
+                          ? "bg-[#FFF0E6] text-[#FF6500] font-bold ring-1 ring-[#FF6500]/35"
+                          : "text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500]"
+                        : "text-[#94A3B8] hover:bg-[#FFF0E6]/50"
                     }`}
                   >
                     {format(day, "d")}
                   </span>
 
-                  {/* Indicator bar under dates with sessions */}
+                  {/* Event indicator dot under dates with sessions */}
                   {hasEvents && (
-                    <span className="w-3 h-0.5 bg-[#DE896A] rounded-full mt-0.5 mx-auto block" />
+                    <span className="size-1.5 bg-[#FF6500] rounded-full mt-0.5 mx-auto block" />
                   )}
                 </button>
               );
@@ -347,48 +355,48 @@ export default function TrainerCalendarPage() {
           </div>
 
           {/* Legend */}
-          <div className="mt-5 pt-4 border-t border-[#F0EAE6] flex items-center justify-around text-[11px] text-[#8C7A70]">
-            <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-[#DE896A]" />
+          <div className="mt-auto pt-4 border-t border-[#F3DED1] flex items-center justify-around text-xs font-medium text-[#64748B]">
+            <div className="flex items-center gap-2">
+              <span className="size-2.5 rounded-full bg-[#F47B20]" />
               <span>Session / Event</span>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-white border border-[#233047]" />
+            <div className="flex items-center gap-2">
+              <span className="size-2.5 rounded-full bg-[#FF6500]" />
               <span>Selected Day</span>
             </div>
           </div>
         </div>
 
         {/* Right Column: Sessions on Selected Date */}
-        <div className="lg:col-span-7 rounded-2xl border border-[#F0EAE6] bg-[#FAF7F5] p-5 sm:p-6 min-h-[460px] flex flex-col shadow-xs">
+        <div className="lg:col-span-6 rounded-2xl border border-[#F3DED1] bg-white p-5 sm:p-6 min-h-[460px] flex flex-col shadow-[0_4px_16px_rgba(31,41,55,0.06)] hover:shadow-[0_6px_20px_rgba(31,41,55,0.09)] transition-shadow duration-200">
           {/* Header: Date + Count Badge */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F0EAE6]">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#F3DED1]">
             <div>
-              <p className="text-[11px] font-bold r text-[#8C7A70]">
+              <p className="text-xs font-semibold text-[#64748B]">
                 Schedule Overview
               </p>
-              <h2 className="text-base sm:text-lg font-bold text-[#233047] mt-0.5">
+              <h2 className="text-lg font-bold text-[#102443] mt-0.5">
                 {format(selectedDate, "EEEE, MMMM d, yyyy")}
               </h2>
             </div>
             <Badge
               variant="outline"
-              className="rounded-xl border-[#F0EAE6] bg-white px-2.5 py-1 text-xs font-semibold text-[#233047]"
+              className="rounded-xl border-[#F3DED1] bg-[#FFF2E9] px-3 py-1 text-xs font-semibold text-[#FF6500]"
             >
               {sessionsOnSelectedDay.length} {sessionsOnSelectedDay.length === 1 ? "Session" : "Sessions"}
             </Badge>
           </div>
 
           {/* Sessions List */}
-          <div className="mt-4 flex-1 space-y-3">
+          <div className="mt-4 flex-1 flex flex-col space-y-3">
             {loadingSchedule ? (
               <div className="space-y-3">
                 {[1, 2].map((i) => (
-                  <div key={i} className="h-28 rounded-2xl bg-white/70 animate-pulse border border-[#F0EAE6]" />
+                  <div key={i} className="h-28 rounded-2xl bg-[#FFF2E9]/50 animate-pulse border border-[#F3DED1]" />
                 ))}
               </div>
             ) : error ? (
-              <div className="rounded-2xl border border-rose-100 bg-rose-50/50 p-6 text-center">
+              <div className="flex-1 flex flex-col items-center justify-center rounded-2xl border border-rose-100 bg-rose-50/50 p-6 text-center">
                 <AlertCircle className="size-6 text-rose-500 mx-auto" />
                 <p className="text-xs font-semibold text-rose-700 mt-2">{error}</p>
                 <Button
@@ -401,21 +409,21 @@ export default function TrainerCalendarPage() {
                 </Button>
               </div>
             ) : sessionsOnSelectedDay.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#F0EAE6] bg-white p-10 text-center flex flex-col items-center justify-center my-auto">
-                <div className="size-12 rounded-full bg-[#FAF7F5] flex items-center justify-center text-[#DE896A] mb-3">
-                  <CalendarIcon className="size-5" />
+              <div className="flex-1 flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#F3E3D9] bg-white p-8 sm:p-10 text-center">
+                <div className="size-14 rounded-full bg-[#FFF0E6] flex items-center justify-center text-[#FF6500] mb-4">
+                  <CalendarIcon className="size-6" />
                 </div>
-                <h3 className="text-sm font-bold text-[#233047]">
+                <h3 className="text-base font-bold text-[#102747]">
                   No sessions scheduled for this date
                 </h3>
-                <p className="mt-1 text-xs text-[#8C7A70] max-w-sm">
+                <p className="mt-1.5 text-xs text-[#64748B] max-w-sm leading-relaxed">
                   There are no active training classes, exams, or holiday events recorded on {format(selectedDate, "MMM d, yyyy")}.
                 </p>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={handleToday}
-                  className="mt-4 h-8 rounded-lg text-xs font-semibold border-[#F0EAE6] text-[#233047]"
+                  className="mt-5 h-9 rounded-xl border-[#F3E3D9] bg-[#FFF0E6] px-4 text-xs font-semibold text-[#FF6500] hover:bg-[#FF6500] hover:text-white hover:border-[#FF6500] transition-colors"
                 >
                   Jump to Today
                 </Button>
@@ -428,7 +436,7 @@ export default function TrainerCalendarPage() {
                 return (
                   <Card
                     key={session.id || `${session.batchId || "nobatch"}_${session.date}_${idx}`}
-                    className="p-4 rounded-2xl border-[#F0EAE6] bg-white hover:border-[#DE896A]/40 transition-all shadow-xs"
+                    className="p-4 rounded-2xl border-[#F3E3D9] bg-white hover:border-[#FF6500]/50 transition-all shadow-[0_2px_8px_rgba(30,41,59,0.05)]"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
                       <div className="space-y-1.5 flex-1 min-w-0">
@@ -441,17 +449,17 @@ export default function TrainerCalendarPage() {
                                 ? "destructive"
                                 : "default"
                             }
-                            className="text-[10px] font-bold r"
+                            className="text-[10px] font-bold"
                           >
                             {session.type || "Session"}
                           </Badge>
                           {session.status && (
-                            <Badge variant="outline" className="text-[10px] font-semibold capitalize text-[#8C7A70]">
+                            <Badge variant="outline" className="text-[10px] font-semibold capitalize text-[#64748B] border-[#F3E3D9]">
                               {session.status}
                             </Badge>
                           )}
-                          <div className="flex items-center gap-1 text-[11px] font-medium text-[#8C7A70]">
-                            <Clock className="size-3 text-[#DE896A]" />
+                          <div className="flex items-center gap-1 text-[11px] font-medium text-[#64748B]">
+                            <Clock className="size-3 text-[#FF6500]" />
                             <span>
                               {session.startTime || "Flexible"}
                               {session.endTime ? ` - ${session.endTime}` : ""}
@@ -459,25 +467,25 @@ export default function TrainerCalendarPage() {
                           </div>
                         </div>
 
-                        <h4 className="text-sm font-bold text-[#233047] truncate">
+                        <h4 className="text-sm font-bold text-[#102747] truncate">
                           {session.title}
                         </h4>
 
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-[#8C7A70]">
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-[#64748B]">
                           <div className="flex items-center gap-1 truncate max-w-[200px]">
-                            <Users className="size-3 text-[#8C7A70]" />
+                            <Users className="size-3 text-[#64748B]" />
                             <span className="truncate">{session.batchName || "Assigned Cohort"}</span>
                           </div>
                           {session.courseName && (
                             <div className="flex items-center gap-1 truncate max-w-[200px]">
-                              <BookOpen className="size-3 text-[#8C7A70]" />
+                              <BookOpen className="size-3 text-[#64748B]" />
                               <span className="truncate">{session.courseName}</span>
                             </div>
                           )}
                         </div>
 
                         {session.description && (
-                          <p className="text-xs text-[#8C7A70] line-clamp-2 pt-0.5">
+                          <p className="text-xs text-[#64748B] line-clamp-2 pt-0.5">
                             {session.description}
                           </p>
                         )}
@@ -488,7 +496,7 @@ export default function TrainerCalendarPage() {
                           <Button
                             asChild
                             size="sm"
-                            className="h-8 rounded-lg bg-[#DE896A] hover:bg-[#C87556] text-white text-xs font-semibold gap-1.5 shadow-xs"
+                            className="h-8 rounded-lg text-xs font-semibold gap-1.5"
                           >
                             <a
                               href={session.meetingLink}
@@ -505,9 +513,9 @@ export default function TrainerCalendarPage() {
                           variant="outline"
                           size="sm"
                           onClick={() => handleOpenDetail(session)}
-                          className="h-8 rounded-lg border-[#F0EAE6] text-xs font-semibold text-[#233047] hover:bg-[#FAF7F5] gap-1"
+                          className="h-8 rounded-lg border-[#F3E3D9] text-xs font-semibold text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500] gap-1"
                         >
-                          <Eye className="size-3 text-[#8C7A70]" />
+                          <Eye className="size-3 text-[#64748B]" />
                           <span>Details</span>
                         </Button>
                       </div>

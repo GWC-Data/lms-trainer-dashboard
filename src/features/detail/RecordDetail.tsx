@@ -10,6 +10,7 @@ import type { Row } from "@/features/workspace/resources";
 import { useAppSelector } from "@/store/hooks";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/layouts/PageHeader";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { formatValue, type ColumnKind } from "./columns";
 
@@ -50,13 +51,12 @@ export default function RecordDetail({ path, id, backHref, backLabel, titleKey, 
   return (
     <div className="space-y-5">
       {back}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-page-title">{String(row[titleKey] ?? "—")}</h1>
-          {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
-        </div>
-        {row.status != null && <StatusBadge status={row.status} />}
-      </header>
+      <PageHeader
+        title={String(row[titleKey] ?? "—")}
+        subtitle={subtitle || undefined}
+        action={row.status != null ? <StatusBadge status={row.status} /> : undefined}
+        className="flex-row flex-wrap items-start"
+      />
 
       {shown.length > 0 && (
         <dl className="grid gap-x-6 gap-y-4 rounded-xl border border-border bg-card p-5 shadow-xs sm:grid-cols-2 lg:grid-cols-4">

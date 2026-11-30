@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogBody } from "@/components/ui/Dialog";
+import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { col, formatPercent } from "@/features/detail/columns";
@@ -65,40 +66,28 @@ export default function ReportsPage() {
     has("certificate:read") && { id: "certificates", label: "Certificate status" },
   ].filter(Boolean) as { id: string; label: string }[];
   const active = tab || tabs[0]?.id || "";
-  const [visited, setVisited] = useState<Record<string, boolean>>(() => (active ? { [active]: true } : {}));
 
-  useEffect(() => {
-    if (active && !visited[active]) {
-      setVisited((prev) => ({ ...prev, [active]: true }));
-    }
-  }, [active, visited]);
-
-  const handleTabChange = (nextTab: string) => {
-    setTab(nextTab);
-    setVisited((prev) => (prev[nextTab] ? prev : { ...prev, [nextTab]: true }));
-  };
-
-  if (tabs.length === 0) return <div role="alert" className="rounded-xl border border-border bg-card p-6 text-sm">Your account does not have access to reports.</div>;
+  if (tabs.length === 0) return <div role="alert" className="rounded-2xl border border-[#F3E3D9] bg-white p-6 text-sm text-[#102747]">Your account does not have access to reports.</div>;
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-page-title">Reports</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Submissions, attendance, progress and certificates for your batches.</p>
-      </header>
+      <PageHeader
+        title="Reports"
+        subtitle="Submissions, attendance, progress and certificates for your batches."
+      />
 
-      <Tabs value={active} onValueChange={handleTabChange}>
+      <Tabs value={active} onValueChange={setTab}>
         <TabsList aria-label="Report sections">{tabs.map((t) => <TabsTrigger key={t.id} value={t.id}>{t.label}</TabsTrigger>)}</TabsList>
 
         {has("assessment:read") && (
-          <TabsContent value="submissions" forceMount className="data-[state=inactive]:hidden">
-            <ReportTable caption="Assessment submissions" path="/assessment-submissions" enabled={Boolean(visited.submissions)}
+          <TabsContent value="submissions">
+            <ReportTable caption="Assessment submissions" path="/assessment-submissions"
               columns={[
-                { key: "trainee", header: "Trainee", cell: (row) => <div><p className="font-medium">{personName(row)}</p><p className="text-helper text-muted-foreground tabular-nums">{String(row.registrationNumber ?? "")}</p></div> },
+                { key: "trainee", header: "Trainee", cell: (row) => <div><p className="font-medium text-[#102747]">{personName(row)}</p><p className="text-helper text-[#64748B] tabular-nums">{String(row.registrationNumber ?? "")}</p></div> },
                 col("assessmentTitle", "Assessment"), col("attemptNumber", "Attempt", "number"),
                 { key: "marks", header: "Marks", align: "right", cell: (row) => <span>{row.obtainedMarks == null ? "—" : `${Number(row.obtainedMarks)} / ${Number(row.totalMarks ?? 0)}`}</span> },
                 col("percentage", "Score", "percent"), col("status", "Status", "status"),
-                { key: "submittedAt", header: "Submitted", cell: (row) => <span className="whitespace-nowrap tabular-nums text-helper text-muted-foreground">{row.submittedAt ? formatDateOnly(row.submittedAt) : "—"}</span> },
+                { key: "submittedAt", header: "Submitted", cell: (row) => <span className="whitespace-nowrap tabular-nums text-helper text-[#64748B]">{row.submittedAt ? formatDateOnly(row.submittedAt) : "—"}</span> },
               ]}
               emptyTitle="No submissions yet" emptyHint="Trainee submissions appear here once they attempt a published quiz or assignment." emptyIcon={FileCheck2}
               actions={has("assessment:evaluate") ? (row) => (row.status === "IN_PROGRESS" ? null : <Button variant="outline" size="sm" onClick={() => setReviewing(row)}>Review</Button>) : undefined} />
@@ -106,10 +95,10 @@ export default function ReportsPage() {
         )}
 
         {has("trainee:read") && (
-          <TabsContent value="progress" forceMount className="data-[state=inactive]:hidden">
-            <ReportTable caption="Trainee progress" path="/trainees" searchLabel="Search trainees (2+ characters)" enabled={Boolean(visited.progress)}
+          <TabsContent value="progress">
+            <ReportTable caption="Trainee progress" path="/trainees" searchLabel="Search trainees (2+ characters)"
               columns={[
-                { key: "name", header: "Trainee", cell: (row) => <div><p className="font-medium">{personName(row)}</p><p className="text-helper text-muted-foreground tabular-nums">{String(row.registrationNumber ?? "")}</p></div> },
+                { key: "name", header: "Trainee", cell: (row) => <div><p className="font-medium text-[#102747]">{personName(row)}</p><p className="text-helper text-[#64748B] tabular-nums">{String(row.registrationNumber ?? "")}</p></div> },
                 { key: "attendancePct", header: "Attendance", align: "right", cell: (row) => <span>{formatPercent(row.attendancePct) || "—"}</span> },
                 { key: "overallProgressPct", header: "Progress", align: "right", cell: (row) => <span>{formatPercent(row.overallProgressPct) || "—"}</span> },
                 col("status", "Status", "status"),
@@ -120,10 +109,10 @@ export default function ReportsPage() {
         )}
 
         {has("attendance:read") && (
-          <TabsContent value="attendance" forceMount className="data-[state=inactive]:hidden">
-            <ReportTable caption="Attendance records" path="/attendance/records" searchLabel="Search by trainee (2+ characters)" enabled={Boolean(visited.attendance)}
+          <TabsContent value="attendance">
+            <ReportTable caption="Attendance records" path="/attendance/records" searchLabel="Search by trainee (2+ characters)"
               columns={[
-                { key: "name", header: "Trainee", cell: (row) => <span className="font-medium">{personName(row)}</span> },
+                { key: "name", header: "Trainee", cell: (row) => <span className="font-medium text-[#102747]">{personName(row)}</span> },
                 col("sessionDate", "Date", "date"), col("topic", "Session"), col("batchName", "Batch"), col("status", "Attendance", "status"),
               ]}
               emptyTitle="No attendance recorded yet" emptyHint="Records appear after attendance is saved for a class session." emptyIcon={UserCheck} />
@@ -131,29 +120,29 @@ export default function ReportsPage() {
         )}
 
         {has("certificate:recommend") && (
-          <TabsContent value="recommend" forceMount className="data-[state=inactive]:hidden">
-            {visited.recommend && <CertificateRecommendations />}
+          <TabsContent value="recommend">
+            <CertificateRecommendations />
           </TabsContent>
         )}
 
         {has("certificate:read") && (
-          <TabsContent value="certificates" forceMount className="data-[state=inactive]:hidden">
+          <TabsContent value="certificates">
             <div className="space-y-4">
               <section aria-label="Recommendations" className="space-y-2">
-                <h2 className="text-[17px] font-semibold text-[#1E293B]">Recommendations and approvals</h2>
-                <ReportTable caption="Certificate recommendations" path="/certificates/requests" enabled={Boolean(visited.certificates)}
+                <h2 className="section-heading">Recommendations and approvals</h2>
+                <ReportTable caption="Certificate recommendations" path="/certificates/requests"
                   columns={[
-                    { key: "trainee", header: "Trainee", cell: (row) => <span className="font-medium">{personName(row)}</span> },
+                    { key: "trainee", header: "Trainee", cell: (row) => <span className="font-medium text-[#102747]">{personName(row)}</span> },
                     col("courseName", "Course"), col("attendancePct", "Attendance", "percent"), col("scorePct", "Score", "percent"), col("status", "Status", "status"),
                   ]}
                   emptyTitle="No recommendations yet" emptyHint="Recommend an eligible trainee from the Certificate recommendation tab." emptyIcon={Award} />
               </section>
               <section aria-label="Issued certificates" className="space-y-2">
-                <h2 className="text-[17px] font-semibold text-[#1E293B]">Issued certificates</h2>
-                <ReportTable caption="Issued certificates" path="/certificates" enabled={Boolean(visited.certificates)}
+                <h2 className="section-heading">Issued certificates</h2>
+                <ReportTable caption="Issued certificates" path="/certificates"
                   columns={[
                     col("certificateNumber", "Certificate no."),
-                    { key: "trainee", header: "Trainee", cell: (row) => <span className="font-medium">{personName(row)}</span> },
+                    { key: "trainee", header: "Trainee", cell: (row) => <span className="font-medium text-[#102747]">{personName(row)}</span> },
                     col("courseName", "Course"), col("issuedAt", "Issued", "date"), col("status", "Status", "status"),
                   ]}
                   emptyTitle="No certificates issued" emptyHint="Certificates are issued by an administrator after approval." emptyIcon={Award} />

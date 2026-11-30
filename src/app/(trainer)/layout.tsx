@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useAppSelector } from "@/store/hooks";
 import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
 import { TrainerPortalBackground } from "@/components/layouts/TrainerPortalBackground";
@@ -15,7 +15,6 @@ export default function TrainerLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const dispatch = useAppDispatch();
   const { user, status, isBootstrapping } = useAppSelector((state) => state.auth);
   const [mounted, setMounted] = useState(false);
 
@@ -65,13 +64,13 @@ export default function TrainerLayout({
   }
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#FFFCFA]">
+    <div className="flex h-dvh w-full overflow-hidden bg-white">
       <TrainerSidebar />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
         <TrainerTopbar />
         <main className="relative min-h-0 flex-1 overflow-hidden bg-[#FFFCFA]">
           <TrainerPortalBackground />
-          <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden overscroll-contain px-4 sm:px-6 py-5">
+          <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden overscroll-contain [&::-webkit-scrollbar]:hidden [&::-webkit-scrollbar]:w-0 [scrollbar-width:none] [-ms-overflow-style:none] px-4 sm:px-6 py-5">
             <div className="mx-auto max-w-[1536px] min-w-0">{children}</div>
           </div>
         </main>

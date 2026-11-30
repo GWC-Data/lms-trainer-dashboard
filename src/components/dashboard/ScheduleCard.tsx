@@ -37,20 +37,20 @@ export function ScheduleCard({
   return (
     <Card
       className={cn(
-        "h-full w-full min-w-0 max-w-full rounded-2xl border border-[#F2DED2] bg-white shadow-[0_2px_10px_rgba(23,43,69,0.05)] overflow-hidden flex flex-col",
+        "h-full w-full min-w-0 max-w-full rounded-2xl border border-slate-300 bg-white shadow-md hover:shadow-lg hover:border-orange-400 transition-all overflow-hidden flex flex-col",
         className
       )}
     >
-      <CardHeader className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-[#F2DED2]/80 px-5 py-3.5 bg-white">
+      <CardHeader className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 bg-slate-50">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF1E8] text-[#F36B16]">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-[#FF6500]">
             <Calendar className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <CardTitle className="text-[17px] font-semibold text-[#172B45] truncate">
+            <CardTitle className="text-[17px] font-bold text-slate-900 truncate">
               Upcoming Schedule
             </CardTitle>
-            <p className="text-xs text-[#64748B] truncate">Timeline of scheduled classes</p>
+            <p className="text-xs text-slate-600 truncate">Timeline of scheduled classes</p>
           </div>
         </div>
         {upcomingSchedule.length > 0 && upcomingSchedule[0].batchName && (
@@ -63,12 +63,12 @@ export function ScheduleCard({
       <CardContent className="p-3 sm:p-4 pt-3.5 space-y-3 flex-1 flex flex-col">
         {upcomingSchedule.length === 0 ? (
           <div className="py-6 text-center">
-            <Calendar className="mx-auto h-7 w-7 text-[#D8C7BE] mb-1.5" />
-            <p className="text-xs font-semibold text-[#6B5A52]">No upcoming sessions scheduled</p>
-            <p className="text-[10.5px] text-[#B7A79D] mt-0.5">Check calendar for future classes</p>
+            <Calendar className="mx-auto h-7 w-7 text-slate-400 mb-1.5" />
+            <p className="text-xs font-bold text-slate-900">No upcoming sessions scheduled</p>
+            <p className="text-[10.5px] text-slate-600 mt-0.5">Check calendar for future classes</p>
           </div>
         ) : (
-          <div className="relative pl-3.5 space-y-3 before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-0.5 before:bg-[#F5E2DA]">
+          <div className="relative pl-3.5 space-y-3 before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
             {upcomingSchedule.map((item, idx) => {
               const isPast = isPastSession(item);
               return (
@@ -79,13 +79,13 @@ export function ScheduleCard({
                       isPast
                         ? "bg-emerald-500 ring-3 ring-emerald-50"
                         : item.isToday
-                        ? "bg-[#DE896A] ring-3 ring-[#DE896A]/20 animate-pulse"
-                        : "bg-[#D8C7BE]"
+                        ? "bg-[#FF6500] ring-3 ring-[#FF6500]/20 animate-pulse"
+                        : "bg-slate-400"
                     }`}
                   />
-                  <div className="min-w-0 flex-1 rounded-xl border border-[#F0DED4] bg-[#FFFBF9] p-2.5 sm:p-3 transition-colors hover:border-[#DE896A]/40 hover:bg-white">
+                  <div className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white p-2.5 sm:p-3 shadow-sm hover:shadow-md hover:border-orange-400 transition-all">
                     <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                      <span className="text-[9.5px] font-bold r text-[#A49288]">
+                      <span className="text-[9.5px] font-bold text-slate-600">
                         {item.date} · {item.time}
                       </span>
                       {isPast && (
@@ -94,14 +94,14 @@ export function ScheduleCard({
                         </Badge>
                       )}
                       {(item.batchName || item.batch) && (
-                        <span className="text-[10.5px] font-semibold text-[#7C695E]">
+                        <span className="text-[10.5px] font-semibold text-slate-600">
                           {item.batchName || item.batch}
                         </span>
                       )}
                     </div>
 
                     <p
-                      className={`mt-0.5 text-xs sm:text-[13px] font-bold text-[#2E1F18] truncate ${
+                      className={`mt-0.5 text-xs sm:text-[13px] font-bold text-slate-900 truncate ${
                         isPast ? "opacity-60 line-through" : ""
                       }`}
                       title={item.title}
@@ -111,7 +111,7 @@ export function ScheduleCard({
 
                     {item.description && (
                       <p
-                        className={`text-[11px] text-[#8C7A70] line-clamp-2 mt-0.5 leading-relaxed ${
+                        className={`text-[11px] text-slate-600 line-clamp-2 mt-0.5 leading-relaxed ${
                           isPast ? "opacity-60" : ""
                         }`}
                       >
@@ -129,7 +129,7 @@ export function ScheduleCard({
           <Button
             variant="outline"
             size="sm"
-            className="w-full justify-center text-xs font-semibold py-1.5 rounded-xl border border-[#F0DED4] bg-white text-[#7C695E] hover:bg-[#FBECE7] hover:text-[#DE896A] hover:border-[#F5D1C4] transition-colors shadow-2xs h-8 cursor-pointer"
+            className="w-full justify-center text-xs font-semibold py-1.5 rounded-xl border border-slate-300 bg-white text-slate-900 hover:bg-[#FFF0E6] hover:text-[#FF6500] hover:border-orange-400 transition-all shadow-xs h-8 cursor-pointer"
           >
             Open Full Calendar View <ArrowRight className="ml-1 h-3 w-3" />
           </Button>

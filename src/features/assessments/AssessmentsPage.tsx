@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import { ClipboardList, PencilLine, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
+import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { useListQuery } from "@/hooks/useListQuery";
@@ -35,6 +37,7 @@ const windowText = (row: Row) => {
 export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const copy = COPY[kind];
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const canRead = permissions.includes("assessment:read");
   const canCreate = permissions.includes("assessment:create");
   const canUpdate = permissions.includes("assessment:update");
   const [page, setPage] = useState(1);
@@ -44,30 +47,44 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [questionsFor, setQuestionsFor] = useState<Row | null>(null);
+  const [publishTarget, setPublishTarget] = useState<Row | null>(null);
   const [busyId, setBusyId] = useState("");
 
   useEffect(() => {
-    const id = setTimeout(() => { const next = search.trim(); setTerm(next.length >= 2 ? next : ""); setPage(1); }, 400);
+    const next = search.trim();
+    const resolved = next.length >= 2 ? next : "";
+    if (resolved === term) return;
+    const id = setTimeout(() => { setTerm(resolved); setPage(1); }, 400);
     return () => clearTimeout(id);
-  }, [search]);
+  }, [search, term]);
 
-  const list = useListQuery("/assessments", { assessmentType: kind, search: term || undefined }, page, pageSize, permissions.includes("assessment:read"));
+  const list = useListQuery("/assessments", { assessmentType: kind, search: term || undefined }, page, pageSize, canRead);
 
-  const publish = async (row: Row) => {
-    if (!window.confirm(`Publish "${String(row.title)}"? Trainees in the batch will be able to see it.`)) return;
-    setBusyId(String(row.id));
+  const confirmPublish = async () => {
+    if (!publishTarget) return;
+    const targetId = String(publishTarget.id);
+    setBusyId(targetId);
     try {
-      await mutate("put", `/assessments/${encodeURIComponent(String(row.id))}`, { status: "PUBLISHED" });
+      await mutate("put", `/assessments/${encodeURIComponent(targetId)}`, { status: "PUBLISHED" });
       toast.success(`${copy.title.slice(0, -1)} published.`);
+      setPublishTarget(null);
     } catch (cause) {
       toast.error(parseApiError(cause, "Unable to publish.").message);
     } finally { setBusyId(""); }
   };
 
+  if (!canRead) {
+    return (
+      <div role="alert" className="rounded-2xl border border-[#F3E3D9] bg-white p-6 text-sm text-[#102747]">
+        Your account does not have access to {copy.title.toLowerCase()}.
+      </div>
+    );
+  }
+
   const columns: Column[] = [
-    { key: "title", header: "Title", cell: (row) => <div className="min-w-[10rem]"><p className="font-medium text-foreground">{String(row.title)}</p><p className="text-helper text-muted-foreground">{String(row.courseName ?? "")}</p></div> },
+    { key: "title", header: "Title", cell: (row) => <div className="min-w-[10rem]"><p className="font-medium text-[#102747]">{String(row.title)}</p><p className="text-helper text-[#64748B]">{String(row.courseName ?? "")}</p></div> },
     { key: "batchName", header: "Batch", cell: (row) => <span>{String(row.batchName ?? "—")}</span> },
-    { key: "window", header: "Availability", cell: (row) => <span className="whitespace-nowrap text-helper text-muted-foreground">{windowText(row)}</span> },
+    { key: "window", header: "Availability", cell: (row) => <span className="whitespace-nowrap text-helper text-[#64748B]">{windowText(row)}</span> },
     { key: "questions", header: "Questions", align: "right", cell: (row) => <span>{num(row.questionCount)}</span> },
     { key: "marks", header: "Total marks", align: "right", cell: (row) => <span>{num(row.totalMarks)}</span> },
     { key: "submissions", header: "Submissions", align: "right", cell: (row) => <span>{num(row.submissionCount)}</span> },
@@ -76,17 +93,17 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-page-title">{copy.title}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{copy.subtitle}</p>
-        </div>
-        {canCreate ? (
-          <Button onClick={() => { setEditing(null); setFormOpen(true); }}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Create {copy.noun}</Button>
-        ) : (
-          <p className="text-helper text-muted-foreground">Your role cannot create {copy.noun}s.</p>
-        )}
-      </header>
+      <PageHeader
+        title={copy.title}
+        subtitle={copy.subtitle}
+        action={
+          canCreate ? (
+            <Button onClick={() => { setEditing(null); setFormOpen(true); }}><Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Create {copy.noun}</Button>
+          ) : (
+            <p className="text-helper text-[#64748B]">Your role cannot create {copy.noun}s.</p>
+          )
+        }
+      />
 
       <div className="max-w-sm">
         <label htmlFor="assess-search" className="sr-only">Search {copy.title.toLowerCase()}</label>
@@ -111,20 +128,20 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         pageSize={pageSize}
         onPageSize={(size) => { setPageSize(size); setPage(1); }}
         actions={(row) => (
-          <>
+          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
             <Button variant="ghost" size="sm" onClick={() => setQuestionsFor(row)}>Questions</Button>
             {canUpdate && <Button variant="ghost" size="sm" onClick={() => { setEditing(row); setFormOpen(true); }}>Edit</Button>}
             {canUpdate && row.status === "DRAFT" && (
-              <Button variant="outline" size="sm" disabled={busyId === String(row.id) || num(row.questionCount) === 0} title={num(row.questionCount) === 0 ? "Add at least one question before publishing" : undefined} onClick={() => publish(row)}>Publish</Button>
+              <Button variant="outline" size="sm" disabled={busyId === String(row.id) || num(row.questionCount) === 0} title={num(row.questionCount) === 0 ? "Add at least one question before publishing" : undefined} onClick={() => setPublishTarget(row)}>Publish</Button>
             )}
-          </>
+          </div>
         )}
       />
 
       {questionsFor && (
         <section aria-label={`Questions for ${String(questionsFor.title)}`} className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-foreground">Questions · {String(questionsFor.title)}</h2>
+            <h2 className="section-heading">Questions · {String(questionsFor.title)}</h2>
             <Button variant="ghost" size="sm" onClick={() => setQuestionsFor(null)}>Close</Button>
           </div>
           <ResourceWorkspace initial="questions" lockSection parentId={String(questionsFor.id)} title="Question paper" subtitle={kind === "ASSIGNMENT" ? "Each question carries its own marks" : "Marks add up to the total"} createLabel="Add question" emptyTitle="No questions yet" emptyHint="Add at least one question before this can be published." />
@@ -132,6 +149,16 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
       )}
 
       <AssessmentForm kind={kind} row={editing} open={formOpen} onClose={() => setFormOpen(false)} />
+
+      <ConfirmDialog
+        open={Boolean(publishTarget)}
+        onOpenChange={(next) => { if (!next) setPublishTarget(null); }}
+        title={`Publish ${copy.noun}?`}
+        description={`Publish "${String(publishTarget?.title ?? "")}"? Trainees in the batch will be able to see and attempt it.`}
+        confirmLabel="Publish"
+        busy={Boolean(publishTarget && busyId === String(publishTarget.id))}
+        onConfirm={confirmPublish}
+      />
     </div>
   );
 }

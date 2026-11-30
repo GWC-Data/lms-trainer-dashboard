@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { apiClient as api } from "@/services/api/apiClient";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { getApiErrorMessage } from "./errors";
 import { display, mutate, type Envelope } from "./api";
 import type { Row } from "./resources";
@@ -24,11 +24,10 @@ export default function SubmissionReview({
 
   useEffect(() => {
     let cancelled = false;
-    api
-      .get<Envelope<Row>>(`/assessment-submissions/${id}`)
-      .then((response) => {
+    deduplicatedGet<Envelope<Row>>(`/assessment-submissions/${id}`)
+      .then((envelope) => {
         if (cancelled) return;
-        const data = response.data.data;
+        const data = envelope.data;
         setDetail(data);
         setMarks(
           Object.fromEntries(
