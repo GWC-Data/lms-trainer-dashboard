@@ -20,6 +20,7 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  MessageSquareHeart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/brand/BrandLogo";
@@ -76,6 +77,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/trainer/attendance", label: "Attendance", icon: UserCheck },
       { href: "/trainer/trainees", label: "Trainees", icon: Users },
       { href: "/trainer/reports", label: "Reports", icon: BarChart3 },
+      { href: "/trainer/feedback", label: "Support & feedback", icon: MessageSquareHeart },
     ],
   },
   {
