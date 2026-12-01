@@ -23,5 +23,5 @@ export default function RootPage() {
     }
   }, [user, status, isBootstrapping, router]);
 
-  return <PageLoader label="Routing to Trainer workspace..." />;
+  return <PageLoader label="Getting your workspace ready…" />;
 }

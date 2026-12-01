@@ -1,0 +1,52 @@
+@keyframes aq-dropdown-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes aq-wizard-enter {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48.5%) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes aq-step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.menuContent[data-state="open"] {
+  animation: aq-dropdown-enter 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wizardEnter {
+  animation: aq-wizard-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stepPanelEnter {
+  animation: aq-step-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menuContent[data-state="open"],
+  .wizardEnter,
+  .stepPanelEnter {
+    animation: none;
+  }
+}

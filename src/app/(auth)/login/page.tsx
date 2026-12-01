@@ -24,6 +24,7 @@ import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { authApi } from "@/services/api/authApi";
 import { categorizeApiError } from "@/services/api/apiClient";
 import { cn } from "@/lib/utils";
+import { PageLoader } from "@/components/ui/PageLoader";
 import type { ApiErrorInfo } from "@/services/types/common.types";
 import "./login-animations.css";
 
@@ -394,10 +395,10 @@ function LoginContent() {
           <Image
             src="/assets/logo.png"
             alt="TeqCertify"
-            width={154}
-            height={32}
+            width={160}
+            height={36}
             priority
-            className="h-8 w-[154px] object-contain"
+            className="h-8 w-auto object-contain"
           />
         </div>
 
@@ -407,9 +408,9 @@ function LoginContent() {
         >
           {step === "credentials" ? (
             <>
-              <h1 className="text-2xl font-bold text-[#3A2A22]">Sign In</h1>
+              <h1 className="text-2xl font-bold text-[#3A2A22]">Trainer Login</h1>
               <p className="mt-1 text-sm text-[#8C7A70]">
-                Sign in to manage your courses and learning progress.
+                Sign in to manage your assigned courses.
               </p>
 
               <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
@@ -617,11 +618,7 @@ function LoginContent() {
 export default function LoginPage() {
   return (
     <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#FDF9F7]">
-          <Loader2 className="h-8 w-8 animate-spin text-[#DE896A]" />
-        </div>
-      }
+      fallback={<PageLoader label="Getting your workspace ready…" />}
     >
       <LoginContent />
     </Suspense>

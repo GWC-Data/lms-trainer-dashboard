@@ -12,6 +12,10 @@ import { display, listAll, mutate, rowLabel, type Envelope } from './api';
 import { resources, labelFor, type Field, type Row } from './resources';
 import SubmissionReview from './SubmissionReview';
 import { StatusPill } from './StatusPill';
+import { AssessmentQuestionsTable } from './AssessmentQuestionsTable';
+import { QuestionViewDialog } from './QuestionViewDialog';
+import { QuestionEditorDialog, type QuestionSavePayload } from './QuestionEditorDialog';
+import { readQuestionText } from './questionUtils';
 
 type Dialogue = { mode: 'create' | 'edit' | 'view' | 'deactivate'; row: Row | null } | null;
 type PromptDialogState =
@@ -20,11 +24,11 @@ type PromptDialogState =
   | null;
 
 const PAGE_SIZE = 20;
-const INPUT = 'w-full rounded-xl border border-[#F3E3D9] bg-white px-3.5 py-2 text-sm text-[#102747] shadow-xs placeholder:text-[#64748B]/70 focus:border-[#FF6500] focus:outline-none focus:ring-2 focus:ring-[#FF6500]/15 transition-colors';
-const QUESTION_INPUT = 'w-full rounded-[11px] border border-[#F3E3D9] bg-white px-3.5 text-sm text-[#102747] placeholder:text-[#64748B]/70 focus:border-[#FF6500] focus:outline-none focus:ring-2 focus:ring-[#FF6500]/15 transition-colors';
-const ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#64748B] transition hover:bg-[#FFF0E6] hover:text-[#FF6500] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] disabled:opacity-40';
-const DANGER_ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#64748B] transition hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] disabled:opacity-40';
-const SUCCESS_ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#64748B] transition hover:bg-emerald-50 hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] disabled:opacity-40';
+const INPUT = 'w-full rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-1.5 text-[13px] font-normal text-[#102747] placeholder:text-[#64748B] focus:border-[#DE896A] focus:outline-none focus:ring-2 focus:ring-[#DE896A]/15 transition-colors';
+const QUESTION_INPUT = 'w-full rounded-[6px] border border-[#E5E7EB] bg-white px-3 text-[13px] font-normal text-[#102747] placeholder:text-[#64748B] focus:border-[#DE896A] focus:outline-none focus:ring-2 focus:ring-[#DE896A]/15 transition-colors';
+const ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-[#64748B] transition hover:bg-[#FDF3F0] hover:text-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:opacity-40';
+const DANGER_ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-[#64748B] transition hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:opacity-40';
+const SUCCESS_ICON_BUTTON = 'inline-flex h-8 w-8 items-center justify-center rounded-md text-[#64748B] transition hover:bg-emerald-50 hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:opacity-40';
 
 const readColumn = (row: Row, column: string) =>
   column === 'traineeName' ? row.traineeName || [row.firstName, row.lastName].filter(Boolean).join(' ') : row[column];
@@ -59,6 +63,8 @@ export interface WorkspaceExtras {
   lockSection?: boolean;
   /** Preselect the parent record (e.g. the assessment whose questions are listed). */
   parentId?: string;
+  /** Human-readable parent assessment title for question dialogs. */
+  assessmentTitle?: string;
   title?: string;
   subtitle?: string;
   createLabel?: string;
@@ -66,7 +72,7 @@ export interface WorkspaceExtras {
   emptyHint?: string;
 }
 
-export default function ResourceWorkspace({ initial = 'institutions', only, lockSection, parentId, title, subtitle, createLabel, emptyTitle, emptyHint }: { initial?: string; only?: string[] } & WorkspaceExtras) {
+export default function ResourceWorkspace({ initial = 'institutions', only, lockSection, parentId, assessmentTitle, title, subtitle, createLabel, emptyTitle, emptyHint }: { initial?: string; only?: string[] } & WorkspaceExtras) {
   const user = useAppSelector((state) => state.auth.user);
   const allowed = (code: string) => Boolean(user?.permissions?.includes(code));
   const available = Object.entries(resources)
@@ -201,6 +207,53 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
   const editing = dialog?.mode === 'edit' ? dialog.row : null;
   const fields = resource.fields.filter((field) => (editing ? !field.createOnly : !field.updateOnly));
 
+  const nextQuestionSequence = useMemo(() => {
+    if (key !== 'questions') return 1;
+    const maxSequence = rows.reduce((max, row) => {
+      const seq = Number(row.sequence);
+      return Number.isFinite(seq) && seq > max ? seq : max;
+    }, 0);
+    return maxSequence + 1;
+  }, [key, rows]);
+
+  const resolvedAssessmentTitle = useMemo(() => {
+    if (assessmentTitle?.trim()) return assessmentTitle.trim();
+    if (key !== 'questions' || !parent || !resource.parent?.source) return undefined;
+    const match = (lookups[resource.parent.source] ?? []).find(
+      (row) => String(row.id) === parent
+    );
+    return match ? rowLabel(match) : undefined;
+  }, [assessmentTitle, key, parent, resource.parent, lookups]);
+
+  const saveQuestion = async (payload: QuestionSavePayload) => {
+    setSaving(true);
+    setError('');
+    try {
+      const body: Row = { ...payload };
+      if (editing) {
+        const questions = (await listAll(path)).map((row) =>
+          row.id === editing.id
+            ? body
+            : Object.fromEntries(
+                resource.fields
+                  .map((field) => [field.key, row[field.key]])
+                  .filter(([, value]) => value != null)
+              )
+        );
+        await mutate('put', path, { questions });
+      } else {
+        await mutate('post', resource.createPath ?? path, body);
+      }
+      setDialog(null);
+      setNotice(editing ? 'Changes saved.' : 'Record created.');
+      refresh();
+    } catch (cause) {
+      setError(getApiErrorMessage(cause, 'Unable to save.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
@@ -304,9 +357,9 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
 
   if (!canRead) {
     return (
-      <div role="alert" className="rounded-2xl border border-[#F3E3D9] bg-white p-8 text-sm text-[#64748B]">
+      <div role="alert" className="rounded-[8px] border border-[#E5E7EB] bg-white p-8 text-[13px] text-[#64748B]">
         Your account does not have access to this section.{' '}
-        <Link href="/trainer/dashboard" className="font-medium text-[#FF6500] underline">
+        <Link href="/trainer/dashboard" className="font-medium text-[#8C4438] underline">
           Back to dashboard
         </Link>
       </div>
@@ -338,7 +391,6 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           onValueChange={setValue}
           placeholder={field.required ? 'Select…' : 'Not set'}
           options={fieldOptions}
-          className={isQuestionForm ? 'h-[42px] rounded-[11px] border-[#F3E3D9]' : undefined}
         />
       );
     } else if (wide) {
@@ -355,7 +407,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
     } else {
       control = (
         <input
-          className={isQuestionForm ? `${QUESTION_INPUT} h-[42px]` : INPUT}
+          className={isQuestionForm ? `${QUESTION_INPUT} h-9` : `${INPUT} h-9`}
           type={field.kind ?? 'text'}
           step="any"
           required={field.required}
@@ -366,7 +418,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
     }
     return (
       <label key={field.key} className={`block ${fullWidth ? 'md:col-span-2' : ''}`}>
-        <span className={isQuestionForm ? 'mb-2 block text-sm font-medium text-[#102747]' : 'mb-1.5 block text-sm font-medium text-[#102747]'}>
+        <span className={isQuestionForm ? 'mb-2 block text-[13px] font-medium text-[#102747]' : 'mb-1.5 block text-[13px] font-medium text-[#102747]'}>
           {field.label}
           {field.required && <span className="text-red-500"> *</span>}
         </span>
@@ -381,9 +433,11 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
       : dialog?.mode === 'view'
         ? `${singular} details`
         : dialog?.mode === 'deactivate'
-          ? resource.deleteStatus
-            ? 'Drop record'
-            : 'Deactivate record'
+          ? isQuestionForm
+            ? 'Archive question'
+            : resource.deleteStatus
+              ? 'Drop record'
+              : 'Deactivate record'
           : `Create ${singular.toLowerCase()}`;
 
   const HeadingTag = lockSection ? 'h2' : 'h1';
@@ -392,11 +446,11 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
     <div className="space-y-5">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          {!lockSection && <p className="text-xs font-semibold uppercase tracking-wider text-[#FF6500]">{scopeText}</p>}
-          <HeadingTag className={lockSection ? 'text-lg font-bold tracking-tight text-[#102747]' : 'mt-1 text-2xl font-bold tracking-tight text-[#102747]'}>
+          {!lockSection && <p className="text-xs font-medium uppercase tracking-wider text-[#8C4438]">{scopeText}</p>}
+          <HeadingTag className={lockSection ? 'section-heading' : 'page-title mt-1'}>
             {title ?? resource.label}
           </HeadingTag>
-          <p className="mt-1 text-sm text-[#64748B]">
+          <p className="mt-[4px] text-[13px] text-[#64748B]">
             {subtitle ? `${subtitle} · ` : ''}{total.toLocaleString()} {total === 1 ? 'record' : 'records'}
           </p>
         </div>
@@ -414,9 +468,9 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
       </header>
 
-      <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#F3E3D9] bg-white p-4 shadow-[0_4px_16px_rgba(30,41,59,0.05)]">
+      <div className="flex flex-wrap items-end gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4 shadow-xs">
         {!lockSection && available.length > 1 && (
-          <div className="min-w-48 space-y-1 text-xs font-medium text-[#64748B]">
+          <div className="min-w-48 space-y-1 text-[13px] font-medium text-[#64748B]">
             <span className="block">Section</span>
             <DropdownSelect
               aria-label="Management section"
@@ -428,7 +482,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         )}
         <div className="relative min-w-64 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-          <input aria-label="Search this page" className={`${INPUT} h-10 pl-9`} placeholder={`Search ${resource.label.toLowerCase()}…`} value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input aria-label="Search this page" className={`${INPUT} h-9 pl-9`} placeholder={`Search ${resource.label.toLowerCase()}…`} value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
         {resource.parent && (
           <div className="min-w-48 space-y-1 text-xs font-medium text-[#64748B]">
@@ -475,14 +529,14 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           </div>
         ))}
         {key === 'enrollments' && allowed('trainee:create') && (
-          <Link href="/trainees/add" className="self-end rounded-lg bg-[#FBECE7] px-4 py-2 text-sm font-medium text-[#A74F40] hover:bg-[#F4C4B5]">
+          <Link href="/trainees/add" className="self-end rounded-lg bg-[#FBECE7] px-4 py-2 text-[13px] font-medium text-[#A74F40] hover:bg-[#F4C4B5]">
             Create trainee and enroll
           </Link>
         )}
       </div>
 
       {error && !dialog && (
-        <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="flex items-start justify-between gap-3 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">
           <span>{error}</span>
           <button type="button" aria-label="Dismiss" onClick={() => setError('')}>
             <X className="h-4 w-4" />
@@ -490,7 +544,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
       )}
       {notice && (
-        <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div role="status" className="flex items-center justify-between gap-3 rounded-[8px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-800">
           <span className="inline-flex items-center gap-2">
             <Check className="h-4 w-4" />
             {notice}
@@ -501,42 +555,73 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-[#F5D8C5] bg-white shadow-[0_4px_16px_rgba(30,41,59,0.07)]">
+      {isQuestionForm ? (
+        <AssessmentQuestionsTable
+          rows={visibleRows}
+          loading={loading}
+          hasParent={!resource.parent || Boolean(parent)}
+          parentLabel={resource.parent?.label ?? 'Assessment'}
+          search={search}
+          emptyTitle={emptyTitle}
+          emptyHint={emptyHint}
+          canUpdate={canUpdate}
+          canDelete={canDelete}
+          saving={saving}
+          onView={(row) => {
+            setError('');
+            setDialog({ mode: 'view', row });
+          }}
+          onEdit={(row) => openForm(row)}
+          onArchive={(row) => {
+            setError('');
+            setDialog({ mode: 'deactivate', row });
+          }}
+        />
+      ) : (
+      <div className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-[#F3E3D9]/70">
-            <thead className="border-b border-[#FFB980] bg-[linear-gradient(90deg,#FFD1A8_0%,#FFC18F_50%,#FFCEAA_100%)]">
-              <tr>
+          <table className="min-w-full divide-y divide-[#F1F5F9]">
+            <thead className="border-b border-[#E5E7EB] bg-[#F6F7F9]">
+              <tr className="h-[42px]">
                 {resource.columns.map((column) => (
-                  <th key={column} scope="col" className="whitespace-nowrap px-5 py-3 text-left text-th font-semibold text-[#142B4A]">
+                  <th key={column} scope="col" className="whitespace-nowrap px-3.5 text-left text-[13px] font-medium text-[#475569]">
                     {resource.columnLabels?.[column] ?? labelFor(column)}
                   </th>
                 ))}
-                <th scope="col" className="px-5 py-3 text-right text-th font-semibold text-[#142B4A]">
+                <th scope="col" className="px-3.5 text-right text-[13px] font-medium text-[#475569]">
                   Actions
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F3E3D9]/60">
+            <tbody className="divide-y divide-[#F1F5F9]">
               {loading &&
                 rows.length === 0 &&
                 [0, 1, 2].map((index) => (
-                  <tr key={`skeleton-${index}`} className="animate-pulse">
+                  <tr key={`skeleton-${index}`} className="h-[48px] animate-pulse">
                     {resource.columns.map((column) => (
-                      <td key={column} className="px-5 py-4">
-                        <div className="h-3 w-24 rounded bg-slate-100" />
+                      <td key={column} className="px-3.5 py-2.5">
+                        <div className="h-3.5 w-24 rounded bg-slate-100" />
                       </td>
                     ))}
-                    <td className="px-5 py-4" />
+                    <td className="px-3.5 py-2.5" />
                   </tr>
                 ))}
               {visibleRows.map((row) => (
-                <tr key={String(row.id)} className="transition-colors hover:bg-slate-50/80">
-                  {resource.columns.map((column, index) => (
-                    <td key={column} className={`max-w-xs truncate px-5 py-3.5 text-sm ${index === 0 ? 'font-medium text-slate-900' : 'text-slate-600'}`}>
-                      {column === 'status' ? <StatusPill value={row[column]} /> : display(readColumn(row, column))}
-                    </td>
-                  ))}
-                  <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                <tr key={String(row.id)} className="h-[48px] transition-colors hover:bg-[#FDF3F0]">
+                  {resource.columns.map((column, index) => {
+                    const cellText = display(readColumn(row, column));
+                    const isQuestionText = column === 'questionText';
+                    return (
+                      <td
+                        key={column}
+                        title={cellText !== '—' ? cellText : undefined}
+                        className={`px-3.5 py-2.5 text-[13px] ${isQuestionText ? 'min-w-[260px] max-w-md whitespace-normal break-words leading-snug' : 'max-w-xs truncate'} ${index === 0 ? 'font-medium text-[#102747]' : 'font-normal text-[#475569]'}`}
+                      >
+                        {column === 'status' ? <StatusPill value={row[column]} /> : cellText}
+                      </td>
+                    );
+                  })}
+                  <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
                     <div className="inline-flex items-center gap-1">
                       <IconButton title="View" onClick={() => setDialog({ mode: 'view', row })} className={ICON_BUTTON}>
                         <Eye className="h-4 w-4" />
@@ -580,7 +665,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
         {!loading && visibleRows.length === 0 && (
           <div className="px-6 py-14 text-center">
-            <p className="text-sm font-medium text-slate-700">
+            <p className="text-[13px] font-medium text-slate-700">
               {resource.parent && !parent
                 ? `Select a ${resource.parent.label.toLowerCase()} to see its records.`
                 : search
@@ -591,8 +676,9 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           </div>
         )}
       </div>
+      )}
 
-      <footer className="flex items-center justify-between text-sm text-slate-500">
+      <footer className="flex items-center justify-between text-[13px] text-slate-500">
         <span>
           Page {page} of {Math.max(pages, 1)}
         </span>
@@ -624,23 +710,45 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
       </footer>
 
-      <Dialog open={dialog !== null} onOpenChange={(open) => (!open ? closeDialog() : undefined)}>
-        <DialogContent
-          className={
-            isQuestionForm && (dialog?.mode === 'create' || dialog?.mode === 'edit')
-              ? 'max-h-[90dvh] w-[calc(100%-2rem)] max-w-[700px] p-0 flex flex-col rounded-2xl border border-[#F3E3D9] bg-white shadow-[0_12px_40px_rgba(16,39,71,0.14)]'
-              : 'max-h-[90dvh] w-[calc(100%-2rem)] sm:max-w-2xl p-0 flex flex-col rounded-2xl border border-[#F3E3D9] bg-white'
-          }
-        >
-          <DialogHeader className="px-6 py-5 border-b border-[#F3E3D9]/80 text-left">
-            <DialogTitle className="text-[#102747]">{dialogTitle}</DialogTitle>
+      {isQuestionForm && dialog?.mode === 'view' && (
+        <QuestionViewDialog
+          open
+          question={dialog.row}
+          assessmentTitle={resolvedAssessmentTitle}
+          canUpdate={canUpdate}
+          onClose={closeDialog}
+          onEdit={(row) => openForm(row)}
+        />
+      )}
+
+      {isQuestionForm && (dialog?.mode === 'create' || dialog?.mode === 'edit') && (
+        <QuestionEditorDialog
+          open
+          mode={dialog.mode}
+          question={dialog.row}
+          assessmentTitle={resolvedAssessmentTitle}
+          nextSequence={nextQuestionSequence}
+          saving={saving}
+          serverError={error}
+          onClose={closeDialog}
+          onSave={saveQuestion}
+        />
+      )}
+
+      <Dialog
+        open={dialog !== null && (!isQuestionForm || dialog.mode === 'deactivate')}
+        onOpenChange={(open) => (!open && !saving ? closeDialog() : undefined)}
+      >
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] sm:max-w-2xl p-0 flex flex-col">
+          <DialogHeader>
+            <DialogTitle>{dialogTitle}</DialogTitle>
           </DialogHeader>
 
           {dialog && (dialog.mode === 'create' || dialog.mode === 'edit') && (
             <form id="resource-form" onSubmit={submit} className="flex flex-col flex-1 overflow-hidden">
-              <DialogBody className={isQuestionForm ? 'px-6 py-6 space-y-5' : 'px-6 py-5 space-y-4'}>
+              <DialogBody className={isQuestionForm ? 'px-6 py-5 space-y-5' : 'px-6 py-5 space-y-4'}>
                 {error && (
-                  <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                  <p role="alert" className="rounded-[6px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
                     {error}
                   </p>
                 )}
@@ -651,11 +759,11 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
                   {fields.map(renderField)}
                 </fieldset>
               </DialogBody>
-              <DialogFooter className="border-t border-[#F3E3D9]/80 bg-white px-6 py-4 flex items-center justify-end gap-3">
-                <Button type="button" variant="outline" onClick={closeDialog} disabled={saving} className="h-10 rounded-xl border-[#F3E3D9] text-[#102747] hover:bg-[#FFF0E6]">
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={closeDialog} disabled={saving}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={saving} className="h-10 rounded-xl">
+                <Button type="submit" disabled={saving}>
                   {saving ? 'Saving…' : 'Save'}
                 </Button>
               </DialogFooter>
@@ -667,17 +775,17 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
               <DialogBody className="px-6 py-5 space-y-5">
                 <dl className="grid gap-4 sm:grid-cols-2">
                   {Object.entries(dialog.row).map(([field, value]) => (
-                    <div key={field} className="rounded-xl border border-[#F3E3D9]/60 bg-[#FFF0E6]/25 px-3.5 py-2.5">
+                    <div key={field} className="rounded-[6px] border border-[#E5E7EB] bg-[#FDF3F0] px-3.5 py-2.5">
                       <dt className="text-xs font-medium uppercase tracking-wide text-[#64748B]">{labelFor(field)}</dt>
-                      <dd className="mt-0.5 break-words text-sm text-[#102747]">{display(value)}</dd>
+                      <dd className="mt-0.5 break-words text-[13px] text-[#102747]">{display(value)}</dd>
                     </div>
                   ))}
                 </dl>
                 {key === 'submissions' && (
-                  <SubmissionReview key={String(dialog.row.id)} id={String(dialog.row.id)} canEvaluate={allowed('assessment:evaluate')} onSaved={refresh} />
+                  <SubmissionReview key={String(dialog.row.id)} id={String(dialog.row.id)} canEvaluate={allowed('assessment:evaluate')} onSaved={refresh} embedded />
                 )}
               </DialogBody>
-              <DialogFooter className="border-t border-[#F3E3D9]/80 bg-white px-6 py-4">
+              <DialogFooter>
                 <Button variant="outline" onClick={closeDialog}>
                   Close
                 </Button>
@@ -688,21 +796,34 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           {dialog?.mode === 'deactivate' && dialog.row && (
             <div className="flex flex-col flex-1 overflow-hidden">
               <DialogBody className="px-6 py-5 space-y-4">
-                <p className="text-sm text-[#102747]">
-                  {resource.deleteStatus ? 'Drop' : 'Deactivate or archive'} <strong>{rowLabel(dialog.row)}</strong>? Its history is kept where it is required.
-                </p>
+                {isQuestionForm ? (
+                  <div className="space-y-2 text-[13px] text-[#102747]">
+                    <p>
+                      Archive <strong>Question #{String(dialog.row.sequence ?? '—')}</strong>? Its history is kept where it is required.
+                    </p>
+                    {readQuestionText(dialog.row) && (
+                      <p className="line-clamp-2 rounded-[6px] border border-[#E5E7EB] bg-[#FDF3F0] px-3 py-2 text-[12.5px] text-[#475569]">
+                        {readQuestionText(dialog.row)}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[13px] text-[#102747]">
+                    {resource.deleteStatus ? 'Drop' : 'Deactivate or archive'} <strong>{rowLabel(dialog.row)}</strong>? Its history is kept where it is required.
+                  </p>
+                )}
                 {error && (
-                  <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                  <p role="alert" className="rounded-[6px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
                     {error}
                   </p>
                 )}
               </DialogBody>
-              <DialogFooter className="border-t border-[#F3E3D9]/80 bg-white px-6 py-4">
+              <DialogFooter>
                 <Button variant="outline" onClick={closeDialog} disabled={saving}>
                   Cancel
                 </Button>
                 <Button variant="destructive" onClick={confirmDeactivate} disabled={saving}>
-                  {resource.deleteStatus ? 'Drop' : 'Deactivate'}
+                  {isQuestionForm ? 'Archive' : resource.deleteStatus ? 'Drop' : 'Deactivate'}
                 </Button>
               </DialogFooter>
             </div>
@@ -724,12 +845,12 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           <form onSubmit={submitPromptModal} className="flex flex-col flex-1 overflow-hidden">
             <DialogBody>
               {error && (
-                <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                <p role="alert" className="rounded-[6px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
                   {error}
                 </p>
               )}
               <label className="block space-y-1.5">
-                <span className="text-sm font-medium text-[#102747]">
+                <span className="text-[13px] font-medium text-[#102747]">
                   {promptModal?.kind === 'remark'
                     ? 'Remark'
                     : promptModal?.action === 'reject'

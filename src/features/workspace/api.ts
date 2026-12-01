@@ -1,4 +1,5 @@
 import { apiClient as api, getApiClientToken } from '@/services/api/apiClient';
+import { triggerDownload } from '@/lib/utils';
 // Lists are shared for a few seconds so Strict Mode double effects, several panels on one page and
 // repeated lookup lists (courses, batches...) do not hit the backend again. Any write clears it.
 const LIST_TTL_MS = 60000;
@@ -41,6 +42,70 @@ export const display = (value: unknown): string => value == null ? '—' : Array
 export const rowLabel = (row: Row) => String(row.name ?? row.title ?? ([row.firstName,row.lastName].filter(Boolean).join(' ') || row.email || row.code || row.id));
 export async function mutate(method: 'post'|'put'|'patch'|'delete',path: string,body?: Row) {
   const response=await api.request<Envelope<Row>>({method,url:path,...(body?{data:body}:{})}); clearApiCache(path); return response.data;
+}
+
+export async function uploadMultipart(
+  path: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
+) {
+  const response = await api.post<Envelope<Row>>(path, formData, {
+    headers: { 'Content-Type': undefined },
+    signal,
+    onUploadProgress: onProgress
+      ? (event) => {
+          if (event.total && event.total > 0) {
+            onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+          }
+        }
+      : undefined,
+  });
+  clearApiCache(path);
+  return response.data;
+}
+
+const filenameFromDisposition = (header: unknown, fallback: string): string => {
+  if (typeof header !== 'string') return fallback;
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8?.[1]) {
+    try {
+      return decodeURIComponent(utf8[1].trim());
+    } catch {
+      return fallback;
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim() || fallback;
+};
+
+export async function downloadAuthenticatedFile(path: string, fallbackFilename: string): Promise<void> {
+  try {
+    const response = await api.get<Blob>(path, { responseType: 'blob' });
+    const filename = filenameFromDisposition(response.headers?.['content-disposition'], fallbackFilename);
+    const url = URL.createObjectURL(response.data);
+    try {
+      triggerDownload(url, filename);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  } catch (cause) {
+    const raw = (cause as { response?: { status?: number; data?: unknown } })?.response;
+    if (raw?.data instanceof Blob) {
+      try {
+        const text = await raw.data.text();
+        const parsed = JSON.parse(text) as { message?: string; error?: unknown };
+        if (parsed?.message) {
+          throw Object.assign(new Error(parsed.message), {
+            response: { status: raw.status, data: parsed },
+          });
+        }
+      } catch (inner) {
+        if (inner instanceof Error && (inner as { response?: unknown }).response) throw inner;
+      }
+    }
+    throw cause;
+  }
 }
 
 const DATE_ONLY_KEYS = new Set(['sessionDate','startDate','endDate','dateOfBirth','date']);

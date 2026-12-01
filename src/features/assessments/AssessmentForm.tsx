@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Info } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -12,6 +13,8 @@ import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { dateOnly, endOfDayIso, startOfDayIso } from "@/lib/dateOnly";
+import { CreateQuizWizard } from "./CreateQuizWizard";
+import { EditQuizDialog } from "./EditQuizDialog";
 
 export type AssessmentKind = "QUIZ" | "ASSIGNMENT";
 
@@ -53,6 +56,9 @@ const fromRow = (row: Row): FormValues => ({
  */
 export default function AssessmentForm({ kind, row, open, onClose }: { kind: AssessmentKind; row: Row | null; open: boolean; onClose: () => void }) {
   const editing = Boolean(row);
+  const isCreateQuiz = kind === "QUIZ" && !editing;
+  const isEditQuiz = kind === "QUIZ" && editing;
+  const isCreateAssignment = kind === "ASSIGNMENT" && !editing;
   const noun = kind === "QUIZ" ? "Quiz" : "Assignment";
   const [values, setValues] = useState<FormValues>(emptyValues);
   const [errors, setErrors] = useState<Errors>({});
@@ -64,14 +70,14 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
   const [optionsError, setOptionsError] = useState("");
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isCreateQuiz || isEditQuiz) return;
     setValues(row ? fromRow(row) : emptyValues());
     setErrors({});
-  }, [open, row]);
+  }, [open, row, isCreateQuiz, isEditQuiz]);
 
-  // Load assigned courses once when creating (cached for 60s via listAll/listCache)
+  // Load assigned courses once when creating an assignment (cached for 60s via listAll/listCache)
   useEffect(() => {
-    if (!open || editing) return;
+    if (!open || editing || isCreateQuiz) return;
     let cancelled = false;
     setLoadingCourses(true);
     setOptionsError("");
@@ -89,11 +95,11 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
         if (!cancelled) setLoadingCourses(false);
       });
     return () => { cancelled = true; };
-  }, [open, editing]);
+  }, [open, editing, isCreateQuiz]);
 
   // Load batches only after a course is selected, scoped to that courseId
   useEffect(() => {
-    if (!open || editing || !values.courseId) {
+    if (!open || editing || isCreateQuiz || !values.courseId) {
       setBatches([]);
       setLoadingBatches(false);
       return;
@@ -117,13 +123,13 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
         if (!cancelled) setLoadingBatches(false);
       });
     return () => { cancelled = true; };
-  }, [open, editing, values.courseId]);
+  }, [open, editing, isCreateQuiz, values.courseId]);
 
   const courseBatches = useMemo(() => batches.filter((batch) => String(batch.courseId) === values.courseId), [batches, values.courseId]);
   const set = (key: keyof FormValues) => (value: string) => setValues((prev) => ({ ...prev, [key]: value }));
   const totalMarks = Number(row?.totalMarks ?? 0);
 
-  const validate = (): Errors => {
+  const validateStep1 = (): Errors => {
     const next: Errors = {};
     const title = values.title.trim();
     if (title.length < 2) next.title = "Enter a title of at least 2 characters.";
@@ -133,6 +139,11 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
       if (!values.courseId) next.courseId = "Choose a course.";
       if (!values.batchId) next.batchId = values.courseId ? "Choose a batch." : "Choose a course first.";
     }
+    return next;
+  };
+
+  const validate = (): Errors => {
+    const next = validateStep1();
     const attempts = toInt(values.maxAttempts);
     if (!(attempts >= 1 && attempts <= 20)) next.maxAttempts = "Enter a whole number from 1 to 20.";
     if (values.durationMinutes.trim()) {
@@ -194,126 +205,305 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
 
   const today = todayYmd();
   const publishHint = Number(row?.questionCount ?? 0) === 0 ? "Add at least one question before publishing." : "Published items are visible to trainees in the batch.";
+
+  const courseBatchPickers = (
+    <>
+      <Field
+        id="a-course"
+        label="Course"
+        required
+        error={errors.courseId}
+        hint={!loadingCourses && !optionsError && courses.length === 0 ? "No courses are assigned to your trainer profile yet." : undefined}
+      >
+        {(p) => (
+          <DropdownSelect
+            id={p.id}
+            describedBy={p.describedBy}
+            invalid={p.invalid}
+            disabled={loadingCourses || courses.length === 0}
+            value={values.courseId}
+            onValueChange={(val) => setValues((prev) => ({ ...prev, courseId: val, batchId: "" }))}
+            placeholder={loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course"}
+            className="h-9 rounded-[6px]"
+            options={[
+              {
+                value: "",
+                label: loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course",
+              },
+              ...courses.map((course) => ({ value: String(course.id), label: String(course.name) })),
+            ]}
+          />
+        )}
+      </Field>
+      <Field
+        id="a-batch"
+        label="Batch"
+        required
+        error={errors.batchId}
+        hint={values.courseId && !loadingBatches && !optionsError && courseBatches.length === 0 ? "No batch of this course is assigned to you." : undefined}
+      >
+        {(p) => (
+          <DropdownSelect
+            id={p.id}
+            describedBy={p.describedBy}
+            invalid={p.invalid}
+            disabled={!values.courseId || loadingBatches || courseBatches.length === 0}
+            value={values.batchId}
+            onValueChange={set("batchId")}
+            placeholder={
+              !values.courseId
+                ? "Choose a course first"
+                : loadingBatches
+                  ? "Loading batches..."
+                  : courseBatches.length === 0
+                    ? "No batches available"
+                    : "Select a batch"
+            }
+            className="h-9 rounded-[6px]"
+            options={[
+              {
+                value: "",
+                label: !values.courseId
+                  ? "Choose a course first"
+                  : loadingBatches
+                    ? "Loading batches..."
+                    : courseBatches.length === 0
+                      ? "No batches available"
+                      : "Select a batch",
+              },
+              ...courseBatches.map((batch) => ({ value: String(batch.id), label: `${String(batch.code)} · ${String(batch.name)}` })),
+            ]}
+          />
+        )}
+      </Field>
+    </>
+  );
+
+  if (isCreateQuiz) {
+    return <CreateQuizWizard open={open} onClose={onClose} />;
+  }
+
+  if (isEditQuiz && row) {
+    return <EditQuizDialog row={row} open={open} onClose={onClose} />;
+  }
+
+  if (isCreateAssignment) {
+    return (
+      <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+        <DialogContent className="flex max-h-[88dvh] w-[calc(100%-2rem)] max-w-[700px] flex-col rounded-[8px] bg-white p-0 motion-reduce:animate-none">
+          <form onSubmit={submit} noValidate className="flex flex-1 flex-col overflow-hidden">
+            <DialogHeader className="border-b border-[#E5E7EB] px-5 py-4 pr-12">
+              <DialogTitle className="text-[18px] font-semibold leading-[26px] text-[#142B49]">
+                Create assignment
+              </DialogTitle>
+              <DialogDescription className="mt-0.5 text-[13px] font-normal leading-[18px] text-[#64748B]">
+                Configure an assignment for your trainees.
+              </DialogDescription>
+            </DialogHeader>
+
+            <DialogBody className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
+              {errors.form && (
+                <p role="alert" className="rounded-[6px] border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+                  {errors.form}
+                </p>
+              )}
+              {optionsError && (
+                <p role="alert" className="rounded-[6px] border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive">
+                  {optionsError}
+                </p>
+              )}
+
+              {/* Assignment Details */}
+              <div className="space-y-4">
+                <Field id="a-title" label="Assignment title" required error={errors.title}>
+                  {(p) => (
+                    <Input
+                      id={p.id}
+                      aria-describedby={p.describedBy}
+                      aria-invalid={p.invalid}
+                      error={p.invalid}
+                      maxLength={200}
+                      value={values.title}
+                      onChange={(e) => set("title")(e.target.value)}
+                      placeholder="e.g. Week 2 assignment"
+                      className="h-9 rounded-[6px] text-[13px]"
+                    />
+                  )}
+                </Field>
+
+                <Field id="a-desc" label="Instructions" error={errors.description}>
+                  {(p) => (
+                    <Textarea
+                      id={p.id}
+                      aria-describedby={p.describedBy}
+                      aria-invalid={p.invalid}
+                      error={p.invalid}
+                      rows={3}
+                      maxLength={2000}
+                      value={values.description}
+                      onChange={(e) => set("description")(e.target.value)}
+                      placeholder="Optional instructions or submission guidelines"
+                      className="min-h-[76px] resize-y rounded-[6px] text-[13px]"
+                    />
+                  )}
+                </Field>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {courseBatchPickers}
+                </div>
+              </div>
+
+              {/* Assignment Settings */}
+              <section aria-labelledby="assignment-settings-heading" className="space-y-3 border-t border-[#F1F5F9] pt-4">
+                <h3 id="assignment-settings-heading" className="text-[16px] font-semibold leading-5 text-[#142B49]">
+                  Assignment settings
+                </h3>
+
+                <div className="space-y-4">
+                  <div className="w-full sm:max-w-[180px]">
+                    <Field id="a-attempts" label="Maximum attempts" required error={errors.maxAttempts} hint="1 to 20">
+                      {(p) => (
+                        <Input
+                          id={p.id}
+                          aria-describedby={p.describedBy}
+                          aria-invalid={p.invalid}
+                          error={p.invalid}
+                          inputMode="numeric"
+                          value={values.maxAttempts}
+                          onChange={(e) => set("maxAttempts")(e.target.value)}
+                          className="h-9 rounded-[6px] text-[13px] tabular-nums"
+                        />
+                      )}
+                    </Field>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field id="a-from" label="Available from" error={errors.availableFrom}>
+                      {(p) => (
+                        <DatePicker
+                          id={p.id}
+                          describedBy={p.describedBy}
+                          invalid={p.invalid}
+                          value={values.availableFrom}
+                          onChange={(v) =>
+                            setValues((prev) => ({
+                              ...prev,
+                              availableFrom: v,
+                              deadline: prev.deadline && v && prev.deadline < v ? "" : prev.deadline,
+                            }))
+                          }
+                          min={today}
+                          clearable
+                          placeholder="Select a date"
+                        />
+                      )}
+                    </Field>
+
+                    <Field id="a-deadline" label="Deadline" error={errors.deadline}>
+                      {(p) => (
+                        <DatePicker
+                          id={p.id}
+                          describedBy={p.describedBy}
+                          invalid={p.invalid}
+                          value={values.deadline}
+                          onChange={set("deadline")}
+                          min={values.availableFrom || today}
+                          clearable
+                          placeholder="Select a date"
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </div>
+              </section>
+
+              {/* Marks & Draft Information */}
+              <div className="flex items-start gap-2.5 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-[12px] font-normal leading-[18px] text-[#64748B]">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                <span>
+                  Add questions and configure passing marks after creating the assignment. Assignments remain in draft until published.
+                </span>
+              </div>
+            </DialogBody>
+
+            <DialogFooter className="flex items-center justify-end gap-2.5 border-t border-[#E5E7EB] bg-white px-5 py-3.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onClose}
+                disabled={saving}
+                className="h-9 rounded-[6px] text-[13.5px] font-medium"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                isLoading={saving}
+                disabled={saving}
+                className="h-9 rounded-[6px] text-[13.5px] font-medium"
+              >
+                Create assignment
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-[760px] p-0 flex flex-col rounded-2xl border border-[#F3E3D9] bg-white shadow-[0_12px_40px_rgba(16,39,71,0.14)]">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-[760px] p-0 flex flex-col">
         <form onSubmit={submit} noValidate className="flex flex-col flex-1 overflow-hidden">
-          <DialogHeader className="px-6 py-5 border-b border-[#F3E3D9]/80 text-left">
-            <DialogTitle className="text-[#102747]">{editing ? `Edit ${noun}` : `Create ${noun}`}</DialogTitle>
-            <DialogDescription className="text-[#64748B]">
+          <DialogHeader>
+            <DialogTitle>{editing ? `Edit ${noun}` : `Create ${noun}`}</DialogTitle>
+            <DialogDescription>
               {editing ? "Update the details trainees will see." : `New ${noun.toLowerCase()}s start as a draft. Trainees cannot see them until you publish.`}
             </DialogDescription>
           </DialogHeader>
 
-          <DialogBody className="px-6 py-5 space-y-6 overflow-y-auto [&::-webkit-scrollbar]:hidden [scrollbar-width:none] [-ms-overflow-style:none]">
-            {errors.form && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{errors.form}</p>}
-            {optionsError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{optionsError}</p>}
+          <DialogBody className="space-y-5">
+            {errors.form && <p role="alert" className="rounded-[6px] border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{errors.form}</p>}
+            {optionsError && <p role="alert" className="rounded-[6px] border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{optionsError}</p>}
 
             <FormSection title="Basic information">
               <Field id="a-title" label="Title" required error={errors.title} className="sm:col-span-2">
-                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} maxLength={200} value={values.title} onChange={(e) => set("title")(e.target.value)} placeholder={kind === "QUIZ" ? "e.g. Module 1 quiz" : "e.g. Week 2 assignment"} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} maxLength={200} value={values.title} onChange={(e) => set("title")(e.target.value)} placeholder={kind === "QUIZ" ? "e.g. Module 1 quiz" : "e.g. Week 2 assignment"} />}
               </Field>
               <Field id="a-desc" label={kind === "QUIZ" ? "Description" : "Instructions"} error={errors.description} hint={kind === "ASSIGNMENT" ? "Question-by-question instructions are added as questions after saving." : undefined} className="sm:col-span-2">
-                {(p) => <Textarea id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} rows={3} maxLength={2000} value={values.description} onChange={(e) => set("description")(e.target.value)} className="rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                {(p) => <Textarea id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} rows={3} maxLength={2000} value={values.description} onChange={(e) => set("description")(e.target.value)} />}
               </Field>
             </FormSection>
 
             <FormSection title="Course and batch" description={editing ? "Course and batch cannot be changed after creation." : "The batch must belong to the course."}>
               {editing ? (
                 <>
-                  <div className="space-y-1.5"><p className="text-label text-muted-foreground">Course</p><p className="text-control font-medium text-foreground">{String(row?.courseName ?? "—")}</p></div>
-                  <div className="space-y-1.5"><p className="text-label text-muted-foreground">Batch</p><p className="text-control font-medium text-foreground">{String(row?.batchName ?? "—")}</p></div>
+                  <div className="space-y-1.5"><p className="text-[13px] font-medium leading-[18px] text-[#64748B]">Course</p><p className="flex h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[14px] font-normal text-[#102747]">{String(row?.courseName ?? "—")}</p></div>
+                  <div className="space-y-1.5"><p className="text-[13px] font-medium leading-[18px] text-[#64748B]">Batch</p><p className="flex h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[14px] font-normal text-[#102747]">{String(row?.batchName ?? "—")}</p></div>
                 </>
               ) : (
-                <>
-                  <Field
-                    id="a-course"
-                    label="Course"
-                    required
-                    error={errors.courseId}
-                    hint={!loadingCourses && !optionsError && courses.length === 0 ? "No courses are assigned to your trainer profile yet." : undefined}
-                  >
-                    {(p) => (
-                      <DropdownSelect
-                        id={p.id}
-                        describedBy={p.describedBy}
-                        invalid={p.invalid}
-                        disabled={loadingCourses || courses.length === 0}
-                        value={values.courseId}
-                        onValueChange={(val) => setValues((prev) => ({ ...prev, courseId: val, batchId: "" }))}
-                        placeholder={loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course"}
-                        options={[
-                          {
-                            value: "",
-                            label: loadingCourses ? "Loading courses..." : courses.length === 0 ? "No courses assigned" : "Select a course",
-                          },
-                          ...courses.map((course) => ({ value: String(course.id), label: String(course.name) })),
-                        ]}
-                      />
-                    )}
-                  </Field>
-                  <Field
-                    id="a-batch"
-                    label="Batch"
-                    required
-                    error={errors.batchId}
-                    hint={values.courseId && !loadingBatches && !optionsError && courseBatches.length === 0 ? "No batch of this course is assigned to you." : undefined}
-                  >
-                    {(p) => (
-                      <DropdownSelect
-                        id={p.id}
-                        describedBy={p.describedBy}
-                        invalid={p.invalid}
-                        disabled={!values.courseId || loadingBatches || courseBatches.length === 0}
-                        value={values.batchId}
-                        onValueChange={set("batchId")}
-                        placeholder={
-                          !values.courseId
-                            ? "Choose a course first"
-                            : loadingBatches
-                              ? "Loading batches..."
-                              : courseBatches.length === 0
-                                ? "No batches available"
-                                : "Select a batch"
-                        }
-                        options={[
-                          {
-                            value: "",
-                            label: !values.courseId
-                              ? "Choose a course first"
-                              : loadingBatches
-                                ? "Loading batches..."
-                                : courseBatches.length === 0
-                                  ? "No batches available"
-                                  : "Select a batch",
-                          },
-                          ...courseBatches.map((batch) => ({ value: String(batch.id), label: `${String(batch.code)} · ${String(batch.name)}` })),
-                        ]}
-                      />
-                    )}
-                  </Field>
-                </>
+                courseBatchPickers
               )}
             </FormSection>
 
             <FormSection title="Assessment configuration">
-              <div className={kind === "QUIZ" ? "sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4 items-start" : "sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start"}>
+              <div className={kind === "QUIZ" ? "sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-start" : "sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start"}>
                 {editing ? (
                   <Field id="a-pass" label="Passing marks" error={errors.passingMarks} hint={`Total marks: ${totalMarks} (sum of question marks).`}>
-                    {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="decimal" value={values.passingMarks} onChange={(e) => set("passingMarks")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                    {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="decimal" value={values.passingMarks} onChange={(e) => set("passingMarks")(e.target.value)} />}
                   </Field>
                 ) : (
                   <div className="space-y-1.5">
-                    <p className="text-label text-[#102747]">Marks</p>
-                    <p className="text-helper text-[#64748B] leading-relaxed">Total marks come from the questions you add. Set passing marks after adding them.</p>
+                    <p className="text-[13px] font-medium leading-[18px] text-[#102747]">Marks</p>
+                    <p className="text-[12px] font-normal text-[#64748B] leading-relaxed">Total marks come from the questions you add. Set passing marks after adding them.</p>
                   </div>
                 )}
                 <Field id="a-attempts" label="Maximum attempts" required error={errors.maxAttempts} hint="1 to 20">
-                  {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.maxAttempts} onChange={(e) => set("maxAttempts")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                  {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.maxAttempts} onChange={(e) => set("maxAttempts")(e.target.value)} />}
                 </Field>
                 {kind === "QUIZ" && (
                   <Field id="a-duration" label="Duration (minutes)" error={errors.durationMinutes} hint="Optional. Separate from availability dates.">
-                    {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.durationMinutes} onChange={(e) => set("durationMinutes")(e.target.value)} className="h-10 rounded-xl border-[#F3E3D9] focus-visible:border-[#FF6500]" />}
+                    {(p) => <Input id={p.id} aria-describedby={p.describedBy} aria-invalid={p.invalid} error={p.invalid} inputMode="numeric" value={values.durationMinutes} onChange={(e) => set("durationMinutes")(e.target.value)} />}
                   </Field>
                 )}
               </div>
@@ -350,9 +540,9 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
             )}
           </DialogBody>
 
-          <DialogFooter className="border-t border-[#F3E3D9]/80 bg-white px-6 py-4 flex items-center justify-end gap-3">
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="h-10 rounded-xl border-[#F3E3D9] text-[#102747] hover:bg-[#FFF0E6]">Cancel</Button>
-            <Button type="submit" isLoading={saving} disabled={saving} className="h-10 rounded-xl">{editing ? "Save changes" : `Create ${noun.toLowerCase()}`}</Button>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" isLoading={saving} disabled={saving}>{editing ? "Save changes" : `Create ${noun.toLowerCase()}`}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

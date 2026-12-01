@@ -65,7 +65,7 @@ export default function TrainerDashboardPage() {
 
   // Full loading state when initial data is not yet available
   if (status === "LOADING" && !data) {
-    return <PageLoader label="Loading trainer dashboard metrics..." />;
+    return <PageLoader fullScreen={false} label="Preparing your workspace..." />;
   }
 
   // Network connection error
@@ -123,30 +123,30 @@ export default function TrainerDashboardPage() {
       label: "Assigned Courses",
       value: summary.assignedCourses,
       icon: BookOpen,
-      chipBg: "bg-orange-100 text-[#FF6500]",
+      iconColor: "text-[#DE896A]",
     },
     {
       label: "Active Batches",
       value: summary.activeBatches,
       icon: Layers,
-      chipBg: "bg-orange-100 text-[#FF6500]",
+      iconColor: "text-indigo-600",
     },
     {
       label: "Total Trainees",
       value: summary.totalTrainees,
       icon: Users,
-      chipBg: "bg-orange-100 text-[#FF6500]",
+      iconColor: "text-emerald-600",
     },
     {
       label: "Upcoming Classes",
       value: summary.upcomingClasses,
       icon: Clock,
-      chipBg: "bg-orange-100 text-[#FF6500]",
+      iconColor: "text-amber-600",
     },
   ];
 
   return (
-    <div className="w-full min-w-0 space-y-5 max-w-[1536px] mx-auto pb-8">
+    <div className="w-full min-w-0 space-y-3.5 pb-4">
       {/* ── Top Greeting Hero ────────────────────────────────────────────── */}
       <DashboardHeader
         greeting={greeting}
@@ -158,7 +158,7 @@ export default function TrainerDashboardPage() {
 
       {/* ── Transient Error Banner ────────────────────────────────────────── */}
       {error && data && (
-        <div className="flex items-center justify-between rounded-xl sm:rounded-2xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800 shadow-xs">
+        <div className="flex items-center justify-between rounded-[8px] border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <div className="flex items-center gap-2.5">
             <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
             <span className="text-xs sm:text-sm">{error.message}</span>
@@ -167,7 +167,7 @@ export default function TrainerDashboardPage() {
             variant="ghost"
             size="sm"
             onClick={handleRefresh}
-            className="flex items-center gap-1.5 text-xs text-red-700 hover:bg-red-100 font-semibold h-7.5 cursor-pointer"
+            className="flex items-center gap-1.5 text-xs text-red-700 hover:bg-red-100 h-7.5 cursor-pointer"
           >
             <RefreshCw className="h-3 w-3" />
             Retry
@@ -178,20 +178,20 @@ export default function TrainerDashboardPage() {
       {/* ── Row 1: KPI Cards (1 col mobile, 2 col tablet, 4 col desktop) ───── */}
       <InstitutionCard studentCount={summary.totalTrainees} />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch w-full min-w-0">
         {stats.map((s) => (
           <StatCard
             key={s.label}
             label={s.label}
             value={s.value}
             icon={s.icon}
-            chipBg={s.chipBg}
+            iconColor={s.iconColor}
           />
         ))}
       </div>
 
       {/* ── Row 2: Courses & Upcoming Schedule (Balanced Operations) ───────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch w-full min-w-0">
         <div className="lg:col-span-8 min-w-0 flex flex-col">
           <CourseCard courses={courses} />
         </div>
@@ -201,7 +201,7 @@ export default function TrainerDashboardPage() {
       </div>
 
       {/* ── Row 3: My Attendance, Learning Overview & Trainees Needing Support ─ */}
-      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-4 sm:gap-5 items-stretch w-full min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-2 min-[1200px]:grid-cols-3 gap-3.5 items-stretch w-full min-w-0">
         <div className="min-w-0 flex flex-col">
           <MyAttendanceCard summary={summary} />
         </div>

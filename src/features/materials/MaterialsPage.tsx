@@ -1,78 +1,99 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Plus, ExternalLink } from "lucide-react";
+import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Archive,
+  CheckCircle2,
+  Ellipsis,
+  Eye,
+  FileText,
+  FolderOpen,
+  Link as LinkIcon,
+  Pencil,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/Input";
+import { DropdownSelect } from "@/components/ui/Select";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable } from "@/components/data/DataTable";
-import { col } from "@/features/detail/columns";
+import { humanize } from "@/components/data/StatusBadge";
+import { formatFileSize } from "@/components/ui/FileDropzone";
 import { useListQuery } from "@/hooks/useListQuery";
 import { useAppSelector } from "@/store/hooks";
-import { mutate } from "@/features/workspace/api";
+import { listAll, mutate, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { onDataChanged } from "@/lib/dataEvents";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import MaterialForm from "./MaterialForm";
 
-function ActionTooltip({ label, children }: { label: string; children: ReactNode }) {
-  const triggerRef = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+const TYPE_OPTIONS = [
+  { value: "", label: "All types" },
+  { value: "LINK", label: "Link" },
+  { value: "DOCUMENT", label: "Document" },
+];
 
-  const updatePosition = useCallback(() => {
-    const rect = triggerRef.current?.getBoundingClientRect();
-    if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) {
-      setVisible(false);
-      return;
-    }
-    setPos({ top: rect.top - 8, left: rect.left + rect.width / 2 });
-  }, []);
+const STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "INACTIVE", label: "Inactive" },
+  { value: "ARCHIVED", label: "Archived" },
+];
 
-  const show = () => {
-    updatePosition();
-    setVisible(true);
-  };
+const STATUS_TONE: Record<string, BadgeTone> = {
+  ACTIVE: "green",
+  INACTIVE: "amber",
+  ARCHIVED: "neutral",
+};
 
-  const hide = () => setVisible(false);
+const STATUS_DOT: Record<string, string> = {
+  ACTIVE: "bg-emerald-600",
+  INACTIVE: "bg-amber-600",
+  ARCHIVED: "bg-[#64748B]",
+};
 
-  useEffect(() => {
-    if (!visible) return;
-    window.addEventListener("scroll", updatePosition, true);
-    window.addEventListener("resize", updatePosition);
-    return () => {
-      window.removeEventListener("scroll", updatePosition, true);
-      window.removeEventListener("resize", updatePosition);
-    };
-  }, [visible, updatePosition]);
-
-  return (
-    <span
-      ref={triggerRef}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
-      className="inline-flex"
-    >
-      {children}
-      {typeof document !== "undefined" && pos && createPortal(
-        <span
-          role="tooltip"
-          style={{ top: pos.top, left: pos.left }}
-          className={`pointer-events-none fixed z-[9999] -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-lg bg-[#102747] px-2.5 py-1.5 text-xs font-medium text-white shadow-[0_6px_18px_rgba(16,39,71,0.22)] transition-opacity duration-150 ${
-            visible ? "opacity-100" : "opacity-0"
-          }`}
-        >
-          {label}
-          <span className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-[#102747]" aria-hidden="true" />
-        </span>,
-        document.body
-      )}
-    </span>
-  );
+interface MaterialSummaryCounts {
+  total: number;
+  active: number;
+  archived: number;
 }
+
+// Filters survive a visit to the material viewer: restored only when coming back from it.
+const RESTORE_FLAG = "trainer.materials.restore";
+const STATE_KEY = "trainer.materials.state";
+const readState = <T,>(): T | null => {
+  try {
+    const raw = sessionStorage.getItem(STATE_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+};
+
+const materialMeta = (row: Row): string => {
+  const parts: string[] = [];
+  if (row.fileName) parts.push(String(row.fileName));
+  if (typeof row.sizeBytes === "number" && row.sizeBytes > 0) {
+    parts.push(formatFileSize(row.sizeBytes));
+  }
+  if (parts.length > 0) return parts.join(" · ");
+  return row.description ? String(row.description) : "";
+};
 
 export default function MaterialsPage() {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
@@ -89,6 +110,20 @@ export default function MaterialsPage() {
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
+  const router = useRouter();
+  const [institutionPick, setInstitutionPick] = useState("");
+  const [coursePick, setCoursePick] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+
+  // The trainer's authorised batches (GET /batches is scoped to their assignments): the source of institution and
+  // course options, matched by id.
+  const [batches, setBatches] = useState<Row[]>([]);
+  const [batchesLoaded, setBatchesLoaded] = useState(false);
+  const [counts, setCounts] = useState<MaterialSummaryCounts | null>(null);
+  const [countsLoading, setCountsLoading] = useState(true);
+  const [countsFailed, setCountsFailed] = useState(false);
+  const [countsTick, setCountsTick] = useState(0);
 
   useEffect(() => {
     const next = search.trim();
@@ -101,7 +136,182 @@ export default function MaterialsPage() {
     return () => clearTimeout(id);
   }, [search, term]);
 
-  const list = useListQuery("/materials", { search: term || undefined }, page, pageSize, canRead);
+  useEffect(() => {
+    if (!canRead) return;
+    let cancelled = false;
+    listAll("/batches")
+      .then((rows) => {
+        if (!cancelled) setBatches(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setBatches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead]);
+
+  // Institution -> Course. No "all" option: the first institution is selected by default.
+  const institutions = useMemo(
+    () =>
+      Array.from(
+        batches.reduce((map, b) => {
+          const id = String(b.institutionId ?? "");
+          if (id) map.set(id, String(b.institutionName ?? "Institution"));
+          return map;
+        }, new Map<string, string>())
+      )
+        .map(([id, name]) => ({ id, name }))
+        .sort((x, y) => x.name.localeCompare(y.name)),
+    [batches]
+  );
+  const institutionFilter = institutions.some((i) => i.id === institutionPick) ? institutionPick : institutions[0]?.id ?? "";
+  const courseOptions = useMemo(
+    () =>
+      Array.from(
+        batches
+          .filter((b) => String(b.institutionId ?? "") === institutionFilter)
+          .reduce((map, b) => {
+            const id = String(b.courseId ?? "");
+            if (id) map.set(id, String(b.courseName ?? "Course"));
+            return map;
+          }, new Map<string, string>())
+      )
+        .map(([id, name]) => ({ id, name }))
+        .sort((x, y) => x.name.localeCompare(y.name)),
+    [batches, institutionFilter]
+  );
+  const courseFilter = courseOptions.some((c) => c.id === coursePick) ? coursePick : "";
+
+  // Persist / restore filters around a visit to the viewer.
+  const persistReady = useRef(false);
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(RESTORE_FLAG) === "1") {
+        const saved = readState<{ institutionPick?: string; coursePick?: string; typeFilter?: string; statusFilter?: string; search?: string; page?: number }>();
+        if (saved) {
+          setInstitutionPick(saved.institutionPick ?? "");
+          setCoursePick(saved.coursePick ?? "");
+          setTypeFilter(saved.typeFilter ?? "");
+          setStatusFilter(saved.statusFilter ?? "");
+          if (saved.search) {
+            setSearch(saved.search);
+            setTerm(saved.search.trim().length >= 2 ? saved.search.trim() : "");
+          }
+          if (saved.page && saved.page > 1) setPage(saved.page);
+        }
+        window.setTimeout(() => sessionStorage.removeItem(RESTORE_FLAG), 1500);
+      }
+    } catch {
+      /* storage unavailable: defaults */
+    }
+    const id = window.setTimeout(() => {
+      persistReady.current = true;
+    }, 50);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => onDataChanged(() => setCountsTick((n) => n + 1), "/materials"), []);
+
+  const loadCounts = useCallback(async () => {
+    if (!canRead) {
+      setCountsLoading(false);
+      return;
+    }
+    setCountsLoading(true);
+    setCountsFailed(false);
+    try {
+      const scope = institutionFilter ? { scopeInstitutionId: institutionFilter } : {};
+      const [allRes, activeRes, archivedRes] = await Promise.all([
+        deduplicatedGet<Envelope<Row[]>>("/materials", { params: { page: 1, limit: 1, ...scope } }),
+        deduplicatedGet<Envelope<Row[]>>("/materials", { params: { page: 1, limit: 1, status: "ACTIVE", ...scope } }),
+        deduplicatedGet<Envelope<Row[]>>("/materials", { params: { page: 1, limit: 1, status: "ARCHIVED", ...scope } }),
+      ]);
+      const total = allRes?.pagination?.totalRecords;
+      const active = activeRes?.pagination?.totalRecords;
+      const archived = archivedRes?.pagination?.totalRecords;
+      if (typeof total !== "number" || typeof active !== "number" || typeof archived !== "number") {
+        setCountsFailed(true);
+        setCounts(null);
+      } else {
+        setCounts({ total, active, archived });
+      }
+    } catch {
+      setCountsFailed(true);
+      setCounts(null);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [canRead, institutionFilter]);
+
+  useEffect(() => {
+    if (!batchesLoaded) return;
+    void loadCounts();
+  }, [loadCounts, countsTick, batchesLoaded]);
+
+  const list = useListQuery(
+    "/materials",
+    {
+      search: term || undefined,
+      scopeInstitutionId: institutionFilter || undefined,
+      courseId: courseFilter || undefined,
+      materialType: typeFilter || undefined,
+      status: statusFilter || undefined,
+    },
+    page,
+    pageSize,
+    canRead && batchesLoaded
+  );
+
+  const hasFilters = Boolean(term || courseFilter || typeFilter || statusFilter);
+
+  // Filtering happens on the server before pagination; any filter change returns to page 1.
+  const filterKey = `${institutionFilter}|${courseFilter}|${typeFilter}|${statusFilter}`;
+  const firstKey = useRef(filterKey);
+  useEffect(() => {
+    if (firstKey.current === filterKey) return;
+    firstKey.current = filterKey;
+    setPage(1);
+  }, [filterKey]);
+
+  useEffect(() => {
+    if (!persistReady.current) return;
+    try {
+      sessionStorage.setItem(
+        STATE_KEY,
+        JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page })
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [institutionPick, coursePick, typeFilter, statusFilter, search, page]);
+
+  const rememberAndOpen = (id: string) => {
+    try {
+      sessionStorage.setItem(STATE_KEY, JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page }));
+      sessionStorage.setItem(RESTORE_FLAG, "1");
+    } catch {
+      /* ignore */
+    }
+    router.push(`/trainer/content/documents/${encodeURIComponent(id)}`);
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setTerm("");
+    setCoursePick("");
+    setTypeFilter("");
+    setStatusFilter("");
+    setPage(1);
+  };
+
+  const handleRefresh = () => {
+    list.reload();
+    setCountsTick((n) => n + 1);
+  };
 
   // DELETE /materials/:id is the backend's archive action (sets status ARCHIVED; nothing is removed).
   const confirmArchive = async () => {
@@ -121,25 +331,28 @@ export default function MaterialsPage() {
 
   if (!canRead) {
     return (
-      <div role="alert" className="rounded-2xl border border-[#F3E3D9] bg-white p-6 text-sm text-[#102747]">
+      <div role="alert" className="rounded-[8px] border border-[#E5E7EB] bg-white p-6 text-sm text-[#102747]">
         Your account does not have access to learning materials.
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5">
       <PageHeader
         title="Learning Materials"
-        subtitle="Links and resources shared with your batches."
+        subtitle="Manage learning resources for your courses."
         action={
           canCreate ? (
             <Button
-              onClick={() => { setEditing(null); setOpen(true); }}
-              className="h-10 shrink-0 rounded-xl px-4"
+              onClick={() => {
+                setEditing(null);
+                setOpen(true);
+              }}
+              className="h-[34px] shrink-0 rounded-[6px] px-3.5 text-[13px] font-medium"
             >
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Add Link Material
+              <Plus className="mr-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              Add material
             </Button>
           ) : (
             <p className="text-helper text-[#64748B]">Your role cannot add materials.</p>
@@ -147,97 +360,361 @@ export default function MaterialsPage() {
         }
       />
 
-      <div className="w-full sm:max-w-sm">
-        <label htmlFor="materials-search" className="sr-only">Search materials</label>
-        <Input
-          id="materials-search"
-          type="search"
-          placeholder="Search materials (2+ characters)"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-10 rounded-xl border-[#F3E3D9] bg-white shadow-xs focus-visible:border-[#FF6500]"
-        />
+      {!countsFailed && (countsLoading || counts) && (
+        <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-3 [&>:last-child:nth-child(odd)]:min-[480px]:max-lg:col-span-2">
+          <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">Total materials</p>
+              {countsLoading && !counts ? (
+                <Skeleton className="mt-1 h-[30px] w-14" />
+              ) : (
+                <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
+                  {counts?.total ?? 0}
+                </p>
+              )}
+            </div>
+            <FolderOpen className="h-5 w-5 shrink-0 text-[#DE896A] stroke-[1.75]" aria-hidden="true" />
+          </div>
+
+          <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">Active resources</p>
+              {countsLoading && !counts ? (
+                <Skeleton className="mt-1 h-[30px] w-14" />
+              ) : (
+                <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
+                  {counts?.active ?? 0}
+                </p>
+              )}
+            </div>
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 stroke-[1.75]" aria-hidden="true" />
+          </div>
+
+          <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">Archived materials</p>
+              {countsLoading && !counts ? (
+                <Skeleton className="mt-1 h-[30px] w-14" />
+              ) : (
+                <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
+                  {counts?.archived ?? 0}
+                </p>
+              )}
+            </div>
+            <Archive className="h-5 w-5 shrink-0 text-[#64748B] stroke-[1.75]" aria-hidden="true" />
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5 lg:flex-row lg:items-center">
+        <div className="min-w-0 lg:w-[220px] lg:shrink-0">
+          <label htmlFor="materials-search" className="sr-only">Search materials</label>
+          <Input
+            id="materials-search"
+            type="search"
+            placeholder="Search materials..."
+            className="h-9 text-[13px]"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        <ResponsiveFilters
+          className="lg:flex-1 lg:justify-end"
+          activeCount={[courseFilter, typeFilter, statusFilter].filter(Boolean).length}
+          trailing={
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  onClick={handleRefresh}
+                  disabled={list.loading}
+                  aria-label="Refresh materials"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${list.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
+                    aria-hidden="true"
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Refresh materials</TooltipContent>
+            </Tooltip>
+          }
+        >
+          {institutions.length > 0 && (
+            <div className="w-full sm:w-[230px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+              <DropdownSelect
+                className="h-9 text-[13px]"
+                aria-label="Institution filter"
+                value={institutionFilter}
+                onValueChange={(val) => {
+                  if (!val) return;
+                  setInstitutionPick(val);
+                  setCoursePick("");
+                }}
+                options={institutions.map((i) => ({ value: i.id, label: i.name }))}
+              />
+            </div>
+          )}
+
+          {courseOptions.length > 0 && (
+            <div className="w-full sm:w-[190px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+              <DropdownSelect
+                className="h-9 text-[13px]"
+                aria-label="Course filter"
+                value={courseFilter}
+                onValueChange={setCoursePick}
+                placeholder="All courses"
+                options={[{ value: "", label: "All courses" }, ...courseOptions.map((c) => ({ value: c.id, label: c.name }))]}
+              />
+            </div>
+          )}
+
+          <div className="w-full sm:w-[130px]">
+            <DropdownSelect
+              className="h-9 text-[13px]"
+              aria-label="Material type filter"
+              value={typeFilter}
+              onValueChange={setTypeFilter}
+              placeholder="All types"
+              options={TYPE_OPTIONS}
+            />
+          </div>
+
+          <div className="w-full sm:w-[138px]">
+            <DropdownSelect
+              className="h-9 text-[13px]"
+              aria-label="Material status filter"
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              placeholder="All statuses"
+              options={STATUS_OPTIONS}
+            />
+          </div>
+        </ResponsiveFilters>
       </div>
 
       <DataTable
         caption="Learning Materials"
+        rowHeight={50}
+        actionsWidth={132}
+        actionsMinWidth={128}
+        footerClassName="min-h-[44px] px-3 py-2"
         columns={[
           {
             key: "title",
             header: "Material",
+            minWidth: 220,
+            flex: 2,
+            cell: (row) => {
+              const title = String(row.title ?? "");
+              const type = String(row.type ?? "").toUpperCase();
+              const meta = materialMeta(row);
+              return (
+                <div className="flex min-w-0 w-full items-center gap-2.5">
+                  {type === "LINK" ? (
+                    <LinkIcon className="h-[18px] w-[18px] shrink-0 text-sky-600" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-[18px] w-[18px] shrink-0 text-[#64748B]" aria-hidden="true" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/trainer/content/documents/${encodeURIComponent(String(row.id))}`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        rememberAndOpen(String(row.id));
+                      }}
+                      title={title}
+                      className="block truncate text-[13px] font-medium leading-[18px] text-[#102747] hover:text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                    >
+                      {title}
+                    </Link>
+                    {meta ? (
+                      <p className="mt-0.5 truncate text-[11.5px] font-normal leading-4 text-[#64748B]">
+                        {meta}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            },
+          },
+          {
+            key: "type",
+            header: "Type",
+            minWidth: 80,
+            maxWidth: 100,
             cell: (row) => (
-              <div className="min-w-[220px]">
-                <p className="font-semibold text-[#102747]">{String(row.title)}</p>
-                {row.description ? (
-                  <p className="line-clamp-1 text-xs text-[#64748B] mt-0.5">{String(row.description)}</p>
-                ) : null}
-              </div>
+              <span className="truncate text-[13px] font-normal leading-[18px] text-[#475569]">
+                {row.type ? humanize(String(row.type)) : "—"}
+              </span>
             ),
           },
-          col("type", "Type", "enum"),
-          col("courseName", "Course"),
-          col("batchName", "Batch"),
-          col("status", "Status", "status"),
+          {
+            key: "courseName",
+            header: "Course",
+            minWidth: 130,
+            flex: 1.1,
+            cell: (row) => {
+              const name = row.courseName ? String(row.courseName) : "—";
+              return (
+                <span className="block w-full truncate text-[13px] font-normal leading-[18px] text-[#102747]">
+                  {name}
+                </span>
+              );
+            },
+          },
+          {
+            key: "batchName",
+            header: "Batch",
+            minWidth: 120,
+            flex: 1,
+            cell: (row) => {
+              const isCourseWide = row.batchId == null || row.batchId === "";
+              const label = isCourseWide ? "All batches" : String(row.batchName || "—");
+              return (
+                <span
+                  className={`block w-full truncate text-[13px] font-normal leading-[18px] ${isCourseWide ? "text-[#64748B]" : "text-[#102747]"}`}
+                >
+                  {label}
+                </span>
+              );
+            },
+          },
+          {
+            key: "status",
+            header: "Status",
+            minWidth: 96,
+            maxWidth: 112,
+            cell: (row) => {
+              const key = String(row.status ?? "").toUpperCase();
+              if (!key) return <span className="text-[#64748B]">—</span>;
+              return (
+                <Badge
+                  tone={STATUS_TONE[key] ?? "neutral"}
+                  className={`inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1.5 self-center rounded-[6px] px-2 text-[12px] font-medium leading-4 ${key === "ARCHIVED" ? "bg-slate-100" : ""}`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[key] ?? "bg-[#64748B]"}`}
+                    aria-hidden="true"
+                  />
+                  {humanize(key)}
+                </Badge>
+              );
+            },
+          },
         ]}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
         loading={list.loading}
         error={list.error}
-        onRetry={list.reload}
-        emptyTitle={term ? "Nothing matches these filters" : "No learning materials yet"}
-        emptyHint={term ? "Change or clear the search." : "Add a link for one of your batches. File upload and download are not available in the current backend."}
+        onRetry={handleRefresh}
+        emptyTitle={hasFilters ? "No materials match your filters" : "No materials available"}
+        emptyHint={
+          hasFilters
+            ? "Try adjusting or clearing your search and filter selections."
+            : "Add a material for one of your courses or batches to share resources with trainees."
+        }
+        emptyIcon={FolderOpen}
+        emptyAction={
+          hasFilters ? (
+            <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          ) : undefined
+        }
         page={page}
         totalPages={list.totalPages}
         totalRecords={list.totalRecords}
         onPage={setPage}
         pageSize={pageSize}
-        onPageSize={(size) => { setPageSize(size); setPage(1); }}
-        actions={(row) => (
-          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-            {typeof row.externalUrl === "string" && /^https?:\/\//i.test(row.externalUrl) && (
-              <ActionTooltip label="Open Material">
-                <Button asChild variant="ghost" size="sm" className="h-8 rounded-lg px-2.5 text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500]">
-                  <a href={row.externalUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open ${String(row.title)} in a new tab`}>
-                    <ExternalLink className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                    Open
-                  </a>
-                </Button>
-              </ActionTooltip>
-            )}
-            {canUpdate && (
-              <ActionTooltip label="Edit Material">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => { setEditing(row); setOpen(true); }}
-                  className="h-8 rounded-lg px-2.5 text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500]"
-                >
-                  Edit
-                </Button>
-              </ActionTooltip>
-            )}
-            {canArchive && row.status !== "ARCHIVED" && (
-              <ActionTooltip label="Archive Material">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy === String(row.id)}
-                  onClick={() => setArchiveTarget(row)}
-                  className="h-8 rounded-lg px-2.5 text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500]"
-                >
-                  Archive
-                </Button>
-              </ActionTooltip>
-            )}
-          </div>
-        )}
+        onPageSize={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+        actions={(row) => {
+          const showArchive = canArchive && row.status !== "ARCHIVED";
+          const hasMenu = canUpdate || showArchive;
+
+          return (
+            <div className="flex w-full items-center justify-end gap-2 whitespace-nowrap">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => rememberAndOpen(String(row.id))}
+                    className="h-[30px] rounded-[6px] px-2.5 text-[12px]"
+                    aria-label={`View ${String(row.title)}`}
+                  >
+                    <Eye className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    View
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Open the material</TooltipContent>
+              </Tooltip>
+
+              {hasMenu ? (
+                <DropdownMenu>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-[30px] w-[30px] shrink-0 rounded-[6px] text-[#64748B]"
+                          aria-label={`More actions for ${String(row.title)}`}
+                        >
+                          <Ellipsis className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent>More actions</TooltipContent>
+                  </Tooltip>
+                  <DropdownMenuContent align="end">
+                    {canUpdate && (
+                      <DropdownMenuItem
+                        onClick={() => {
+                          setEditing(row);
+                          setOpen(true);
+                        }}
+                      >
+                        <Pencil className="mr-2 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                        Edit
+                      </DropdownMenuItem>
+                    )}
+                    {showArchive && (
+                      <DropdownMenuItem
+                        disabled={busy === String(row.id)}
+                        onClick={() => setArchiveTarget(row)}
+                        className="text-red-600 focus:bg-red-50 focus:text-red-600"
+                      >
+                        <Archive className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                        Archive
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <span className="h-[30px] w-[30px] shrink-0" aria-hidden="true" />
+              )}
+            </div>
+          );
+        }}
       />
 
-      <MaterialForm row={editing} open={open} onClose={() => setOpen(false)} />
+      <MaterialForm row={editing} open={open} onClose={() => setOpen(false)} institutionId={institutionFilter} />
 
       <ConfirmDialog
         open={Boolean(archiveTarget)}
-        onOpenChange={(next) => { if (!next) setArchiveTarget(null); }}
+        onOpenChange={(next) => {
+          if (!next) setArchiveTarget(null);
+        }}
         title="Archive material?"
         description={`Archive "${String(archiveTarget?.title ?? "")}"? Trainees will no longer see it.`}
         confirmLabel="Archive"

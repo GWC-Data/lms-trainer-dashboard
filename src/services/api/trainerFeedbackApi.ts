@@ -39,6 +39,23 @@ export interface ReceivedFeedbackFilters {
   rating?: string;
 }
 
+export interface FeedbackRatingCount {
+  stars: number;
+  count: number;
+}
+
+export interface TrainerFeedbackSummary {
+  hasCompletedBatch: boolean;
+  completedBatchesCount: number;
+  total: number;
+  average: number | null;
+  counts: FeedbackRatingCount[];
+}
+
+export type TrainerFeedbackSummaryResult =
+  | { available: false }
+  | { available: true; summary: TrainerFeedbackSummary };
+
 export type ReceivedFeedbackResult =
   | { available: false }
   | { available: true; items: ReceivedFeedback[]; page: number; totalPages: number; totalRecords: number };
@@ -75,6 +92,35 @@ export async function listReceivedFeedback(page: number, limit: number, filters:
   } catch (cause) {
     const response = (cause as { response?: { status?: number; data?: { error?: { code?: string } } } })?.response;
     if (response?.status === 503 && response.data?.error?.code === "FEEDBACK_NOT_AVAILABLE") return { available: false };
+    throw cause;
+  }
+}
+
+export async function getTrainerFeedbackSummary(signal?: AbortSignal): Promise<TrainerFeedbackSummaryResult | null> {
+  try {
+    const response = await apiClient.get("/trainer/feedback/summary", { signal });
+    const data = (response.data?.data ?? {}) as Record<string, unknown>;
+    const rawCounts = Array.isArray(data.counts) ? data.counts : [];
+    const countsByStar = new Map<number, number>();
+    rawCounts.forEach((entry) => {
+      const record = entry as Record<string, unknown>;
+      const stars = Number(record.stars);
+      if (stars >= 1 && stars <= 5) countsByStar.set(stars, Math.max(0, Number(record.count) || 0));
+    });
+    return {
+      available: true,
+      summary: {
+        hasCompletedBatch: Boolean(data.hasCompletedBatch),
+        completedBatchesCount: Math.max(0, Number(data.completedBatchesCount) || 0),
+        total: Math.max(0, Number(data.total) || 0),
+        average: data.average == null ? null : Number(data.average),
+        counts: [5, 4, 3, 2, 1].map((stars) => ({ stars, count: countsByStar.get(stars) ?? 0 })),
+      },
+    };
+  } catch (cause) {
+    const response = (cause as { response?: { status?: number; data?: { error?: { code?: string } } } })?.response;
+    if (response?.status === 503 && response.data?.error?.code === "FEEDBACK_NOT_AVAILABLE") return { available: false };
+    if (response?.status === 404) return null;
     throw cause;
   }
 }

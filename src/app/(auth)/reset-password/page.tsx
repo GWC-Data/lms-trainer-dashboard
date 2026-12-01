@@ -176,7 +176,7 @@ function ResetPasswordContent() {
 
             <div className="flex flex-col gap-2 pt-2">
               <Link href="/forgot-password">
-                <Button className="w-full font-semibold">
+                <Button className="w-full">
                   Request New Reset Link
                 </Button>
               </Link>

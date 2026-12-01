@@ -18,48 +18,67 @@ export function DashboardHeader({
   isRefreshing,
 }: DashboardHeaderProps) {
   return (
-    <div className="relative flex flex-col sm:flex-row sm:items-center overflow-hidden rounded-2xl border border-slate-300 bg-white min-h-[180px] md:min-h-[205px] shadow-md hover:shadow-lg hover:border-orange-400 transition-all">
-      {/* Right background image */}
-      <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[54%] sm:block">
+    <div className="relative flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white min-h-[148px] sm:flex-row sm:items-center sm:min-h-[156px] md:h-[162px] lg:h-[168px] shadow-card transition-shadow">
+      {/* Right classroom photo */}
+      <div className="pointer-events-none relative h-[132px] w-full shrink-0 sm:absolute sm:inset-y-0 sm:right-0 sm:h-auto sm:w-[48%] md:w-[50%] max-w-[560px]">
         <Image
           src="/assets/trainer-banner.jpg"
-          alt="Trainer with students"
+          alt="Trainer engaging with students in classroom"
           fill
-          className="object-cover object-[center_25%]"
+          sizes="(max-width: 640px) 100vw, 560px"
+          quality={95}
+          className="object-cover object-[center_38%]"
           priority
         />
-        <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-white via-white/85 to-transparent" />
+        {/* Crisp left-edge transition into the white card without hazy blur */}
+        <div
+          aria-hidden="true"
+          className="hidden sm:block absolute inset-y-0 left-0 w-12"
+          style={{
+            background: "linear-gradient(to right, #FFFFFF 0%, rgba(255, 255, 255, 0) 100%)",
+          }}
+        />
+        {/* Soft bottom transition on stacked mobile layout */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-6 sm:hidden"
+          style={{
+            background: "linear-gradient(to top, #FFFFFF 0%, rgba(255, 255, 255, 0) 100%)",
+          }}
+        />
       </div>
 
-      {/* Top-right date chip & refresh overlay */}
-      <div className="relative z-20 flex flex-wrap items-center gap-2 px-6 pt-4 sm:px-0 sm:pt-0 sm:absolute sm:right-4 sm:top-4">
-        <div className="flex items-center gap-1.5 rounded-xl border border-[#F3E3D9] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#102747] shadow-sm">
-          <Calendar className="h-3.5 w-3.5 text-[#FF6500]" />
+      {/* Top-right date chip & refresh button */}
+      <div className="relative z-20 flex flex-wrap items-center gap-2 px-5 pt-3 sm:px-0 sm:pt-0 sm:absolute sm:right-3 sm:top-2.5">
+        <div className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white/95 px-2.5 text-[11.5px] font-medium text-[#142B49]">
+          <Calendar className="h-3.5 w-3.5 text-[#DE896A]" aria-hidden="true" />
           <span>{todayFormatted}</span>
         </div>
         <button
           type="button"
           onClick={onRefresh}
           disabled={isRefreshing}
-          className="flex items-center gap-1.5 rounded-xl border border-[#F3E3D9] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#102747] shadow-sm hover:bg-[#FFF0E6] hover:text-[#FF6500] transition-colors cursor-pointer disabled:opacity-50"
+          className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white/95 px-2.5 text-[11.5px] font-medium text-[#142B49] hover:bg-[#FDF3F0] hover:text-[#8C4438] hover:border-[#DE896A]/40 transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none"
           title="Refresh dashboard data"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-[#FF6500]" : ""}`} />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#64748B]"}`}
+            aria-hidden="true"
+          />
           <span>Refresh</span>
         </button>
       </div>
 
       {/* Left hero content */}
-      <div className="relative z-10 flex h-full max-w-full sm:max-w-[56%] flex-col justify-center gap-2.5 px-6 pb-6 pt-4 sm:py-6 md:px-10">
-        <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#64748B]">
-          <span>YOUR TEACHING JOURNEY</span>
-          <span className="h-0.5 w-8 rounded-full bg-[#FF6500]" />
-        </div>
-        <h1 className="page-title">
+      <div className="relative z-10 flex w-full flex-col justify-center px-5 pb-4 pt-3 sm:max-w-[50%] sm:py-5 sm:px-6">
+        <p className="text-[10.5px] font-semibold uppercase tracking-[0.15em] text-[#64748B]">
+          YOUR TEACHING JOURNEY
+        </p>
+        <h1 className="welcome-title mt-1.5">
           {greeting},{" "}
-          <span className="text-[#FF6500]">{trainerFirstName || "Trainer"}!</span>
+          <span className="text-[#DE896A]">{trainerFirstName || "Trainer"}!</span>
         </h1>
-        <p className="page-subtitle">
+        <p className="mt-1.5 text-[13px] font-normal leading-[1.45] text-[#64748B]">
           Let&apos;s guide your learners and make today&apos;s sessions count.
         </p>
       </div>

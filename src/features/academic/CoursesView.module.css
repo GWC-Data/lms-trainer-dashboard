@@ -1,0 +1,40 @@
+@keyframes cv-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cardEnter {
+  animation: cv-card-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Seamless horizontal alpha feather on the left edge of the hero banner image over #FDF3F0. */
+@media (min-width: 640px) {
+  .heroImageMask {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, 0.45) 14%,
+      #000000 32%,
+      #000000 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, 0.45) 14%,
+      #000000 32%,
+      #000000 100%
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardEnter {
+    animation: none;
+  }
+}

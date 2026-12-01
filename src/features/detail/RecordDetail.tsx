@@ -41,9 +41,9 @@ export default function RecordDetail({ path, id, backHref, backLabel, titleKey, 
 
   usePublishCrumbTitle(id, row ? String(row[titleKey] ?? "") : undefined);
 
-  const back = <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />{backLabel}</Link>;
-  if (error) return <div className="space-y-4">{back}<div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-border bg-card p-5"><p className="text-sm text-destructive">{error}</p><Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>Try again</Button></div></div>;
-  if (!row) return <div className="space-y-4" role="status" aria-label="Loading"><div className="h-4 w-24 animate-pulse rounded bg-secondary" /><div className="h-7 w-72 animate-pulse rounded bg-secondary" /><div className="h-28 animate-pulse rounded-xl bg-secondary" /></div>;
+  const back = <Link href={backHref} className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"><ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />{backLabel}</Link>;
+  if (error) return <div className="space-y-4">{back}<div role="alert" className="flex flex-col items-start gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-5"><p className="text-[13px] text-destructive">{error}</p><Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>Try again</Button></div></div>;
+  if (!row) return <div className="space-y-4" role="status" aria-label="Loading"><div className="h-4 w-24 animate-pulse rounded-[6px] bg-secondary" /><div className="h-7 w-72 animate-pulse rounded-[6px] bg-secondary" /><div className="h-28 animate-pulse rounded-[8px] bg-secondary" /></div>;
 
   const visibleTabs = tabs.filter((tab) => !tab.permission || permissions.includes(tab.permission));
   const subtitle = (subtitleKeys ?? []).map((key) => row[key]).filter(Boolean).join(" · ");
@@ -59,11 +59,11 @@ export default function RecordDetail({ path, id, backHref, backLabel, titleKey, 
       />
 
       {shown.length > 0 && (
-        <dl className="grid gap-x-6 gap-y-4 rounded-xl border border-border bg-card p-5 shadow-xs sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid gap-x-6 gap-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-5 shadow-xs sm:grid-cols-2 lg:grid-cols-4">
           {shown.map((field) => (
             <div key={field.key} className="min-w-0">
               <dt className="text-xs font-medium text-muted-foreground">{field.label}</dt>
-              <dd className="mt-1 break-words text-sm font-medium tabular-nums text-foreground">{formatValue(field.kind ?? "text", row, field.key)}{field.suffix ?? ""}</dd>
+              <dd className="mt-1 break-words text-[13px] font-medium tabular-nums text-foreground">{formatValue(field.kind ?? "text", row, field.key)}{field.suffix ?? ""}</dd>
             </div>
           ))}
         </dl>

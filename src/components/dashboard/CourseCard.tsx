@@ -1,9 +1,7 @@
 import React from "react";
 import Link from "next/link";
-import { BookOpen, ArrowUpRight, Laptop, MapPin, Clock } from "lucide-react";
+import { BookOpen, ArrowUpRight, Clock, Users } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
-import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 import { DashboardCourse } from "@/services/types/trainerDashboard.types";
@@ -14,30 +12,23 @@ interface CourseCardProps {
 }
 
 export function CourseCard({ courses, className }: CourseCardProps) {
-  const getModes = (deliveryMode: string): string[] => {
-    if (!deliveryMode) return [];
-    const lower = deliveryMode.toLowerCase().trim();
-    if (lower === "both") return ["online", "offline"];
-    return [lower];
-  };
-
   return (
     <Card
       className={cn(
-        "h-full w-full min-w-0 max-w-full rounded-2xl border border-slate-300 bg-white shadow-md hover:shadow-lg hover:border-orange-400 transition-all overflow-hidden flex flex-col",
+        "h-full w-full min-w-0 max-w-full rounded-[8px] border border-[#E5E7EB] bg-white shadow-none overflow-hidden flex flex-col",
         className
       )}
     >
-      <CardHeader className="flex flex-row items-center justify-between border-b border-slate-200 px-5 py-3.5 bg-slate-50">
+      <CardHeader className="flex min-h-[44px] flex-row items-center justify-between space-y-0 border-b border-[#E5E7EB] bg-[#FDF3F0] px-3.5 py-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-[#FF6500]">
-            <BookOpen className="h-4 w-4" />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
+            <BookOpen className="h-4 w-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <CardTitle className="text-[17px] font-bold text-slate-900 truncate">
+            <CardTitle className="truncate text-[14.5px] font-semibold leading-5 text-[#142B49]">
               Courses
             </CardTitle>
-            <p className="text-xs text-slate-600 truncate">
+            <p className="truncate text-[11.5px] font-normal leading-4 text-[#64748B]">
               Assigned courses across delivery modes
             </p>
           </div>
@@ -46,7 +37,7 @@ export function CourseCard({ courses, className }: CourseCardProps) {
           <Button
             variant="ghost"
             size="sm"
-            className="group h-7.5 px-2.5 text-xs font-semibold text-[#FF6500] hover:bg-[#FFF0E6] hover:text-[#E95400] gap-1 rounded-lg border border-transparent hover:border-[#F3E3D9] transition-all cursor-pointer"
+            className="group h-7 px-2 text-[12px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#A52D12] gap-1 cursor-pointer"
           >
             <span>View all</span>
             <ArrowUpRight className="h-3 w-3 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
@@ -54,97 +45,77 @@ export function CourseCard({ courses, className }: CourseCardProps) {
         </Link>
       </CardHeader>
 
-      <CardContent className="space-y-2.5 p-3 sm:p-4">
+      <CardContent className="space-y-2 p-3">
         {courses.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 sm:p-8 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-orange-100 text-[#FF6500] mb-2.5">
-              <BookOpen className="h-5 w-5" />
-            </div>
-            <p className="text-xs sm:text-sm font-bold text-slate-900">
+          <div className="rounded-[8px] border border-dashed border-[#E5E7EB] bg-white p-4 text-center">
+            <BookOpen className="mx-auto mb-1.5 h-6 w-6 text-[#DE896A]" aria-hidden="true" />
+            <p className="text-[13px] font-medium text-[#142B49]">
               No assigned courses found
             </p>
-            <p className="text-xs text-slate-600 mt-0.5">
+            <p className="text-[12px] text-[#64748B] mt-0.5">
               You currently do not have courses assigned to your profile.
             </p>
           </div>
         ) : (
           courses.map((c, idx) => {
-            const modes = getModes(c.deliveryMode);
+            const hasUpcoming = Boolean(c.nextSession && c.nextSession !== "No upcoming session");
             return (
-              <div
+              <Link
                 key={`${c.id || "course"}-${idx}`}
-                className="group relative flex flex-col gap-2.5 sm:gap-3 rounded-2xl border border-slate-300 bg-white p-3.5 sm:p-4 shadow-md hover:shadow-lg hover:border-orange-400 transition-all sm:flex-row sm:items-center sm:justify-between w-full min-w-0"
+                href={c.id ? `/trainer/courses/${encodeURIComponent(String(c.id))}` : "/trainer/courses"}
+                className="group flex w-full min-w-0 flex-col gap-1.5 rounded-[8px] border border-[#E5E7EB] bg-white px-3 py-2.5 transition-colors hover:border-[#DE896A]/45 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <p
-                        className="text-xs sm:text-sm font-bold text-slate-900 break-words leading-snug group-hover:text-[#FF6500] transition-colors"
-                        title={c.name}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p
+                    className="truncate text-[13.5px] font-medium leading-[18px] text-[#142B49] group-hover:text-[#DE896A] transition-colors"
+                    title={c.name}
+                  >
+                    {c.name}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="h-3 w-3 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>{c.trainees} trainee{c.trainees === 1 ? "" : "s"}</span>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{c.batches} batch{c.batches === 1 ? "" : "es"}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{c.domains ?? 0} domain{(c.domains ?? 0) === 1 ? "" : "s"}</span>
+                    {c.hours ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{c.hours} hrs</span>
+                      </>
+                    ) : null}
+                    <span aria-hidden="true">·</span>
+                    <span className="font-medium text-[#8C4438]">
+                      {c.avgProgress}% avg progress
+                    </span>
+                  </div>
+                </div>
+
+                <div className="shrink-0 sm:pl-4 sm:text-right">
+                  {hasUpcoming ? (
+                    <div className="flex items-center gap-2 sm:flex-col sm:items-end sm:gap-0.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#64748B]">
+                        <Clock className="h-3 w-3 text-[#DE896A]" aria-hidden="true" />
+                        <span>Next session</span>
+                      </span>
+                      <span
+                        className="truncate text-[12px] font-medium text-[#142B49] max-w-[200px]"
+                        title={c.nextSession ?? undefined}
                       >
-                        {c.name}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {modes.map((mode) => (
-                          <Badge
-                            key={mode}
-                            tone={mode.toLowerCase() === "online" ? "blue" : "amber"}
-                            className="text-[9px] sm:text-[9.5px] px-1.5 py-0 font-semibold shrink-0"
-                          >
-                            {mode.toLowerCase() === "online" ? (
-                              <Laptop className="h-2.5 w-2.5 mr-1" />
-                            ) : (
-                              <MapPin className="h-2.5 w-2.5 mr-1" />
-                            )}
-                            {mode}
-                          </Badge>
-                        ))}
-                        <Badge tone="neutral" className="text-[9px] sm:text-[9.5px] px-1.5 py-0 font-medium shrink-0">
-                          {c.batches} batch{c.batches === 1 ? "" : "es"}
-                        </Badge>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-[11px] font-medium text-slate-600 flex-wrap">
-                      <span>{c.trainees} trainees</span>
-                      <span className="text-slate-300">·</span>
-                      <span>{c.domains ?? 0} domains</span>
-                      <span className="text-slate-300">·</span>
-                      <span>{c.hours || "—"} hrs total</span>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-0.5 flex-wrap">
-                      <ProgressBar
-                        value={c.avgProgress}
-                        className="w-full max-w-[120px] sm:max-w-[190px] h-1.5 bg-[#FFF0E6]"
-                        barClassName="bg-[#FF6500]"
-                      />
-                      <span className="text-[10.5px] sm:text-[11px] font-bold text-slate-900">
-                        {c.avgProgress}% avg
-                        {c.batches > 1 && (
-                          <span className="font-normal text-slate-600 hidden sm:inline">
-                            {" "}across {c.batches} batches
-                          </span>
-                        )}
+                        {c.nextSession}
                       </span>
                     </div>
-                  </div>
+                  ) : (
+                    <span className="text-[11.5px] font-normal text-[#64748B]">
+                      No upcoming session
+                    </span>
+                  )}
                 </div>
-
-                {/* Next Session metadata */}
-                <div className="flex items-center justify-between sm:flex-col sm:items-end sm:justify-center gap-1 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200 w-full sm:w-auto">
-                  <div className="flex items-center gap-1 text-[10.5px] font-semibold text-slate-600">
-                    <Clock className="h-3 w-3 text-[#FF6500]" />
-                    <span>Next session</span>
-                  </div>
-                  <span
-                    className="rounded-lg bg-[#FFF0E6] border border-[#F3E3D9] px-2.5 py-0.5 text-[11px] font-bold text-slate-900 max-w-full truncate"
-                    title={c.nextSession || "No upcoming session"}
-                  >
-                    {c.nextSession || "No upcoming session"}
-                  </span>
-                </div>
-              </div>
+              </Link>
             );
           })
         )}

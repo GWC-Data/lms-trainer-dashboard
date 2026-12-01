@@ -4,7 +4,7 @@ import TraineesPage from "@/features/trainees/TraineesPage";
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className="h-48 animate-pulse rounded-2xl border border-[#F3E3D9] bg-white" />}>
+    <Suspense fallback={<div className="h-48 animate-pulse rounded-[8px] border border-[#E5E7EB] bg-white" />}>
       <TraineesPage />
     </Suspense>
   );

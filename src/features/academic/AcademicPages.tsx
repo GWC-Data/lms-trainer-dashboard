@@ -1,63 +1,83 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
-  BookOpen,
-  Boxes,
-  BrainCircuit,
-  Calendar,
-  ChevronLeft,
-  ChevronRight,
-  GraduationCap,
+  CheckCircle2,
   Layers,
   RefreshCw,
+  SearchX,
   Users,
 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
-import ListPage from "@/components/data/ListPage";
-import { col } from "@/features/detail/columns";
-import { listAll } from "@/features/workspace/api";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { PageHeader } from "@/components/layouts/PageHeader";
+import { DataTable, type Column } from "@/components/data/DataTable";
+import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
+import { humanize } from "@/components/data/StatusBadge";
+import { useListQuery } from "@/hooks/useListQuery";
+import { listAll, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { formatDateOnly } from "@/lib/dateOnly";
 import { onDataChanged } from "@/lib/dataEvents";
 import { parseApiError } from "@/lib/apiErrors";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
-const COURSES_PAGE_SIZE = 12;
+export { CoursesPage } from "./CoursesView";
+export { ModulesPage } from "./ModulesView";
 
-const openLink = (base: string, row: Row, label: string) => (
-  <Button asChild variant="outline" size="sm"><Link href={`${base}/${encodeURIComponent(String(row.id))}`} aria-label={`Open ${label}`}>Open</Link></Button>
-);
+const BATCH_STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "ACTIVE", label: "Active" },
+  { value: "PLANNED", label: "Planned" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELLED", label: "Cancelled" },
+];
 
-const formatDelivery = (value: unknown) => {
-  const raw = String(value ?? "").trim();
-  if (!raw) return "—";
-  return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+const BATCH_STATUS_TONE = {
+  ACTIVE: "green",
+  PLANNED: "amber",
+  COMPLETED: "blue",
+  CANCELLED: "red",
+} as const;
+
+const BATCH_STATUS_DOT: Record<string, string> = {
+  ACTIVE: "bg-emerald-600",
+  PLANNED: "bg-amber-600",
+  COMPLETED: "bg-sky-600",
+  CANCELLED: "bg-red-600",
 };
 
-const courseIcon = (name: string) => {
-  const lower = name.toLowerCase();
-  if (lower.includes("generative") || lower.includes("ml") || lower.includes("neural")) return BrainCircuit;
-  if (lower.includes("ai") || lower.includes("data")) return GraduationCap;
-  return BookOpen;
-};
+interface BatchSummaryCounts {
+  assigned: number;
+  active: number;
+  enrolments: number | null;
+}
 
-export function CoursesPage() {
-  const canRead = useAppSelector((state) => Boolean(state.auth.user?.permissions?.includes("course:read")));
+export function BatchesPage() {
+  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const canRead = permissions.includes("batch:read");
+
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
-  const [deliveryFilter, setDeliveryFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [institutionPick, setInstitutionPick] = useState("");
+  const [coursePick, setCoursePick] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
 
-  const [allCourses, setAllCourses] = useState<Row[]>([]);
-  const [searchRows, setSearchRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
+  // The trainer's own authorised batches (GET /batches is scoped to their assignments); filter options come from here.
+  const [allBatches, setAllBatches] = useState<Row[]>([]);
+  const [coursesError, setCoursesError] = useState("");
+  const [counts, setCounts] = useState<BatchSummaryCounts | null>(null);
+  const [countsLoading, setCountsLoading] = useState(true);
+  const [countsFailed, setCountsFailed] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     const next = search.trim();
@@ -70,460 +90,527 @@ export function CoursesPage() {
     return () => clearTimeout(id);
   }, [search, term]);
 
-  useEffect(() => onDataChanged(() => setTick((v) => v + 1), "/courses"), []);
-
-  const reload = useCallback(() => {
-    setTick((v) => v + 1);
-  }, []);
+  useEffect(() => onDataChanged(() => setReloadNonce((n) => n + 1), "/batches"), []);
 
   useEffect(() => {
-    if (!canRead) {
-      setLoading(false);
-      return;
-    }
+    if (!canRead) return;
     let cancelled = false;
-    setLoading(true);
-    setError("");
-    const load = term
-      ? Promise.all([listAll("/courses"), listAll("/courses", { search: term })])
-      : listAll("/courses").then((rows) => [rows, rows] as const);
-
-    load
-      .then(([full, matched]) => {
-        if (cancelled) return;
-        setAllCourses(full);
-        setSearchRows(matched);
+    setCoursesError("");
+    listAll("/batches")
+      .then((rows) => {
+        if (!cancelled) setAllBatches(rows);
       })
       .catch((cause) => {
-        if (!cancelled) setError(parseApiError(cause, "Unable to load courses.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setCoursesError(parseApiError(cause, "Unable to load filter options.").message);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [canRead, term, tick]);
+  }, [canRead, reloadNonce]);
 
-  const deliveryOptions = useMemo(() => {
-    const modes = new Set<string>();
-    for (const row of allCourses) {
-      const mode = String(row.deliveryMode ?? "").trim().toUpperCase();
-      if (mode) modes.add(mode);
+  // Institution -> Course, derived from those batches so only authorised values are offered. A single institution
+  // is selected automatically; a stale course pick (after the institution changes) falls away.
+  const institutions = useMemo(
+    () =>
+      Array.from(
+        allBatches.reduce((map, b) => {
+          const id = String(b.institutionId ?? "");
+          if (id) map.set(id, String(b.institutionName ?? "Institution"));
+          return map;
+        }, new Map<string, string>())
+      )
+        .map(([id, name]) => ({ id, name }))
+        .sort((x, y) => x.name.localeCompare(y.name)),
+    [allBatches]
+  );
+  const institutionFilter = institutions.some((i) => i.id === institutionPick)
+    ? institutionPick
+    : institutions.length === 1
+    ? institutions[0].id
+    : "";
+  const courseOptions = useMemo(
+    () =>
+      Array.from(
+        allBatches
+          .filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter)
+          .reduce((map, b) => {
+            const id = String(b.courseId ?? "");
+            if (id) map.set(id, { name: String(b.courseName ?? "Course"), code: b.courseCode ? String(b.courseCode) : undefined });
+            return map;
+          }, new Map<string, { name: string; code?: string }>())
+      )
+        .map(([id, c]) => ({ id, ...c }))
+        .sort((x, y) => x.name.localeCompare(y.name)),
+    [allBatches, institutionFilter]
+  );
+  const courseFilter = courseOptions.some((c) => c.id === coursePick) ? coursePick : "";
+
+  const loadCounts = useCallback(async () => {
+    if (!canRead) {
+      setCountsLoading(false);
+      return;
     }
-    return [
-      { value: "ALL", label: "Delivery: All" },
-      ...[...modes].map((m) => ({ value: m, label: `Delivery: ${formatDelivery(m)}` })),
-    ];
-  }, [allCourses]);
+    setCountsLoading(true);
+    setCountsFailed(false);
+    try {
+      const [allRes, activeRes, allBatchRows] = await Promise.all([
+        deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }),
+        deduplicatedGet<Envelope<Row[]>>("/batches", {
+          params: { batchStatus: "ACTIVE", page: 1, limit: 1 },
+        }),
+        listAll("/batches").catch(() => null),
+      ]);
 
-  const visibleRows = useMemo(() => {
-    return searchRows.filter((row) => {
-      if (deliveryFilter !== "ALL" && String(row.deliveryMode ?? "").trim().toUpperCase() !== deliveryFilter) {
-        return false;
+      const assigned = allRes?.pagination?.totalRecords;
+      const active = activeRes?.pagination?.totalRecords;
+      if (typeof assigned !== "number" || typeof active !== "number") {
+        setCountsFailed(true);
+        setCounts(null);
+        return;
       }
-      if (statusFilter !== "ALL" && String(row.status ?? "").trim().toUpperCase() !== statusFilter) {
-        return false;
+
+      let enrolments: number | null = null;
+      if (assigned === 0) {
+        enrolments = 0;
+      } else if (
+        allBatchRows &&
+        allBatchRows.length === assigned &&
+        allBatchRows.every((row) => row.enrolledCount != null && Number.isFinite(Number(row.enrolledCount)))
+      ) {
+        enrolments = allBatchRows.reduce((sum, row) => sum + Number(row.enrolledCount), 0);
       }
-      return true;
-    });
-  }, [searchRows, deliveryFilter, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(visibleRows.length / COURSES_PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedRows = useMemo(
-    () => visibleRows.slice((safePage - 1) * COURSES_PAGE_SIZE, safePage * COURSES_PAGE_SIZE),
-    [visibleRows, safePage]
+      setCounts({ assigned, active, enrolments });
+    } catch {
+      setCountsFailed(true);
+      setCounts(null);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [canRead]);
+
+  useEffect(() => {
+    void loadCounts();
+  }, [loadCounts, reloadNonce]);
+
+  const list = useListQuery(
+    "/batches",
+    {
+      search: term || undefined,
+      institutionId: institutionFilter || undefined,
+      courseId: courseFilter || undefined,
+      batchStatus: statusFilter || undefined,
+    },
+    page,
+    pageSize,
+    canRead
   );
 
-  const assignedCount = allCourses.length;
-  const activeCount = useMemo(
-    () => allCourses.filter((r) => String(r.status ?? "").trim().toUpperCase() === "ACTIVE").length,
-    [allCourses]
-  );
-  const batchAssignmentsCount = useMemo(
-    () => allCourses.reduce((sum, r) => sum + Number(r.batchCount ?? 0), 0),
-    [allCourses]
-  );
+  const hasFilters = Boolean(term || institutionPick || courseFilter || statusFilter);
+
+  // Filters are applied by the server before pagination; any change returns to the first page.
+  const filterKey = `${institutionFilter}|${courseFilter}|${statusFilter}`;
+  useEffect(() => {
+    setPage(1);
+  }, [filterKey]);
+
+  const clearFilters = () => {
+    setSearch("");
+    setTerm("");
+    setInstitutionPick("");
+    setCoursePick("");
+    setStatusFilter("");
+    setPage(1);
+  };
+
+  const handleRefresh = () => {
+    list.reload();
+    setReloadNonce((n) => n + 1);
+  };
 
   if (!canRead) {
     return (
-      <div role="alert" className="rounded-2xl border border-[#F3E3D9] bg-white p-6 text-sm text-[#102747]">
-        Your account does not have access to courses.
+      <div role="alert" className="rounded-[8px] border border-[#E5E7EB] bg-white p-6 text-sm text-[#102747]">
+        Your account does not have access to batches.
       </div>
     );
   }
 
-  const statCardClass =
-    "flex items-center gap-4 rounded-[16px] border border-slate-300 bg-white px-5 py-4 shadow-md hover:shadow-lg hover:border-orange-400 transition-all";
-  const filterControlClass =
-    "border border-slate-300 hover:border-orange-400 focus:ring-2 focus:ring-orange-200 focus-visible:ring-2 focus-visible:ring-orange-200";
+  const columns: Column[] = [
+    {
+      key: "name",
+      header: "Batch details",
+      minWidth: 270,
+      flex: 3.0,
+      tooltipValue: (row) => {
+        const name = String(row.name ?? "");
+        const course = String(row.courseName ?? "").trim();
+        const code = String(row.code ?? "").trim();
+        const details = [course, code].filter(Boolean).join(" · ");
+        return details ? `${name} — ${details}` : name;
+      },
+      cell: (row) => {
+        const name = String(row.name ?? "");
+        const course = String(row.courseName ?? "").trim();
+        const code = String(row.code ?? "").trim();
+        const secondary = [course, code].filter(Boolean);
 
-  return (
-    <div className="space-y-5 pb-6">
-      {/* A. Hero Banner */}
-      <div className="relative flex items-center overflow-hidden rounded-[18px] border border-orange-200 bg-gradient-to-r from-white via-orange-50 to-orange-100/60 min-h-[144px] sm:min-h-[152px] shadow-md">
-        <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-[50%] sm:block">
-          <Image
-            src="/assets/courses-banner.jpg"
-            alt="Course management"
-            fill
-            className="object-cover object-[70%_48%]"
-            priority
-          />
-          <div className="absolute inset-y-0 left-0 w-[55%] bg-gradient-to-r from-orange-50 via-orange-50/85 to-transparent" />
-        </div>
-        <div className="relative z-10 flex flex-col justify-center gap-1.5 px-6 py-5 sm:max-w-[58%] md:px-8">
-          <div className="flex items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-600">
-            <span>COURSE MANAGEMENT</span>
-            <span className="h-1 w-12 rounded-full bg-[#FF6500]" />
+        return (
+          <div className="flex w-full min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-[#FDF3F0] text-[#DE896A] ring-1 ring-[#DE896A]/15"
+            >
+              <Layers className="h-4 w-4 stroke-[1.75]" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]">{name}</p>
+              {secondary.length > 0 && (
+                <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B] tabular-nums">
+                  {secondary.map((part, idx) => (
+                    <span key={idx}>
+                      {idx > 0 && (
+                        <span aria-hidden="true" className="px-1.5 text-[#CBD5E1]">
+                          ·
+                        </span>
+                      )}
+                      {part}
+                    </span>
+                  ))}
+                </p>
+              )}
+            </div>
           </div>
-          <h1 className="page-title !text-slate-900 !font-extrabold">
-            My Courses
-          </h1>
-          <p className="page-subtitle !text-slate-600">
-            Manage and explore your assigned courses.
-          </p>
-        </div>
-      </div>
-
-      {/* B. Three KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className={statCardClass}>
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600">
-            <BookOpen className="h-5 w-5" aria-hidden="true" />
+        );
+      },
+    },
+    {
+      key: "schedule",
+      header: "Schedule",
+      minWidth: 145,
+      flex: 1.3,
+      tooltipValue: (row) => {
+        const start = formatDateOnly(row.startDate) || "—";
+        const end = formatDateOnly(row.endDate) || "—";
+        return `Starts ${start} · Ends ${end}`;
+      },
+      cell: (row) => {
+        const start = formatDateOnly(row.startDate);
+        const end = formatDateOnly(row.endDate);
+        const tip = `Starts ${start || "—"} · Ends ${end || "—"}`;
+        if (!start && !end) {
+          return <span className="text-[13px] font-normal text-[#64748B]">—</span>;
+        }
+        return (
+          <div className="min-w-0" title={tip}>
+            <p className="truncate text-[13px] font-normal leading-[18px] text-[#142B49] tabular-nums">
+              {start || "—"}
+            </p>
+            <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B] tabular-nums">
+              {end ? `to ${end}` : "No end date"}
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      key: "enrolledCount",
+      header: "Trainees",
+      align: "right",
+      minWidth: 96,
+      maxWidth: 120,
+      flex: 0.75,
+      cell: (row) => {
+        const raw = row.enrolledCount;
+        if (raw == null || raw === "") {
+          return <span className="text-[13px] text-[#64748B]">—</span>;
+        }
+        return (
+          <span className="inline-flex items-center justify-end gap-1.5 text-[13px] font-medium text-[#142B49] tabular-nums">
+            <Users className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+            <span>{Number(raw)}</span>
           </span>
-          <div className="min-w-0">
-            <p className="text-2xl font-bold leading-tight text-slate-900 tabular-nums">{assignedCount}</p>
-            <p className="text-xs font-medium text-slate-600 mt-0.5">Assigned courses</p>
-          </div>
-        </div>
-        <div className={statCardClass}>
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600">
-            <Layers className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-2xl font-bold leading-tight text-slate-900 tabular-nums">{activeCount}</p>
-            <p className="text-xs font-medium text-slate-600 mt-0.5">Active courses</p>
-          </div>
-        </div>
-        <div className={statCardClass}>
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600">
-            <Users className="h-5 w-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-2xl font-bold leading-tight text-slate-900 tabular-nums">{batchAssignmentsCount}</p>
-            <p className="text-xs font-medium text-slate-600 mt-0.5">Batch assignments</p>
-          </div>
-        </div>
-      </div>
-
-      {/* C. Search and Filter Toolbar */}
-      <div className="flex flex-col gap-3 rounded-[16px] border border-slate-300 bg-white px-3.5 py-2.5 shadow-md md:flex-row md:items-center md:justify-between">
-        <div className="w-full md:max-w-[380px]">
-          <label htmlFor="courses-search" className="sr-only">Search courses</label>
-          <Input
-            id="courses-search"
-            type="search"
-            placeholder="Search courses (2+ characters)"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className={`h-10 rounded-xl ${filterControlClass}`}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="min-w-[148px] flex-1 sm:flex-initial">
-            <DropdownSelect
-              aria-label="Filter by delivery mode"
-              value={deliveryFilter}
-              onValueChange={(val) => { setDeliveryFilter(val); setPage(1); }}
-              options={deliveryOptions}
-              className={filterControlClass}
+        );
+      },
+    },
+    {
+      key: "status",
+      header: "Status",
+      align: "left",
+      minWidth: 108,
+      maxWidth: 132,
+      flex: 0.85,
+      cell: (row) => {
+        const key = String(row.status ?? "").toUpperCase();
+        if (!key) return <span className="text-[#64748B]">—</span>;
+        const tone = BATCH_STATUS_TONE[key as keyof typeof BATCH_STATUS_TONE] ?? "neutral";
+        return (
+          <Badge
+            tone={tone}
+            className="inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium leading-4"
+          >
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${BATCH_STATUS_DOT[key] ?? "bg-[#64748B]"}`}
+              aria-hidden="true"
             />
-          </div>
-          <div className="min-w-[140px] flex-1 sm:flex-initial">
+            {humanize(key)}
+          </Badge>
+        );
+      },
+    },
+  ];
+
+  const toolbar = (
+    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="w-full min-w-0 lg:w-[230px] lg:shrink-0">
+        <label htmlFor="batches-search" className="sr-only">
+          Search batches
+        </label>
+        <Input
+          id="batches-search"
+          type="search"
+          placeholder="Search batches"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          className="h-9 rounded-[6px] text-[13px]"
+        />
+      </div>
+
+      <ResponsiveFilters
+        className="lg:flex-1 lg:justify-end"
+        activeCount={[institutionPick, courseFilter, statusFilter].filter(Boolean).length}
+        trailing={
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={handleRefresh}
+                disabled={list.loading}
+                aria-label="Refresh batches"
+                className="h-9 w-9 shrink-0 rounded-[6px]"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${list.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
+                  aria-hidden="true"
+                />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Refresh batches</TooltipContent>
+          </Tooltip>
+        }
+      >
+        {institutions.length > 0 && (
+          <div className="w-full sm:w-[230px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
             <DropdownSelect
-              aria-label="Filter by status"
-              value={statusFilter}
-              onValueChange={(val) => { setStatusFilter(val); setPage(1); }}
-              className={filterControlClass}
+              aria-label="Institution filter"
+              value={institutionFilter}
+              onValueChange={(val) => {
+                setInstitutionPick(val);
+                setCoursePick("");
+              }}
+              placeholder="All institutions"
+              className="h-9 rounded-[6px] text-[13px]"
               options={[
-                { value: "ALL", label: "Status: All" },
-                { value: "ACTIVE", label: "Status: Active" },
-                { value: "INACTIVE", label: "Status: Inactive" },
+                ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
+                ...institutions.map((i) => ({ value: i.id, label: i.name })),
               ]}
             />
           </div>
-          <button
-            type="button"
-            onClick={reload}
-            disabled={loading}
-            aria-label="Refresh courses"
-            title="Refresh courses"
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#102747] shadow-xs transition-colors hover:bg-[#FFF0E6] hover:text-[#FF6500] focus:outline-none disabled:opacity-50 cursor-pointer ${filterControlClass}`}
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#FF6500]" : ""}`} />
-          </button>
-        </div>
-      </div>
+        )}
 
-      {/* D. Section Heading */}
-      <div className="flex items-center gap-2.5 pt-1">
-        <span className="h-5 w-1 rounded-full bg-[#FF6500]" aria-hidden="true" />
-        <h2 className="section-heading !text-slate-900 !font-bold">Your Assigned Courses</h2>
-      </div>
+        {courseOptions.length > 0 && (
+          <div className="w-full sm:w-[210px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+            <DropdownSelect
+              aria-label="Course filter"
+              value={courseFilter}
+              onValueChange={setCoursePick}
+              placeholder="All courses"
+              className="h-9 rounded-[6px] text-[13px]"
+              options={[
+                { value: "", label: "All courses" },
+                ...courseOptions.map((c) => ({ value: c.id, label: c.name, description: c.code })),
+              ]}
+            />
+          </div>
+        )}
 
-      {/* E. Course Cards Grid / States */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-56 rounded-[16px] border border-slate-300 bg-white p-5 shadow-md animate-pulse" />
-          ))}
+        <div className="w-full sm:w-[138px]">
+          <DropdownSelect
+            aria-label="Status filter"
+            value={statusFilter}
+            onValueChange={setStatusFilter}
+            placeholder="All statuses"
+            className="h-9 rounded-[6px] text-[13px]"
+            options={BATCH_STATUS_OPTIONS}
+          />
         </div>
-      ) : error ? (
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border border-slate-300 bg-white px-6 py-12 text-center shadow-md">
-          <p className="text-sm text-destructive">{error}</p>
-          <Button variant="outline" size="sm" onClick={reload}>Try again</Button>
-        </div>
-      ) : visibleRows.length === 0 ? (
-        <div className="flex flex-col items-center rounded-2xl border border-slate-300 bg-white px-6 py-12 text-center shadow-md">
-          <span className="mb-3.5 flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-100 text-orange-600">
-            <BookOpen className="h-8 w-8 stroke-[1.75]" aria-hidden="true" />
+      </ResponsiveFilters>
+    </div>
+  );
+
+  const emptyState = (
+    <div className="flex min-h-[176px] flex-col items-center justify-center px-6 py-6 text-center">
+      {hasFilters ? (
+        <>
+          <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[8px] bg-[#F4F5F7] text-[#64748B]">
+            <SearchX className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
           </span>
-          <p className="text-[16px] font-bold text-slate-900">
-            {term || deliveryFilter !== "ALL" || statusFilter !== "ALL"
-              ? "No courses match these filters"
-              : "No courses assigned"}
+          <p className="text-[14px] font-semibold text-[#142B49]">No matching batches</p>
+          <p className="mt-1 max-w-md text-[12.5px] font-normal text-[#64748B]">
+            Try adjusting your search or clearing the active filters.
           </p>
-          <p className="mt-1 max-w-md text-xs text-slate-600">
-            {term || deliveryFilter !== "ALL" || statusFilter !== "ALL"
-              ? "Change or clear your search and filter selections."
-              : "Courses appear here when one of your batches is linked to them."}
-          </p>
-        </div>
-      ) : (
-        <div
-          className={
-            pagedRows.length === 2
-              ? "grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch w-full"
-              : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch w-full"
-          }
-        >
-          {pagedRows.map((row) => {
-            const name = String(row.name ?? "Untitled Course");
-            const code = String(row.code ?? "");
-            const status = String(row.status ?? "ACTIVE").toUpperCase();
-            const isActive = status === "ACTIVE";
-            const Icon = courseIcon(name);
-
-            return (
-              <div
-                key={String(row.id)}
-                className="flex h-full w-full min-w-0 flex-col justify-between rounded-[16px] border border-slate-300 bg-white p-5 shadow-md hover:shadow-lg hover:border-orange-400 hover:-translate-y-0.5 transition-all duration-200"
-              >
-                {/* Top section */}
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600">
-                        <Icon className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="truncate text-[17px] font-bold text-slate-900" title={name}>
-                          {name}
-                        </h3>
-                        {code && (
-                          <p className="truncate text-xs font-medium text-slate-500 mt-0.5">{code}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-                        isActive
-                          ? "border border-green-300 bg-[#ECFDF5] text-[#059669]"
-                          : "border border-slate-300 bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          isActive ? "bg-[#10B981]" : "bg-slate-400"
-                        }`}
-                      />
-                      {formatDelivery(status)}
-                    </span>
-                  </div>
-
-                  {/* Divider */}
-                  <div className="my-4 border-t border-slate-200" />
-
-                  {/* Middle section: 3 aligned metric columns */}
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1 text-xs font-medium text-slate-600">
-                        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">Delivery</span>
-                      </div>
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {formatDelivery(row.deliveryMode)}
-                      </p>
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1 text-xs font-medium text-slate-600">
-                        <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">Modules</span>
-                      </div>
-                      <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                        {Number(row.moduleCount ?? 0)}
-                      </p>
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1 text-xs font-medium text-slate-600">
-                        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">Batches</span>
-                      </div>
-                      <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                        {Number(row.batchCount ?? 0)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bottom section: Full-width Open Course action */}
-                <Link
-                  href={`/trainer/courses/${encodeURIComponent(String(row.id))}`}
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-orange-200 bg-orange-100 py-2.5 text-sm font-semibold text-orange-700 transition-colors hover:bg-orange-500 hover:text-white"
-                >
-                  <span>Open Course</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Pagination when dataset spans multiple pages */}
-      {!error && totalPages > 1 && (
-        <div className="flex items-center justify-between rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs text-slate-600 shadow-md">
-          <span className="tabular-nums">
-            {visibleRows.length} {visibleRows.length === 1 ? "course" : "courses"} · Page {safePage} of {totalPages}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setPage(safePage - 1)} disabled={safePage <= 1 || loading}>
-              <ChevronLeft className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-              Previous
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setPage(safePage + 1)} disabled={safePage >= totalPages || loading}>
-              Next
-              <ChevronRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
+          <div className="mt-3.5">
+            <Button variant="outline" size="sm" onClick={clearFilters}>
+              Clear filters
             </Button>
           </div>
-        </div>
+        </>
+      ) : (
+        <>
+          <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]">
+            <Layers className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
+          </span>
+          <p className="text-[14px] font-semibold text-[#142B49]">No batches assigned</p>
+          <p className="mt-1 max-w-md text-[12.5px] font-normal text-[#64748B]">
+            You will see a batch once an administrator assigns you to it.
+          </p>
+        </>
       )}
     </div>
   );
-}
-
-export function BatchesPage() {
-  const canReadCourses = useAppSelector((state) => Boolean(state.auth.user?.permissions?.includes("course:read")));
-  const [courses, setCourses] = useState<Row[]>([]);
-  const [coursesError, setCoursesError] = useState("");
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  useEffect(() => {
-    if (!canReadCourses) return;
-    let cancelled = false;
-    setCoursesError("");
-    listAll("/courses")
-      .then((rows) => { if (!cancelled) setCourses(rows); })
-      .catch((cause) => { if (!cancelled) setCoursesError(parseApiError(cause, "Unable to load course filter options.").message); });
-    return () => { cancelled = true; };
-  }, [canReadCourses, reloadNonce]);
 
   return (
-    <ListPage
-      title="Batches" subtitle="Batches assigned to you." permission="batch:read" path="/batches"
-      searchPlaceholder="Search batches (2+ characters)"
-      filters={[{ key: "courseId", label: "Course", allLabel: "All courses", options: courses.map((c) => ({ value: String(c.id), label: String(c.name) })) }]}
-      columns={[
-        { key: "name", header: "Batch", cell: (row) => <div className="min-w-[10rem]"><p className="font-medium text-[#102747]">{String(row.name)}</p><p className="text-helper text-[#64748B]">{String(row.code ?? "")}</p></div> },
-        col("courseName", "Course"), col("institutionName", "Institution"), col("startDate", "Starts", "date"), col("endDate", "Ends", "date"),
-        col("enrolledCount", "Trainees", "number"), col("status", "Status", "status"),
-      ]}
-      emptyTitle="No batches assigned" emptyHint="You will see a batch once an administrator assigns you to it." emptyIcon={Layers}
-      actions={(row) => openLink("/trainer/batches", row, String(row.name))}
-    >
+    <div className="space-y-4">
+      <PageHeader title="Batches" />
+
+      {!countsFailed && (countsLoading || counts) && (
+        <section
+          aria-label="Batch summary metrics"
+          className={`grid grid-cols-1 divide-y divide-[#F1F5F9] rounded-[8px] border border-[#E5E7EB] bg-white sm:divide-x sm:divide-y-0 ${countsLoading || counts?.enrolments !== null ? "sm:grid-cols-3" : "sm:grid-cols-2"
+            }`}
+        >
+          <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium leading-4 text-[#64748B]">
+                Assigned batches
+              </p>
+              {countsLoading && !counts ? (
+                <Skeleton className="mt-1 h-[28px] w-14" />
+              ) : (
+                <p className="mt-0.5 text-[24px] font-semibold leading-[28px] text-[#142B49] tabular-nums">
+                  {counts?.assigned ?? 0}
+                </p>
+              )}
+            </div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]">
+              <Layers className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
+            </span>
+          </div>
+
+          <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <p className="text-[12px] font-medium leading-4 text-[#64748B]">
+                Active batches
+              </p>
+              {countsLoading && !counts ? (
+                <Skeleton className="mt-1 h-[28px] w-14" />
+              ) : (
+                <p className="mt-0.5 text-[24px] font-semibold leading-[28px] text-[#142B49] tabular-nums">
+                  {counts?.active ?? 0}
+                </p>
+              )}
+            </div>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-emerald-50 text-emerald-600">
+              <CheckCircle2 className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
+            </span>
+          </div>
+
+          {(countsLoading || counts?.enrolments !== null) && (
+            <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
+              <div className="min-w-0">
+                <p className="text-[12px] font-medium leading-4 text-[#64748B]">
+                  Batch enrolments
+                </p>
+                {countsLoading && !counts ? (
+                  <Skeleton className="mt-1 h-[28px] w-14" />
+                ) : (
+                  <p className="mt-0.5 text-[24px] font-semibold leading-[28px] text-[#142B49] tabular-nums">
+                    {counts?.enrolments ?? 0}
+                  </p>
+                )}
+              </div>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-indigo-50 text-indigo-600">
+                <Users className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
+              </span>
+            </div>
+          )}
+        </section>
+      )}
+
       {coursesError && (
-        <p role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-destructive">
+        <p role="alert" className="flex items-center gap-2 rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-destructive">
           <span>{coursesError}</span>
-          <button type="button" onClick={() => setReloadNonce((n) => n + 1)} className="font-semibold underline">Retry</button>
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            className="font-semibold underline"
+          >
+            Retry
+          </button>
         </p>
       )}
-    </ListPage>
-  );
-}
 
-export function ModulesPage() {
-  const canReadCourses = useAppSelector((state) => Boolean(state.auth.user?.permissions?.includes("course:read")));
-  const [courses, setCourses] = useState<Row[]>([]);
-  const [courseId, setCourseId] = useState("");
-  const [coursesLoading, setCoursesLoading] = useState(false);
-  const [coursesError, setCoursesError] = useState("");
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  useEffect(() => {
-    if (!canReadCourses) return;
-    let cancelled = false;
-    setCoursesLoading(true);
-    setCoursesError("");
-    listAll("/courses")
-      .then((rows) => {
-        if (cancelled) return;
-        setCourses(rows);
-        setCourseId((current) => current || (rows.length === 1 ? String(rows[0].id) : ""));
-      })
-      .catch((cause) => {
-        if (!cancelled) setCoursesError(parseApiError(cause, "Unable to load courses.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setCoursesLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [canReadCourses, reloadNonce]);
-
-  return (
-    <ListPage
-      title="Course modules" subtitle="The modules of a course, in teaching order." permission="module:read"
-      path={`/courses/${encodeURIComponent(courseId)}/modules`} enabled={Boolean(courseId)}
-      columns={[col("sequence", "Order", "number"), col("title", "Module"), col("description", "Description"), col("durationHours", "Hours", "number")]}
-      caption="Course modules"
-      emptyTitle={courseId ? "No modules for this course" : "Select a course"}
-      emptyHint={courseId ? "Modules are created by your administrator and will appear here once published." : "Choose a course to see its modules."}
-      emptyIcon={Boxes}
-    >
-      <div className="max-w-xs space-y-1.5">
-        <label htmlFor="m-course-select" className="block text-xs font-medium text-[#64748B]">Course</label>
-        <DropdownSelect
-          id="m-course-select"
-          value={courseId}
-          onValueChange={setCourseId}
-          disabled={coursesLoading && courses.length === 0}
-          placeholder={coursesLoading ? "Loading courses…" : "Select a course"}
-          options={[
-            { value: "", label: coursesLoading ? "Loading courses…" : "Select a course" },
-            ...courses.map((c) => ({ value: String(c.id), label: String(c.name) })),
-          ]}
-        />
-        {coursesError ? (
-          <p role="alert" className="flex items-center gap-2 text-xs text-destructive">
-            <span>{coursesError}</span>
-            <button type="button" onClick={() => setReloadNonce((n) => n + 1)} className="font-semibold underline hover:text-[#FF6500]">Retry</button>
-          </p>
-        ) : (
-          <p className="text-helper text-[#64748B]">Trainers can view modules; an administrator creates and edits them.</p>
+      <DataTable
+        caption="Batches"
+        columns={columns}
+        rows={list.rows}
+        rowKey={(row) => String(row.id)}
+        rowHeight={54}
+        actionsWidth={124}
+        actionsMinWidth={118}
+        footerClassName="py-1.5 min-h-[44px]"
+        toolbar={toolbar}
+        loading={list.loading}
+        error={list.error}
+        onRetry={list.reload}
+        emptyTitle={hasFilters ? "No matching batches" : "No batches assigned"}
+        emptyHint={
+          hasFilters
+            ? "Try adjusting your search or clearing the active filters."
+            : "You will see a batch once an administrator assigns you to it."
+        }
+        emptyIcon={Layers}
+        emptyState={emptyState}
+        page={page}
+        totalPages={list.totalPages}
+        totalRecords={list.totalRecords}
+        onPage={setPage}
+        pageSize={pageSize}
+        onPageSize={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+        actions={(row) => (
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="h-[30px] rounded-[6px] px-2.5 text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:bg-[#FDF3F0] hover:text-[#3F1C16] focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+          >
+            <Link
+              href={`/trainer/batches/${encodeURIComponent(String(row.id))}`}
+              aria-label={`View batch ${String(row.name ?? "")}`}
+            >
+              <span>View batch</span>
+              <ArrowRight className="ml-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            </Link>
+          </Button>
         )}
-      </div>
-    </ListPage>
+      />
+    </div>
   );
 }
