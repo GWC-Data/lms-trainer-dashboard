@@ -23,7 +23,7 @@ export function Field({
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <div className={cn("space-y-1.5", className)}>
-      <Label htmlFor={id} required={required} className="text-label font-medium text-foreground">
+      <Label htmlFor={id} required={required} className="text-[12.5px] font-medium leading-[18px] text-foreground">
         {label}
       </Label>
       {children({ id, describedBy, invalid: Boolean(error) })}

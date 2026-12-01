@@ -85,14 +85,14 @@ export default function FileDropzone({
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition-colors",
+          "flex cursor-pointer flex-col items-center justify-center rounded-[8px] border-2 border-dashed p-6 text-center transition-colors",
           isDragOver
-            ? "border-[#DE896A] bg-[#FFF6F2]"
+            ? "border-[#DE896A] bg-[#FDF3F0]"
             : file
             ? "border-emerald-300 bg-emerald-50/40"
             : error
             ? "border-red-300 bg-red-50/40"
-            : "border-[#F0EAE6] bg-[#FFFBF9] hover:border-[#DE896A]/60 hover:bg-[#FFF6F2]"
+            : "border-[#E5E7EB] bg-[#FDF3F0] hover:border-[#DE896A]/60 hover:bg-[#FDF3F0]"
         )}
       >
         <input
@@ -118,7 +118,7 @@ export default function FileDropzone({
           </>
         ) : (
           <>
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FAF3EF] text-[#DE896A]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FDF3F0] text-[#DE896A]">
               <UploadCloud className="h-6 w-6" />
             </div>
             <p className="mt-2 text-xs font-semibold text-[#233047]">

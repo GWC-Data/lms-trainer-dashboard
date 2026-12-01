@@ -18,7 +18,7 @@ export function EmptyState({
   icon,
 }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/50 p-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-[#E5E7EB] bg-white p-12 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground mb-4">
         {icon || <Inbox className="h-8 w-8 stroke-[1.5]" />}
       </div>

@@ -53,13 +53,13 @@ export const DialogContent = React.forwardRef<
         onInteractOutside?.(e);
       }}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 flex flex-col max-h-[90dvh] w-[calc(100%-2rem)] max-w-[720px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-[#F3E3D9] bg-white shadow-[0_12px_40px_rgba(16,39,71,0.14)] focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
+        "fixed left-1/2 top-1/2 z-50 flex flex-col max-h-[90dvh] w-[calc(100%-2rem)] max-w-[720px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white shadow-lg shadow-black/[0.08] focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
         className
       )}
       {...props}
     >
       {children}
-      <RadixDialog.Close className="absolute right-4 top-4.5 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors">
+      <RadixDialog.Close className="absolute right-4 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-[6px] text-muted-foreground hover:bg-[#F8FAFC] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 transition-colors">
         <X className="h-4 w-4" />
         <span className="sr-only">Close</span>
       </RadixDialog.Close>
@@ -75,7 +75,7 @@ export function DialogHeader({
   return (
     <div
       className={cn(
-        "flex flex-col space-y-1 px-5 py-4 sm:px-6 sm:py-5 border-b border-[#F3E3D9]/80 shrink-0 pr-12 text-left bg-white",
+        "flex flex-col space-y-1 px-5 py-4 sm:px-6 sm:py-5 border-b border-[#E5E7EB] shrink-0 pr-12 text-left bg-white",
         className
       )}
       {...props}
@@ -89,7 +89,7 @@ export const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDialog.Title
     ref={ref}
-    className={cn("text-modal-title font-semibold text-[#102747] tracking-tight", className)}
+    className={cn("text-[18px] leading-[26px] font-semibold text-[#102747] tracking-tight", className)}
     {...props}
   />
 ));
@@ -101,7 +101,7 @@ export const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <RadixDialog.Description
     ref={ref}
-    className={cn("text-sm text-[#64748B] leading-normal mt-0.5", className)}
+    className={cn("text-[13px] text-[#64748B] leading-normal mt-0.5", className)}
     {...props}
   />
 ));
@@ -129,7 +129,7 @@ export function DialogFooter({
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-2.5 px-5 py-3.5 sm:px-6 sm:py-4 border-t border-[#F3E3D9]/80 shrink-0 bg-white",
+        "flex shrink-0 flex-col-reverse gap-2 border-t border-[#E5E7EB] bg-white px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end sm:gap-2.5 sm:px-6 sm:py-4 max-sm:[&>button]:w-full",
         className
       )}
       {...props}

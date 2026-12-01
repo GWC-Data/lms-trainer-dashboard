@@ -14,7 +14,7 @@ export function ServerErrorState({
   onRetry,
 }: ServerErrorStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-destructive/20 bg-destructive/5 p-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-destructive/20 bg-destructive/5 p-12 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10 text-destructive mb-4">
         <AlertTriangle className="h-8 w-8" />
       </div>

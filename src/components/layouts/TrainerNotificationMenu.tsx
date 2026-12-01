@@ -122,10 +122,10 @@ export function TrainerNotificationMenu() {
     <DropdownMenu onOpenChange={(open) => { if (open) void load(); }}>
       <DropdownMenuTrigger asChild>
         <button
-          className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground shadow-xs transition-colors hover:border-border/80 hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+          className="relative flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:bg-[#FDF3F0] hover:text-[#DE896A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] cursor-pointer"
           aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"}
         >
-          <Bell className="h-4 w-4" aria-hidden="true" />
+          <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
           {unreadCount > 0 && (
             <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold tabular-nums text-destructive-foreground ring-2 ring-card">
               {unreadCount > 99 ? "99+" : unreadCount}
@@ -136,7 +136,7 @@ export function TrainerNotificationMenu() {
       <DropdownMenuContent
         align="end"
         sideOffset={8}
-        className="w-[calc(100vw-2rem)] max-w-[380px] overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-xl sm:w-[380px]"
+        className="w-[calc(100vw-2rem)] max-w-[380px] overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white p-0 shadow-sm sm:w-[380px]"
       >
         <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-3">
           <div>

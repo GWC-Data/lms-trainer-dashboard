@@ -1,9 +1,7 @@
 "use client";
+
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { DropdownSelect } from "@/components/ui/Select";
-import { cn } from "@/lib/utils";
+import { SharedDataGrid, type SharedGridColumn } from "@/components/data/SharedDataGrid";
 
 type Row = Record<string, unknown>;
 
@@ -11,8 +9,14 @@ export interface Column<T = Row> {
   key: string;
   header: string;
   cell?: (row: T) => React.ReactNode;
-  align?: "left" | "right";
+  align?: "left" | "center" | "right";
+  headerClass?: string;
   className?: string;
+  width?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  flex?: number;
+  tooltipValue?: (row: T) => string | undefined;
 }
 
 export interface DataTableProps<T = Row> {
@@ -26,8 +30,16 @@ export interface DataTableProps<T = Row> {
   emptyTitle: string;
   emptyHint?: string;
   emptyIcon?: React.ComponentType<{ className?: string }>;
+  emptyAction?: React.ReactNode;
+  emptyState?: React.ReactNode;
+  toolbar?: React.ReactNode;
   /** Row actions as separate accessible controls. */
   actions?: (row: T) => React.ReactNode;
+  actionsWidth?: number;
+  actionsMinWidth?: number;
+  actionsMaxWidth?: number;
+  actionsHeaderClass?: string;
+  rowHeight?: number;
   page: number;
   totalPages: number;
   totalRecords: number;
@@ -41,86 +53,89 @@ export interface DataTableProps<T = Row> {
   footerClassName?: string;
 }
 
-const SIZES = [10, 20, 50];
+const COMPACT_KEYS = new Set(["status", "type", "sequence", "attemptNumber", "marked", "present", "questions", "marks", "submissions", "percentage", "attendancePct", "overallProgressPct", "scorePct"]);
+const WIDE_KEYS = new Set(["name", "title", "trainee", "traineeName", "assessmentTitle", "topic", "courseName", "batchName", "description"]);
 
-/** Reusable enterprise table: skeleton, empty and error states, backend pagination, scrolling on narrow screens. */
-export function DataTable<T = Row>({ caption, columns, rows, rowKey, loading, error, onRetry, emptyTitle, emptyHint, emptyIcon: EmptyIcon = Inbox, actions, page, totalPages, totalRecords, onPage, pageSize, onPageSize, containerClassName, theadClassName, thClassName, rowClassName, footerClassName }: DataTableProps<T>) {
-  const colCount = columns.length + (actions ? 1 : 0);
+function withColumnDefaults<T>(col: Column<T>): SharedGridColumn<T> {
+  const isRight = col.align === "right";
+  const isCompact = isRight || COMPACT_KEYS.has(col.key);
+  const isWide = WIDE_KEYS.has(col.key);
+
+  return {
+    ...col,
+    minWidth: col.minWidth ?? (isCompact ? 96 : isWide ? 170 : 125),
+    maxWidth: col.maxWidth ?? (col.key === "status" || col.key === "type" ? 140 : isRight ? 135 : undefined),
+    flex: col.flex ?? (isCompact ? 0.65 : isWide ? 1.4 : 1),
+  };
+}
+
+/**
+ * Reusable Trainer data table backed by SharedDataGrid (AG Grid Community).
+ * Preserves server-side pagination, loading/empty/error states, and row action handlers.
+ */
+export function DataTable<T = Row>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  loading,
+  error,
+  onRetry,
+  emptyTitle,
+  emptyHint,
+  emptyIcon,
+  emptyAction,
+  emptyState,
+  toolbar,
+  actions,
+  actionsWidth,
+  actionsMinWidth,
+  actionsMaxWidth,
+  actionsHeaderClass,
+  rowHeight = 48,
+  page,
+  totalPages,
+  totalRecords,
+  onPage,
+  pageSize,
+  onPageSize,
+  containerClassName,
+  footerClassName,
+}: DataTableProps<T>) {
+  const gridColumns = React.useMemo(
+    () => columns.map((col) => withColumnDefaults(col)),
+    [columns]
+  );
+
   return (
-    <div className={cn("overflow-hidden rounded-2xl border border-[#F5D8C5] bg-white shadow-[0_4px_16px_rgba(30,41,59,0.07)]", containerClassName)}>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-control" aria-busy={loading || undefined}>
-          <caption className="sr-only">{caption}</caption>
-          <thead className={cn("border-b border-[#FFB980] bg-[linear-gradient(90deg,#FFD1A8_0%,#FFC18F_50%,#FFCEAA_100%)] text-th text-[#142B4A]", theadClassName)}>
-            <tr>
-              {columns.map((column) => (
-                <th key={column.key} scope="col" className={cn("whitespace-nowrap px-4 py-3.5 font-semibold", thClassName, column.align === "right" && "text-right", column.className)}>{column.header}</th>
-              ))}
-              {actions && <th scope="col" className={cn("px-4 py-3.5 text-right font-semibold", thClassName)}>Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {loading
-              ? Array.from({ length: 4 }, (_, index) => (
-                  <tr key={index} className="border-t border-[#F3E3D9]/70">
-                    {Array.from({ length: colCount }, (_, cell) => (
-                      <td key={cell} className="px-4 py-3.5"><div className="h-3.5 w-3/4 animate-pulse rounded bg-[#FFF0E6]/70" /></td>
-                    ))}
-                  </tr>
-                ))
-              : rows.map((row) => (
-                  <tr key={rowKey(row)} className={cn("border-t border-[#F3E3D9]/70 transition-colors hover:bg-[#FFF0E6]/35", rowClassName)}>
-                    {columns.map((column) => (
-                      <td key={column.key} className={cn("h-[48px] px-4 py-2.5 align-middle text-[#102747]", column.align === "right" && "text-right tabular-nums", column.className)}>
-                        {column.cell ? column.cell(row) : String((row as Row)[column.key] ?? "—")}
-                      </td>
-                    ))}
-                    {actions && <td className="px-4 py-2.5 text-right"><div className="flex items-center justify-end gap-1.5">{actions(row)}</div></td>}
-                  </tr>
-                ))}
-          </tbody>
-        </table>
-      </div>
-
-      {!loading && error && (
-        <div role="alert" className="flex flex-col items-center gap-3 border-t border-[#F3E3D9]/70 px-6 py-10 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          {onRetry && <Button variant="outline" size="sm" onClick={onRetry}>Try again</Button>}
-        </div>
-      )}
-      {!loading && !error && rows.length === 0 && (
-        <div className="flex flex-col items-center border-t border-[#F3E3D9]/70 px-6 py-12 text-center">
-          <span className="mb-3.5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#FFF0E6] text-[#FF6500]">
-            <EmptyIcon className="h-8 w-8 stroke-[1.75]" aria-hidden="true" />
-          </span>
-          <p className="text-[16px] font-bold text-[#102747]">{emptyTitle}</p>
-          {emptyHint && <p className="mt-1 max-w-md text-helper text-[#64748B]">{emptyHint}</p>}
-        </div>
-      )}
-
-      {!error && (totalRecords > 0 || loading) && (
-        <div className={cn("flex flex-wrap items-center justify-between gap-3 border-t border-[#F3E3D9]/70 px-4 py-3 text-helper text-[#64748B]", footerClassName)}>
-          <span className="tabular-nums">{totalRecords} {totalRecords === 1 ? "record" : "records"} · Page {page} of {totalPages}</span>
-          <div className="flex items-center gap-3">
-            {onPageSize && pageSize && (
-              <label className="flex items-center gap-2">
-                <span>Rows</span>
-                <DropdownSelect
-                  aria-label="Rows per page"
-                  value={String(pageSize)}
-                  onValueChange={(val) => onPageSize(Number(val))}
-                  options={SIZES.map((size) => ({ value: String(size), label: String(size) }))}
-                  className="h-8 w-[72px] rounded-lg px-2.5 text-xs"
-                />
-              </label>
-            )}
-            <div className="flex gap-1.5">
-              <Button variant="outline" size="sm" onClick={() => onPage(page - 1)} disabled={page <= 1 || loading} aria-label="Previous page"><ChevronLeft className="mr-1 h-3.5 w-3.5" aria-hidden="true" />Previous</Button>
-              <Button variant="outline" size="sm" onClick={() => onPage(page + 1)} disabled={page >= totalPages || loading} aria-label="Next page">Next<ChevronRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    <SharedDataGrid<T>
+      caption={caption}
+      columns={gridColumns}
+      rows={rows}
+      rowKey={rowKey}
+      rowHeight={rowHeight}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      emptyTitle={emptyTitle}
+      emptyHint={emptyHint}
+      emptyIcon={emptyIcon}
+      emptyAction={emptyAction}
+      emptyState={emptyState}
+      toolbar={toolbar}
+      actions={actions}
+      actionsWidth={actionsWidth}
+      actionsMinWidth={actionsMinWidth}
+      actionsMaxWidth={actionsMaxWidth}
+      actionsHeaderClass={actionsHeaderClass}
+      page={page}
+      totalPages={totalPages}
+      totalRecords={totalRecords}
+      onPage={onPage}
+      pageSize={pageSize}
+      onPageSize={onPageSize}
+      containerClassName={containerClassName}
+      footerClassName={footerClassName}
+    />
   );
 }

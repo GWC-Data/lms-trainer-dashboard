@@ -16,7 +16,7 @@ const PopoverContent = React.forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        "z-[100] pointer-events-auto w-auto rounded-xl border border-[#F3E3D9] bg-white p-0 text-[#102747] shadow-lg outline-none",
+        "z-[100] pointer-events-auto w-auto rounded-[8px] border border-[#E5E7EB] bg-white p-0 text-[#102747] shadow-md shadow-black/[0.06] outline-none",
         className
       )}
       style={{ pointerEvents: "auto" }}

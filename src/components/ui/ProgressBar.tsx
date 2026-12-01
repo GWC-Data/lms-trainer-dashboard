@@ -17,14 +17,14 @@ export function ProgressBar({
   return (
     <div
       className={cn(
-        "h-2 w-full overflow-hidden rounded-full bg-[#F5E2DA]",
+        "h-2 w-full overflow-hidden rounded-full bg-primary-50",
         trackClassName,
         className
       )}
     >
       <div
         className={cn(
-          "h-full rounded-full bg-[#DE896A] transition-all duration-500",
+          "h-full rounded-full bg-primary-500 transition-all duration-500",
           barClassName
         )}
         style={{ width: `${clamped}%` }}

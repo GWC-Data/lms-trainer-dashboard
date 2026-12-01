@@ -13,7 +13,7 @@ export function UnauthorizedState({
   message = "You do not have authorization to view this section.",
 }: UnauthorizedStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50/50 p-12 text-center dark:border-red-950 dark:bg-red-950/20">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-red-200 bg-red-50/50 p-12 text-center dark:border-red-950 dark:bg-red-950/20">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-red-100 text-red-600 mb-4 dark:bg-red-900/50 dark:text-red-400">
         <ShieldAlert className="h-8 w-8" />
       </div>

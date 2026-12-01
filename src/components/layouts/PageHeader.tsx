@@ -17,7 +17,7 @@ export function PageHeader({ title, subtitle, action, className }: PageHeaderPro
     <header className={cn("flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between", className)}>
       <div className="min-w-0">
         <h1 className="page-title">{title}</h1>
-        {subtitle ? <p className="page-subtitle mt-1">{subtitle}</p> : null}
+        {subtitle ? <p className="page-subtitle mt-[4px]">{subtitle}</p> : null}
       </div>
       {action}
     </header>

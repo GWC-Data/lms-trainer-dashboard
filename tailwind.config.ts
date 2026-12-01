@@ -1,10 +1,22 @@
 import type { Config } from "tailwindcss";
 
+const TERRACOTTA_SCALE = {
+  50: "#FDF3F0",
+  100: "#FAE1D9",
+  200: "#F4C4B5",
+  300: "#ECA08A",
+  400: "#E5977B",
+  500: "#DE896A",
+  600: "#DE896A",
+  700: "#D47B5C",
+  800: "#C86653",
+  900: "#8C4438",
+  950: "#3F1C16",
+};
+
 const config: Config = {
   darkMode: ["class"],
-  content: [
-    "./src/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+  content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     container: {
       center: true,
@@ -14,14 +26,14 @@ const config: Config = {
       },
     },
     extend: {
-      // Typography and density tokens (px, so they do not depend on the root size). No colour tokens here.
+      // Typography and density tokens (px, consistent with 16px root).
       fontSize: {
-        "page-title": ["28px", { lineHeight: "36px", letterSpacing: "-0.015em", fontWeight: "700" }],
-        "modal-title": ["18px", { lineHeight: "26px", fontWeight: "600" }],
-        section: ["17px", { lineHeight: "24px", fontWeight: "600" }],
-        label: ["13px", { lineHeight: "18px", fontWeight: "500" }],
-        control: ["13px", { lineHeight: "20px" }],
-        th: ["15px", { lineHeight: "22px", fontWeight: "600" }],
+        "page-title": ["22px", { lineHeight: "28px", letterSpacing: "-0.015em", fontWeight: "600" }],
+        "modal-title": ["18px", { lineHeight: "24px", fontWeight: "600" }],
+        section: ["15.5px", { lineHeight: "22px", fontWeight: "600" }],
+        label: ["12.5px", { lineHeight: "18px", fontWeight: "500" }],
+        control: ["13px", { lineHeight: "18px" }],
+        th: ["12.5px", { lineHeight: "16px", fontWeight: "500" }],
         helper: ["12px", { lineHeight: "16px" }],
       },
       height: { control: "36px", "control-sm": "32px" },
@@ -36,6 +48,7 @@ const config: Config = {
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
+          ...TERRACOTTA_SCALE,
         },
         secondary: {
           DEFAULT: "hsl(var(--secondary))",
@@ -62,26 +75,43 @@ const config: Config = {
           foreground: "hsl(var(--card-foreground))",
         },
         brand: {
-          50: "#FFF5F2",
-          100: "#FFE8E2",
-          200: "#FFD0C4",
-          300: "#FFA894",
-          400: "#FF7D5F",
-          500: "#FF6B4A",
-          600: "#ED4A24",
-          700: "#C83411",
-          800: "#A52D12",
-          900: "#882A14",
+          DEFAULT: "#DE896A",
+          ...TERRACOTTA_SCALE,
+        },
+        tn: {
+          red: "#9E0718",
+          yellow: "#FACC15",
+          amber: "#F59E0B",
         },
       },
       borderRadius: {
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        md: "6px",
+        sm: "4px",
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        display: ["var(--font-sans)", "system-ui", "sans-serif"],
+        sans: ["var(--font-sans)", "Inter", "system-ui", "-apple-system", "sans-serif"],
+        serif: ["var(--font-sans)", "Inter", "system-ui", "-apple-system", "sans-serif"],
+        display: ["var(--font-sans)", "Inter", "system-ui", "-apple-system", "sans-serif"],
+      },
+      boxShadow: {
+        glow: "0 0 20px rgb(222 137 106 / 0.3)",
+        "glow-sm": "0 0 10px rgb(222 137 106 / 0.2)",
+        card: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+      },
+      keyframes: {
+        fadeIn: {
+          from: { opacity: "0", transform: "translateY(8px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
+        slideIn: {
+          from: { opacity: "0", transform: "translateX(-12px)" },
+          to: { opacity: "1", transform: "translateX(0)" },
+        },
+      },
+      animation: {
+        "fade-in": "fadeIn 0.3s ease-in-out",
+        "slide-in": "slideIn 0.3s ease-out",
       },
     },
   },

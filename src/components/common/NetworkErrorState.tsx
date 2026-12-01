@@ -14,7 +14,7 @@ export function NetworkErrorState({
   isRetrying = false,
 }: NetworkErrorStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-rose-200 bg-rose-50/60 p-10 text-center dark:border-rose-900/50 dark:bg-rose-950/20">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-rose-200 bg-rose-50/60 p-10 text-center dark:border-rose-900/50 dark:bg-rose-950/20">
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-rose-700 mb-3 dark:bg-rose-900/40 dark:text-rose-300">
         <WifiOff className="h-7 w-7" />
       </div>

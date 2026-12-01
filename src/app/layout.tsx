@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
+import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
 import StoreProvider from "@/store/StoreProvider";
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700", "800"],
+  variable: "--font-sans",
+  display: "swap",
+});
 
 
 export const metadata: Metadata = {
@@ -23,8 +30,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={GeistSans.variable}>
-      <body suppressHydrationWarning className="font-sans min-h-screen bg-background text-foreground antialiased selection:bg-brand-100 selection:text-brand-900">
+    <html lang="en" suppressHydrationWarning className={inter.variable}>
+      <body suppressHydrationWarning className="font-sans min-h-screen bg-[#FDF1EE] text-[#141413] antialiased selection:bg-brand-100 selection:text-brand-900">
         <StoreProvider>
           {children}
           <Toaster position="top-right" richColors closeButton />

@@ -42,10 +42,10 @@ export function ConfirmDialog({
         <DialogHeader>
           <div className="flex items-start gap-3">
             <span
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] ${
                 variant === "destructive"
                   ? "bg-red-50 text-red-600"
-                  : "bg-[#FFF0E6] text-[#FF6500]"
+                  : "bg-primary-50 text-primary-500"
               }`}
               aria-hidden="true"
             >

@@ -23,8 +23,9 @@ const LABELS: Record<string, string> = {
   attendance: "Attendance",
   trainees: "Trainees",
   reports: "Reports",
-  feedback: "Support & feedback",
-  profile: "Profile & Settings",
+  quiz: "Quiz",
+  feedback: "Feedback",
+  profile: "Account Settings",
   calendar: "Calendar",
 };
 
@@ -46,41 +47,41 @@ export function TrainerTopbar() {
       : displaySegments.map((s) => (UUID_SEGMENT.test(s) ? crumbTitles[s] ?? "Details" : LABELS[s] || s));
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-[#F3E3D9] bg-white px-3 sm:px-5 transition-all">
-      <div className="flex min-w-0 items-center gap-2 text-xs sm:text-sm text-[#64748B]">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-white px-3 transition-all sm:px-4 lg:px-5">
+      <div className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-[#64748B]">
         <button
           type="button"
           onClick={() => dispatch(toggleMobileDrawer())}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[#64748B] hover:bg-[#FFF0E6] hover:text-[#FF6500] border border-[#F3E3D9] sm:border-transparent sm:hover:border-[#F3E3D9] transition-all cursor-pointer md:hidden"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[#64748B] hover:bg-primary-50 hover:text-primary-800 border border-[#E5E7EB] sm:border-transparent sm:hover:border-[#E5E7EB] transition-colors cursor-pointer md:hidden"
           aria-label="Toggle Navigation Drawer"
         >
           <Menu className="h-4 w-4" />
         </button>
 
         {/* Mobile-only page title */}
-        <span className="font-bold text-[#102747] text-sm sm:hidden truncate">
+        <span className="font-medium text-[#142B49] text-[13px] sm:hidden truncate">
           {crumbs[crumbs.length - 1] || "Dashboard"}
         </span>
 
         {/* Desktop full breadcrumbs */}
-        <div className="hidden sm:flex items-center gap-1.5 truncate">
+        <div className="hidden min-w-0 sm:flex items-center gap-1.5">
           <Link
             href="/trainer/dashboard"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#FFF0E6] hover:text-[#FF6500] transition-colors shrink-0"
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#64748B] hover:bg-primary-50 hover:text-primary-800 transition-colors shrink-0"
             title="Dashboard"
             aria-label="Dashboard"
           >
-            <Home className="h-3.5 w-3.5" />
+            <Home className="h-4 w-4" />
           </Link>
           {crumbs.map((crumb, i) => (
-            <span key={i} className="flex items-center gap-1.5 truncate">
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#64748B]/60" aria-hidden="true" />
+            <span key={i} className="flex min-w-0 items-center gap-1.5">
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B]/60" aria-hidden="true" />
               <CrumbLabel
                 href={i < crumbs.length - 1 && displaySegments[i] !== "content" ? "/" + ["trainer", ...displaySegments.slice(0, i + 1)].join("/") : undefined}
                 className={
                   i === crumbs.length - 1
-                    ? "font-semibold text-[#102747] text-xs sm:text-sm truncate"
-                    : "text-xs sm:text-sm text-[#64748B] truncate hover:text-[#102747] transition-colors"
+                    ? "max-w-[260px] font-medium text-[#142B49] text-[13px] truncate"
+                    : "max-w-[200px] font-medium text-[13px] text-[#64748B] truncate hover:text-[#142B49] transition-colors"
                 }
               >
                 {crumb}

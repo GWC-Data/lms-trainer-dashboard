@@ -5,26 +5,26 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-xl text-control font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 ring-offset-background select-none",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-[6px] text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 ring-offset-background select-none motion-reduce:transition-none",
   {
     variants: {
       variant: {
         default:
-          "border-0 bg-[linear-gradient(135deg,#FF9A3D_0%,#FF6B00_55%,#F45100_100%)] text-white font-semibold shadow-[0_3px_10px_rgba(244,81,0,0.24)] hover:bg-[linear-gradient(135deg,#FF8A24_0%,#F25C00_55%,#DC4600_100%)] hover:shadow-[0_6px_16px_rgba(244,81,0,0.34)] active:bg-[linear-gradient(135deg,#EB7A1A_0%,#E05000_55%,#C73D00_100%)] active:scale-[0.98] disabled:bg-none disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none transition-all duration-200 motion-reduce:transition-none",
+          "border-0 bg-primary-500 text-white font-medium hover:bg-primary-700 active:bg-primary-800 disabled:bg-slate-200 disabled:text-slate-400",
         destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground font-medium hover:bg-destructive/90",
         outline:
-          "border border-[#F3E3D9] bg-white text-[#102747] hover:bg-[#FFF0E6] hover:text-[#FF6500] hover:border-[#FF6500]/40",
+          "border border-[#E5E7EB] bg-white text-[#141413] font-medium hover:bg-primary-50 hover:text-primary-800 hover:border-primary-500/50",
         secondary:
-          "bg-[#FFF0E6] text-[#102747] hover:bg-[#FFE6D5]",
-        ghost: "text-[#64748B] hover:bg-[#FFF0E6] hover:text-[#FF6500]",
-        link: "text-[#FF6500] underline-offset-4 hover:underline",
+          "bg-primary-50 text-[#141413] font-medium hover:bg-primary-100 hover:text-primary-800",
+        ghost: "text-[#64748B] font-medium hover:bg-primary-50 hover:text-primary-800",
+        link: "text-primary-800 font-medium underline-offset-4 hover:text-primary-700 hover:underline",
       },
       size: {
-        default: "h-control px-3.5 py-1.5",
-        sm: "h-control-sm rounded-lg px-3 text-control",
-        lg: "h-10 rounded-xl px-6 text-control",
-        icon: "h-control w-9",
+        default: "h-9 rounded-[6px] px-3.5 py-1.5 max-sm:min-h-11",
+        sm: "h-8 rounded-[6px] px-3 text-[13px] max-sm:min-h-11",
+        lg: "h-10 rounded-[6px] px-6 text-[14px] max-sm:min-h-11",
+        icon: "h-9 w-9 shrink-0 rounded-[6px] max-sm:min-h-11 max-sm:min-w-11",
       },
     },
     defaultVariants: {

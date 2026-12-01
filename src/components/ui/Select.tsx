@@ -243,8 +243,8 @@ export const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
         aria-describedby={computedAriaDescribedby}
         data-invalid={isInvalid ? "true" : undefined}
         className={cn(
-          "flex h-10 w-full items-center justify-between rounded-xl border border-[#F3E3D9] bg-white px-3.5 py-2 text-sm font-medium text-[#102747] shadow-xs transition-all hover:border-[#FF6500]/60 focus-visible:outline-none focus-visible:border-[#FF6500] focus-visible:ring-[3px] focus-visible:ring-[rgba(255,101,0,0.15)] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 cursor-pointer",
-          ctx.open && "border-[#FF6500] ring-[3px] ring-[rgba(255,101,0,0.15)]",
+          "flex h-9 w-full min-w-0 items-center justify-between rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-1.5 text-[13px] font-normal text-[#142B49] max-sm:min-h-11 max-sm:text-base transition-colors hover:border-[#CBD5E1] focus-visible:outline-none focus-visible:border-[#DE896A] focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
+          ctx.open && "border-[#DE896A] ring-2 ring-[#DE896A]/15",
           isInvalid && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
           className
         )}
@@ -253,7 +253,7 @@ export const SelectTrigger = forwardRef<HTMLButtonElement, SelectTriggerProps>(
         {children}
         <ChevronDown
           className={cn(
-            "h-4 w-4 text-[#FF6500] transition-transform duration-150 shrink-0 ml-2",
+            "h-4 w-4 text-[#64748B] transition-transform duration-150 shrink-0 ml-2",
             ctx.open && "rotate-180"
           )}
           aria-hidden="true"
@@ -282,7 +282,7 @@ export function SelectValue({
 
   if (children !== undefined && children !== null && children !== "") {
     return (
-      <span className={cn("truncate text-left flex-1", className)}>
+      <span className={cn("min-w-0 flex-1 truncate text-left", className)}>
         {children}
       </span>
     );
@@ -291,7 +291,7 @@ export function SelectValue({
   const registeredLabel = ctx.value ? ctx.getItemLabel(ctx.value) : undefined;
   if (registeredLabel !== undefined && registeredLabel !== null) {
     return (
-      <span className={cn("truncate text-left flex-1", className)}>
+      <span className={cn("min-w-0 flex-1 truncate text-left", className)}>
         {registeredLabel}
       </span>
     );
@@ -300,7 +300,7 @@ export function SelectValue({
   const isRawUuid = Boolean(ctx.value && UUID_REGEX.test(ctx.value));
   if (isRawUuid) {
     return (
-      <span className={cn("truncate text-left flex-1 text-[#64748B]", className)}>
+      <span className={cn("min-w-0 flex-1 truncate text-left text-[#64748B]", className)}>
         {placeholder}
       </span>
     );
@@ -308,14 +308,14 @@ export function SelectValue({
 
   if (!ctx.value || ctx.value === "all") {
     return (
-      <span className={cn("truncate text-left flex-1 text-[#64748B]", className)}>
+      <span className={cn("min-w-0 flex-1 truncate text-left text-[#64748B]", className)}>
         {placeholder}
       </span>
     );
   }
 
   return (
-    <span className={cn("truncate text-left flex-1", className)}>
+    <span className={cn("min-w-0 flex-1 truncate text-left", className)}>
       {ctx.value}
     </span>
   );
@@ -332,8 +332,11 @@ export function SelectContent({ className, children }: SelectContentProps) {
   const [coords, setCoords] = useState<{
     top?: number;
     bottom?: number;
-    left: number;
+    left?: number;
+    right?: number;
     minWidth: number;
+    maxWidth: number;
+    maxHeight: number;
   } | null>(null);
 
   const { open, setOpen, triggerRef, menuRef, listboxId, activeIndex, setActiveIndex } = ctx;
@@ -349,22 +352,60 @@ export function SelectContent({ className, children }: SelectContentProps) {
       const trigger = triggerRef.current;
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      if (rect.bottom < 0 || rect.top > viewportHeight) {
         setOpen(false);
         return;
       }
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const spaceAbove = rect.top;
+
+      const EDGE_PADDING = 12;
+      const MAX_MENU_WIDTH = 360;
+
+      const spaceBelow = viewportHeight - rect.bottom - EDGE_PADDING;
+      const spaceAbove = rect.top - EDGE_PADDING;
       const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
-      const minWidth = rect.width;
-      const maxLeft = Math.max(12, window.innerWidth - Math.max(minWidth, 160) - 12);
+      const availableHeight = Math.max(120, openUpward ? spaceAbove : spaceBelow);
+      const maxHeight = Math.min(280, availableHeight);
+
+      const availableWidth = Math.max(160, viewportWidth - EDGE_PADDING * 2);
+      const minWidth = Math.min(rect.width, availableWidth);
+      const desiredMaxWidth = Math.min(Math.max(rect.width, MAX_MENU_WIDTH), availableWidth);
+
+      const spaceRightFromTriggerLeft = viewportWidth - rect.left - EDGE_PADDING;
+      const spaceLeftFromTriggerRight = rect.right - EDGE_PADDING;
+
+      let left: number | undefined;
+      let right: number | undefined;
+      let maxWidth: number;
+
+      if (rect.left >= EDGE_PADDING && spaceRightFromTriggerLeft >= desiredMaxWidth) {
+        left = rect.left;
+        maxWidth = desiredMaxWidth;
+      } else if (
+        rect.right <= viewportWidth - EDGE_PADDING &&
+        spaceLeftFromTriggerRight > spaceRightFromTriggerLeft &&
+        spaceLeftFromTriggerRight >= minWidth
+      ) {
+        right = Math.max(EDGE_PADDING, viewportWidth - rect.right);
+        maxWidth = Math.min(desiredMaxWidth, spaceLeftFromTriggerRight);
+      } else {
+        left = Math.max(EDGE_PADDING, Math.min(rect.left, viewportWidth - minWidth - EDGE_PADDING));
+        maxWidth = Math.min(
+          desiredMaxWidth,
+          Math.max(minWidth, viewportWidth - left - EDGE_PADDING)
+        );
+      }
 
       setCoords({
         ...(openUpward
-          ? { bottom: window.innerHeight - rect.top + 6 }
+          ? { bottom: viewportHeight - rect.top + 6 }
           : { top: rect.bottom + 6 }),
-        left: Math.min(rect.left, maxLeft),
+        left,
+        right,
         minWidth,
+        maxWidth,
+        maxHeight,
       });
     };
 
@@ -432,13 +473,17 @@ export function SelectContent({ className, children }: SelectContentProps) {
         top: coords.top,
         bottom: coords.bottom,
         left: coords.left,
+        right: coords.right,
         minWidth: coords.minWidth,
-        maxWidth: "calc(100vw - 24px)",
+        maxWidth: coords.maxWidth,
+        maxHeight: coords.maxHeight,
         zIndex: 100,
         pointerEvents: "auto",
+        ["--radix-select-content-available-width" as string]: `${coords.maxWidth}px`,
+        ["--radix-select-content-available-height" as string]: `${coords.maxHeight}px`,
       }}
       className={cn(
-        "max-h-[260px] overflow-y-auto rounded-2xl border border-[#F3E3D9] bg-white p-1.5 text-[#102747] shadow-[0_10px_30px_rgba(16,39,71,0.10)]",
+        "overflow-y-auto overflow-x-hidden rounded-[6px] border border-[#E5E7EB] bg-white p-1 text-[#102747] shadow-md shadow-black/[0.06] [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]",
         className
       )}
     >
@@ -481,14 +526,14 @@ export function SelectItem({ value, children, className, disabled = false }: Sel
         if (!disabled) onValueChange(value);
       }}
       className={cn(
-        "relative flex cursor-pointer select-none items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-[#102747] outline-none transition-colors hover:bg-[#FFF0E6]/70 hover:text-[#FF6500] data-[highlighted=true]:bg-[#FFF0E6]/70 data-[highlighted=true]:text-[#FF6500]",
-        isSelected && "bg-[#FFF0E6] font-semibold text-[#FF6500]",
+        "relative flex cursor-pointer select-none items-center justify-between gap-2 rounded-[4px] px-2.5 py-1.5 text-[13px] font-normal text-[#102747] outline-none transition-colors hover:bg-[#F8FAFC] data-[highlighted=true]:bg-[#F8FAFC]",
+        isSelected && "bg-[#FDF3F0] font-medium text-[#102747]",
         disabled && "pointer-events-none cursor-not-allowed opacity-50",
         className
       )}
     >
-      <span className="truncate">{children}</span>
-      {isSelected && <Check className="h-4 w-4 text-[#FF6500] shrink-0 ml-2" aria-hidden="true" />}
+      <span className="min-w-0 flex-1 break-words leading-[18px]">{children}</span>
+      {isSelected && <Check className="h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />}
     </div>
   );
 }
@@ -496,6 +541,7 @@ export function SelectItem({ value, children, className, disabled = false }: Sel
 export interface DropdownOption {
   value: string;
   label: string;
+  description?: string;
   disabled?: boolean;
 }
 
@@ -544,7 +590,18 @@ export function DropdownSelect({
       <SelectContent className={contentClassName}>
         {options.map((opt) => (
           <SelectItem key={opt.value} value={opt.value} disabled={opt.disabled}>
-            {opt.label}
+            {opt.description ? (
+              <span className="block min-w-0">
+                <span className="block break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
+                  {opt.label}
+                </span>
+                <span className="mt-0.5 block break-words text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
+                  {opt.description}
+                </span>
+              </span>
+            ) : (
+              opt.label
+            )}
           </SelectItem>
         ))}
       </SelectContent>

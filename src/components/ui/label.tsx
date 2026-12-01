@@ -7,7 +7,7 @@ const Label = React.forwardRef<
   React.ElementRef<typeof LabelPrimitive.Root>,
   React.ComponentPropsWithoutRef<typeof LabelPrimitive.Root> & { required?: boolean }
 >(({ className, required, children, ...props }, ref) => (
-  <LabelPrimitive.Root ref={ref} className={cn("text-label text-foreground", className)} {...props}>
+  <LabelPrimitive.Root ref={ref} className={cn("text-[13px] font-medium leading-[18px] text-foreground", className)} {...props}>
     {children}
     {required && <span className="ml-0.5 text-destructive" aria-hidden="true">*</span>}
   </LabelPrimitive.Root>

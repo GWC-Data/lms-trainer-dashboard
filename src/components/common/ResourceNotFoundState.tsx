@@ -17,7 +17,7 @@ export function ResourceNotFoundState({
   backLabel = "Go Back",
 }: ResourceNotFoundStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-card p-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white p-12 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground mb-4">
         <SearchX className="h-8 w-8 stroke-[1.5]" />
       </div>

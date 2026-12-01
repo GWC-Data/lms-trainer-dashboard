@@ -5,33 +5,33 @@ import { cn } from "@/lib/utils";
 export type BadgeTone = "orange" | "green" | "red" | "amber" | "blue" | "purple" | "neutral";
 
 const toneClasses: Record<BadgeTone, string> = {
-  orange: "bg-[#FFF0E6] text-[#FF6500] border-[#F3E3D9]",
+  orange: "bg-primary-50 text-primary-900 border-primary-500/30",
   green: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  red: "bg-red-50 text-red-600 border-red-200",
-  amber: "bg-amber-50 text-amber-700 border-amber-200",
+  red: "bg-red-50 text-red-700 border-red-200",
+  amber: "bg-amber-50 text-amber-800 border-amber-200",
   blue: "bg-sky-50 text-sky-700 border-sky-200",
   purple: "bg-purple-50 text-purple-700 border-purple-200",
-  neutral: "bg-slate-50 text-[#64748B] border-[#F3E3D9]",
+  neutral: "bg-slate-50 text-[#475569] border-[#E5E7EB]",
 };
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+  "inline-flex w-fit shrink-0 items-center justify-center rounded-[6px] border px-2 py-0.5 text-[11px] font-medium leading-4 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-1",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground shadow hover:bg-primary/80",
+          "border-transparent bg-primary-500 text-white hover:bg-primary-700",
         secondary:
-          "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "border-transparent bg-primary-50 text-primary-900 hover:bg-primary-100",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground shadow hover:bg-destructive/80",
-        outline: "text-foreground border-border",
+          "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        outline: "text-[#141413] border-[#E5E7EB] bg-white",
         success:
-          "border-transparent bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
+          "border-emerald-200 bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
         warning:
-          "border-transparent bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+          "border-amber-200 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
         info:
-          "border-transparent bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300",
+          "border-sky-200 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
       },
     },
     defaultVariants: {
@@ -51,7 +51,7 @@ function Badge({ className, variant, tone, ...props }: BadgeProps) {
     return (
       <div
         className={cn(
-          "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+          "inline-flex w-fit shrink-0 items-center justify-center gap-1 rounded-[6px] border px-2 py-0.5 text-[11px] font-medium leading-4",
           toneClasses[tone],
           className
         )}

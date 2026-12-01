@@ -28,8 +28,8 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const computedAriaDescribedby = ariaDescribedbyProp ?? describedBy;
 
     const baseClasses = cn(
-      "flex h-control w-full border border-[#F3E3D9] bg-white py-1.5 text-control text-[#102747] ring-offset-background file:border-0 file:bg-transparent file:text-control file:font-medium placeholder:text-[#64748B] focus-visible:outline-none focus-visible:border-[#FF6500] focus-visible:ring-2 focus-visible:ring-[#FF6500]/15 disabled:cursor-not-allowed disabled:opacity-50 transition-colors",
-      type === "search" ? "rounded-full pl-9 pr-4 shadow-[0_1px_4px_rgba(0,0,0,0.03)]" : "rounded-xl px-3.5",
+      "flex h-9 w-full rounded-[6px] border border-[#E5E7EB] bg-white py-1.5 text-[13px] font-normal text-[#141413] max-sm:min-h-11 max-sm:text-base ring-offset-background file:border-0 file:bg-transparent file:text-[12.5px] file:font-medium placeholder:text-[#64748B] focus-visible:outline-none focus-visible:border-primary-500 focus-visible:ring-2 focus-visible:ring-primary-500/15 disabled:cursor-not-allowed disabled:opacity-50 transition-colors",
+      type === "search" ? "pl-9 pr-3.5" : "px-3",
       isInvalid && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
       className
     );

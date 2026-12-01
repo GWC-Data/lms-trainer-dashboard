@@ -39,12 +39,12 @@ export const Pagination: React.FC<PaginationProps> = ({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-4 rounded-2xl border border-[#F0DED4] bg-white shadow-xs ${className}`}
+      className={`flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 rounded-[8px] border border-[#E5E7EB] bg-white shadow-xs ${className}`}
     >
-      <p className="text-xs text-[#8C7A70]">
-        Showing <span className="font-semibold text-[#3A2A22]">{startItem}</span> to{" "}
-        <span className="font-semibold text-[#3A2A22]">{endItem}</span> of{" "}
-        <span className="font-semibold text-[#3A2A22]">{total}</span> {itemLabel}
+      <p className="text-[12px] text-[#64748B]">
+        Showing <span className="font-medium text-[#102747]">{startItem}</span> to{" "}
+        <span className="font-medium text-[#102747]">{endItem}</span> of{" "}
+        <span className="font-medium text-[#102747]">{total}</span> {itemLabel}
       </p>
 
       <div className="flex items-center gap-2">
@@ -53,13 +53,13 @@ export const Pagination: React.FC<PaginationProps> = ({
           size="sm"
           onClick={() => onPageChange(Math.max(1, page - 1))}
           disabled={isPrevDisabled}
-          className="h-8 px-2.5 text-xs text-[#3A2A22] border-[#F0DED4] hover:bg-[#FFFBF9]"
+          className="px-2.5"
         >
           <ChevronLeft className="h-4 w-4 mr-1" />
           Previous
         </Button>
 
-        <span className="text-xs font-medium text-[#3A2A22] px-2">
+        <span className="text-[12px] font-medium text-[#102747] px-2">
           Page {page} of {safeTotalPages}
         </span>
 
@@ -68,7 +68,7 @@ export const Pagination: React.FC<PaginationProps> = ({
           size="sm"
           onClick={() => onPageChange(Math.min(safeTotalPages, page + 1))}
           disabled={isNextDisabled}
-          className="h-8 px-2.5 text-xs text-[#3A2A22] border-[#F0DED4] hover:bg-[#FFFBF9]"
+          className="px-2.5"
         >
           Next
           <ChevronRight className="h-4 w-4 ml-1" />

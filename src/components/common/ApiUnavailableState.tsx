@@ -14,7 +14,7 @@ export function ApiUnavailableState({
   details = "This endpoint is actively in development by the backend team and has not yet been deployed.",
 }: ApiUnavailableStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-amber-200 bg-amber-50/60 p-10 text-center dark:border-amber-900/50 dark:bg-amber-950/20">
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-amber-200 bg-amber-50/60 p-10 text-center dark:border-amber-900/50 dark:bg-amber-950/20">
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-700 mb-3 dark:bg-amber-900/40 dark:text-amber-300">
         <ServerOff className="h-7 w-7" />
       </div>
