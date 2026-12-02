@@ -154,7 +154,9 @@ export default function BatchDetailView({ id }: { id: string }) {
         cell: (row) => {
           const name = fullNameOf(row);
           const email = row.email ? String(row.email) : "";
-          return (
+          // The roster rows are ENROLMENTS: `id` is the enrolment, `traineeId` is the user to open a profile for.
+          const traineeId = row.traineeId ? String(row.traineeId) : "";
+          const body = (
             <div className="w-full min-w-0">
               <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]">
                 {name}
@@ -165,6 +167,16 @@ export default function BatchDetailView({ id }: { id: string }) {
                 </p>
               )}
             </div>
+          );
+          return traineeId ? (
+            <Link
+              href={`/trainer/trainees/${encodeURIComponent(traineeId)}`}
+              className="block w-full min-w-0 rounded-[6px] hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+            >
+              {body}
+            </Link>
+          ) : (
+            body
           );
         },
       },
@@ -191,8 +203,9 @@ export default function BatchDetailView({ id }: { id: string }) {
         minWidth: 100,
         flex: 1.3,
         cell: (row) => {
+          // Null means nothing was recorded for this enrolment - "No data", not 0% attended.
           const parsed = formatPercentValue(row.attendancePct);
-          if (!parsed) return <span className="text-[13px] font-normal text-[#64748B]">—</span>;
+          if (!parsed) return <span className="text-[12.5px] font-normal text-[#64748B]">No data</span>;
           const colorClass =
             parsed.num >= 75
               ? "text-emerald-700"
@@ -213,7 +226,7 @@ export default function BatchDetailView({ id }: { id: string }) {
         minWidth: 94,
         flex: 1.3,
         cell: (row) => {
-          const parsed = formatPercentValue(row.overallProgressPct);
+          const parsed = formatPercentValue(row.progressPct ?? row.overallProgressPct);
           if (!parsed) return <span className="text-[13px] font-normal text-[#64748B]">—</span>;
           return (
             <span className="text-[13px] font-medium text-[#142B49] tabular-nums">
@@ -223,12 +236,27 @@ export default function BatchDetailView({ id }: { id: string }) {
         },
       },
       {
+        // Enrolment status (ACTIVE / COMPLETED ...) - what puts the trainee on this roster.
         key: "status",
-        header: "Status",
+        header: "Enrollment",
         align: "left",
         minWidth: 108,
         flex: 1.1,
         cell: (row) => <StatusBadge status={row.status} showDot className="h-[22px] px-2 text-[11.5px]" />,
+      },
+      {
+        // Account status (ACTIVE / PENDING_ACTIVATION ...) - separate from the enrolment and never hides the trainee.
+        key: "accountStatus",
+        header: "Account",
+        align: "left",
+        minWidth: 128,
+        flex: 1.2,
+        cell: (row) =>
+          row.accountStatus ? (
+            <StatusBadge status={row.accountStatus} showDot className="h-[22px] px-2 text-[11.5px]" />
+          ) : (
+            <span className="text-[13px] text-[#64748B]">—</span>
+          ),
       },
     ],
     []
@@ -654,8 +682,8 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Trainees"
-          path="/trainees"
-          params={{ batchId: id, search: traineeTerm || undefined }}
+          path={`/batches/${encodeURIComponent(id)}/trainees`}
+          params={{ search: traineeTerm || undefined }}
           columns={traineeColumns}
           rowHeight={52}
           containerClassName="border-0 rounded-none"

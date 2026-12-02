@@ -208,7 +208,9 @@ export default function TraineeProfile({ id }: { id: string }) {
       ? row.profilePhotoPath.trim()
       : undefined;
 
-  const attendanceValue = formatPercent(row.attendancePct) || "—";
+  // Nothing recorded (no records, or only excused ones) is "No data" - not a real 0%.
+  const noAttendanceData = row.attendanceRecordedCount != null && Number(row.attendanceRecordedCount) === 0;
+  const attendanceValue = noAttendanceData ? "—" : formatPercent(row.attendancePct) || "—";
   const progressValue = formatPercent(row.overallProgressPct) || "—";
   const activeEnrolmentsValue =
     row.activeEnrollmentCount != null && row.activeEnrollmentCount !== ""
@@ -384,7 +386,16 @@ export default function TraineeProfile({ id }: { id: string }) {
           <dl className="mt-3.5 grid grid-cols-1 gap-x-6 gap-y-3.5 sm:grid-cols-2">
             <FieldItem label="Email">{missingOr(row.email)}</FieldItem>
             <FieldItem label="Phone">{missingOr(row.phone)}</FieldItem>
-            <FieldItem label="Institution">{missingOr(row.institutionName)}</FieldItem>
+            <FieldItem label="Institution">
+              {missingOr(
+                row.institutionName ||
+                  // No profile institution: show the institutions of the batches this trainee is enrolled in
+                  // (each kept, none picked), from the enrolments the trainer is authorised to see.
+                  Array.from(
+                    new Set(batches.map((b) => String((b as { institutionName?: string }).institutionName ?? "")).filter(Boolean))
+                  ).join(", ")
+              )}
+            </FieldItem>
             {isEmployee ? (
               <FieldItem label="Designation">{missingOr(row.designation)}</FieldItem>
             ) : (

@@ -20,6 +20,8 @@ import AddModuleDialog from "./AddModuleDialog";
 import styles from "./ModulesView.module.css";
 
 const ALL_COURSES = "ALL";
+const ALL_SCOPES = "ALL";
+const SHARED_SCOPE = "SHARED";
 const MODULE_FETCH_BATCH_SIZE = 6;
 
 const moduleHref = (row: Row) =>
@@ -31,6 +33,8 @@ export function ModulesPage() {
   const canReadModules = permissions.includes("module:read");
   const canReadCourses = permissions.includes("course:read");
   const canReadBatches = permissions.includes("batch:read");
+  // Creating a module is a separate permission from reading courses: the button follows what the API will allow.
+  const canCreateModules = permissions.includes("module:create");
 
   const [courses, setCourses] = useState<Row[]>([]);
   const [batches, setBatches] = useState<Row[]>([]);
@@ -38,6 +42,7 @@ export function ModulesPage() {
 
   const [institutionPick, setInstitutionPick] = useState("");
   const [coursePick, setCoursePick] = useState(ALL_COURSES);
+  const [scopePick, setScopePick] = useState(ALL_SCOPES);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -189,6 +194,23 @@ export function ModulesPage() {
       ? coursePick
       : ALL_COURSES;
 
+  // Batch filter: everything, the shared course curriculum only, or the modules added for one assigned batch.
+  const scopeBatches = useMemo(
+    () =>
+      batches
+        .filter((b) => {
+          if (institutionFilter && String(b.institutionId ?? "") !== institutionFilter) return false;
+          if (courseFilter !== ALL_COURSES && String(b.courseId ?? "") !== courseFilter) return false;
+          return true;
+        })
+        .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""))),
+    [batches, institutionFilter, courseFilter]
+  );
+  const scopeFilter =
+    scopePick === ALL_SCOPES || scopePick === SHARED_SCOPE || scopeBatches.some((b) => String(b.id) === scopePick)
+      ? scopePick
+      : ALL_SCOPES;
+
   const searchTerm = search.trim().toLowerCase();
 
   // Filter by institution scope -> course -> search before pagination.
@@ -199,6 +221,13 @@ export function ModulesPage() {
         return false;
       }
       if (courseFilter !== ALL_COURSES && modCourseId !== courseFilter) {
+        return false;
+      }
+      const modBatchId = String(mod.batchId ?? "");
+      if (scopeFilter === SHARED_SCOPE && modBatchId) return false;
+      if (scopeFilter !== ALL_SCOPES && scopeFilter !== SHARED_SCOPE && modBatchId !== scopeFilter) return false;
+      // A batch module of a batch outside the selected institution is not part of this view.
+      if (modBatchId && institutionFilter && !batches.some((b) => String(b.id) === modBatchId && String(b.institutionId ?? "") === institutionFilter)) {
         return false;
       }
       if (searchTerm) {
@@ -214,9 +243,14 @@ export function ModulesPage() {
     return list.sort((a, b) => {
       const courseCmp = String(a.courseName ?? "").localeCompare(String(b.courseName ?? ""));
       if (courseCmp !== 0) return courseCmp;
+      // Shared curriculum first, then batch modules grouped by batch, each by order (same as the API's ordering).
+      const scopeCmp = Number(Boolean(a.batchId)) - Number(Boolean(b.batchId));
+      if (scopeCmp !== 0) return scopeCmp;
+      const batchCmp = String(a.batchName ?? "").localeCompare(String(b.batchName ?? ""));
+      if (batchCmp !== 0) return batchCmp;
       return Number(a.sequence ?? 0) - Number(b.sequence ?? 0);
     });
-  }, [allModules, institutions.length, institutionCourseIdSet, courseFilter, searchTerm]);
+  }, [allModules, batches, institutionFilter, institutions.length, institutionCourseIdSet, courseFilter, scopeFilter, searchTerm]);
 
   const totalRecords = filteredModules.length;
   const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
@@ -308,6 +342,21 @@ export function ModulesPage() {
         },
       },
       {
+        key: "batchName",
+        header: "Visible to",
+        minWidth: 150,
+        flex: 1,
+        tooltipValue: (row) => (row.batchId ? String(row.batchName ?? "") : "Shared course curriculum"),
+        cell: (row) =>
+          row.batchId ? (
+            <span className="block w-full truncate text-[13px] font-medium text-[#8C4438]">
+              {String(row.batchName ?? "Batch")}
+            </span>
+          ) : (
+            <span className="block w-full truncate text-[13px] text-[#64748B]">All batches (shared)</span>
+          ),
+      },
+      {
         key: "durationHours",
         header: "Duration",
         align: "right",
@@ -348,7 +397,8 @@ export function ModulesPage() {
   const isLoading = coursesLoading || modulesLoading;
   const noAssignedCourses = !coursesLoading && !coursesError && courses.length === 0;
   const activeError = coursesError || modulesError;
-  const hasSearchOrCourseFilter = Boolean(searchTerm) || courseFilter !== ALL_COURSES;
+  const hasSearchOrCourseFilter =
+    Boolean(searchTerm) || courseFilter !== ALL_COURSES || scopeFilter !== ALL_SCOPES;
 
   const handleRefresh = () => {
     setReloadNonce((n) => n + 1);
@@ -357,6 +407,7 @@ export function ModulesPage() {
   const clearFilters = () => {
     setSearch("");
     setCoursePick(ALL_COURSES);
+    setScopePick(ALL_SCOPES);
     setPage(1);
   };
 
@@ -386,7 +437,7 @@ export function ModulesPage() {
       {/* 2. Institution | 3. Course | 4. Refresh */}
       <ResponsiveFilters
         className="lg:flex-1 lg:justify-end"
-        activeCount={[courseFilter !== ALL_COURSES].filter(Boolean).length}
+        activeCount={[courseFilter !== ALL_COURSES, scopeFilter !== ALL_SCOPES].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -467,6 +518,28 @@ export function ModulesPage() {
             className="h-9 rounded-[6px] text-[13px]"
           />
         </div>
+
+        <div className="w-full sm:w-[210px]">
+          <DropdownSelect
+            id="m-batch-select"
+            aria-label="Batch filter"
+            value={scopeFilter}
+            onValueChange={(next) => {
+              setScopePick(next);
+              setPage(1);
+            }}
+            options={[
+              { value: ALL_SCOPES, label: "All modules" },
+              { value: SHARED_SCOPE, label: "Shared curriculum" },
+              ...scopeBatches.map((b) => ({
+                value: String(b.id),
+                label: String(b.name ?? "Batch"),
+                description: b.code ? String(b.code) : undefined,
+              })),
+            ]}
+            className="h-9 rounded-[6px] text-[13px]"
+          />
+        </div>
       </ResponsiveFilters>
     </div>
   );
@@ -509,7 +582,7 @@ export function ModulesPage() {
         title="Modules"
         subtitle="Explore course modules and their learning resources."
         action={
-          canReadCourses ? (
+          canReadCourses && canCreateModules && canReadBatches ? (
             <Button
               type="button"
               onClick={() => setAddOpen(true)}
@@ -533,6 +606,7 @@ export function ModulesPage() {
         existingModules={allModules}
         defaultInstitutionId={institutionFilter}
         defaultCourseId={courseFilter === ALL_COURSES ? "" : courseFilter}
+        defaultBatchId={scopeFilter === ALL_SCOPES || scopeFilter === SHARED_SCOPE ? "" : scopeFilter}
       />
 
       {noAssignedCourses ? (

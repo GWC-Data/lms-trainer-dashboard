@@ -324,7 +324,12 @@ export default function MaterialForm({
     }
     let cancelled = false;
     setLoadingModules(true);
-    listAll(`/courses/${encodeURIComponent(activeCourseId)}/modules`)
+    // Shared modules plus this batch's own - never another batch's modules.
+    const moduleBatchId = editing ? String(row?.batchId ?? "") : effectiveBatchId;
+    listAll(
+      `/courses/${encodeURIComponent(activeCourseId)}/modules`,
+      moduleBatchId ? { batchId: moduleBatchId } : {}
+    )
       .then((rows) => {
         if (!cancelled) setModules(rows);
       })
@@ -337,7 +342,7 @@ export default function MaterialForm({
     return () => {
       cancelled = true;
     };
-  }, [open, canReadModules, activeCourseId, lockedContext]);
+  }, [open, canReadModules, activeCourseId, lockedContext, editing, row?.batchId, effectiveBatchId]);
 
   const setField = <K extends keyof Values>(key: K) => (value: Values[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -1285,7 +1290,10 @@ export default function MaterialForm({
                               eligibleBatches.length === 0
                             }
                             value={effectiveBatchId}
-                            onValueChange={setField("batchId")}
+                            onValueChange={(next) => {
+                              setField("batchId")(next);
+                              setField("courseModuleId")("");
+                            }}
                             placeholder={
                               !activeCourseId
                                 ? "Choose a course first"

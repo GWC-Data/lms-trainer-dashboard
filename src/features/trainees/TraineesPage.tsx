@@ -40,6 +40,7 @@ interface TraineeSummaryCounts {
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "ACTIVE", label: "Active" },
+  { value: "PENDING_ACTIVATION", label: "Pending activation" },
   { value: "INACTIVE", label: "Inactive" },
 ];
 
@@ -250,7 +251,7 @@ export default function TraineesPage() {
             )
           : Promise.resolve(null),
         canReadDashboard
-          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown } }>("/dashboard/overview").catch(
+          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
               () => null
             )
           : Promise.resolve(null),
@@ -269,8 +270,11 @@ export default function TraineesPage() {
           : null;
 
       const rawAttendance = overviewRes?.data?.averageAttendancePct;
+      // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
+      const recordedCount = overviewRes?.data?.attendanceRecordedCount;
+      const noAttendanceData = recordedCount != null && Number(recordedCount) === 0;
       const parsedAttendance =
-        rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
+        !noAttendanceData && rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
           ? Math.round(Number(rawAttendance))
           : null;
 
@@ -440,7 +444,13 @@ export default function TraineesPage() {
           lineHeight: "1.4",
         },
         cellRenderer: ({ data }: ICellRendererParams<Row>) => {
-          const formatted = formatPercent(data?.attendancePct);
+          // No attendance records (or only excused ones) is "No data" - different from a real 0%.
+          const noData =
+            data?.attendanceRecordedCount != null && Number(data.attendanceRecordedCount) === 0;
+          const formatted = noData ? "" : formatPercent(data?.attendancePct);
+          if (noData) {
+            return <span className="whitespace-nowrap text-[12.5px] text-[#64748B]">No data</span>;
+          }
           return (
             <span
               className={`whitespace-nowrap tabular-nums text-[13.5px] font-medium ${
@@ -739,6 +749,12 @@ export default function TraineesPage() {
             </div>
           )}
         </div>
+      )}
+
+      {!countsFailed && counts && (
+        <p className="-mt-1.5 text-[12px] leading-4 text-[#64748B]">
+          Summary figures cover all your assigned batches (enrolled trainees, counted once each); the table below follows your filters.
+        </p>
       )}
 
       {batchesError && (

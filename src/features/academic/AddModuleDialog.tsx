@@ -105,11 +105,18 @@ const isCanceledRequest = (cause: unknown): boolean => {
   return err.name === "CanceledError" || err.name === "AbortError" || err.code === "ERR_CANCELED";
 };
 
-const nextSequenceForCourse = (courseId: string, existingModules: Row[]): string => {
+/**
+ * Suggested order for a new module of `batchId`. Ordering is unique per scope (the shared curriculum, and each batch on its
+ * own), but the shared modules are listed first, so the suggestion continues after both: the number the trainee sees as "next".
+ * The server enforces uniqueness (a conflict comes back as a 409), so this is only a convenience, never the guarantee.
+ */
+const nextSequenceForScope = (courseId: string, batchId: string, existingModules: Row[]): string => {
   if (!courseId) return "1";
   let maxSeq = 0;
   for (const mod of existingModules) {
     if (String(mod.courseId ?? "") !== courseId) continue;
+    const moduleBatch = String(mod.batchId ?? "");
+    if (moduleBatch && moduleBatch !== batchId) continue;
     const seq = Number(mod.sequence ?? 0);
     if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
   }
@@ -126,12 +133,15 @@ export interface AddModuleDialogProps {
   existingModules: Row[];
   defaultInstitutionId?: string;
   defaultCourseId?: string;
+  defaultBatchId?: string;
 }
 
 /**
  * Add module dialog (/trainer/content/modules).
- * Creates the module via POST /courses/:courseId/modules and, when a file is attached,
- * uploads it directly to that module via POST /materials/upload.
+ * Institution -> Course -> Batch are all required: the module is created for ONE batch via
+ * POST /courses/:courseId/modules ({ batchId }) and is visible only to that batch. When a file is attached it is
+ * uploaded to that module (same course, institution and batch) via POST /materials/upload, using the module id the
+ * API returns in `meta.moduleId` - never inferred from the sequence.
  */
 export default function AddModuleDialog({
   open,
@@ -143,6 +153,7 @@ export default function AddModuleDialog({
   existingModules,
   defaultInstitutionId = "",
   defaultCourseId = "",
+  defaultBatchId = "",
 }: AddModuleDialogProps) {
   const [values, setValues] = useState<Values>({
     institutionId: "",
@@ -202,12 +213,23 @@ export default function AddModuleDialog({
           ? String(allowedCourses[0].id)
           : "";
 
+    const initialBatch =
+      initialCourse &&
+      batches.some(
+        (b) =>
+          String(b.id) === defaultBatchId &&
+          String(b.courseId ?? "") === initialCourse &&
+          String(b.institutionId ?? "") === initialInst
+      )
+        ? defaultBatchId
+        : "";
+
     setValues({
       institutionId: initialInst,
       courseId: initialCourse,
-      batchId: "",
+      batchId: initialBatch,
       title: "",
-      sequence: nextSequenceForCourse(initialCourse, existingModules),
+      sequence: nextSequenceForScope(initialCourse, initialBatch, existingModules),
       durationHours: "",
       description: "",
     });
@@ -223,8 +245,10 @@ export default function AddModuleDialog({
   }, [
     open,
     institutions,
+    batches,
     defaultInstitutionId,
     defaultCourseId,
+    defaultBatchId,
     coursesForInstitution,
     existingModules,
   ]);
@@ -259,16 +283,25 @@ export default function AddModuleDialog({
     return "";
   }, [eligibleBatches, values.batchId]);
 
-  const usedSequencesForCourse = useMemo(() => {
+  // Order numbers already taken by this batch's own modules (the shared curriculum has its own, separate numbering).
+  const usedSequencesForBatch = useMemo(() => {
     const set = new Set<number>();
-    if (!values.courseId) return set;
+    if (!values.courseId || !effectiveBatchId) return set;
     for (const mod of existingModules) {
       if (String(mod.courseId ?? "") !== values.courseId) continue;
+      if (String(mod.batchId ?? "") !== effectiveBatchId) continue;
       const seq = Number(mod.sequence);
       if (Number.isInteger(seq) && seq > 0) set.add(seq);
     }
     return set;
-  }, [values.courseId, existingModules]);
+  }, [values.courseId, effectiveBatchId, existingModules]);
+
+  // Keep the suggested order in step with the chosen course/batch until the trainer types their own.
+  useEffect(() => {
+    if (!open || sequenceEdited || createdModuleRef.current) return;
+    const suggestion = nextSequenceForScope(values.courseId, effectiveBatchId, existingModules);
+    setValues((prev) => (prev.sequence === suggestion ? prev : { ...prev, sequence: suggestion }));
+  }, [open, sequenceEdited, values.courseId, effectiveBatchId, existingModules]);
 
   const handleInstitutionChange = (nextInstId: string) => {
     const nextCourses = coursesForInstitution(nextInstId);
@@ -284,7 +317,6 @@ export default function AddModuleDialog({
       institutionId: nextInstId,
       courseId: keepCourse,
       batchId: "",
-      sequence: sequenceEdited ? prev.sequence : nextSequenceForCourse(keepCourse, existingModules),
     }));
     setErrors((prev) => ({
       ...prev,
@@ -302,7 +334,6 @@ export default function AddModuleDialog({
       ...prev,
       courseId: nextCourseId,
       batchId: "",
-      sequence: sequenceEdited ? prev.sequence : nextSequenceForCourse(nextCourseId, existingModules),
     }));
     setErrors((prev) => ({
       ...prev,
@@ -379,8 +410,8 @@ export default function AddModuleDialog({
     if (!createdModuleRef.current) {
       if (!values.sequence.trim() || !Number.isInteger(seqNum) || seqNum < 1 || seqNum > 999) {
         next.sequence = "Enter a whole number between 1 and 999.";
-      } else if (usedSequencesForCourse.has(seqNum)) {
-        next.sequence = `Order ${seqNum} already exists in this course.`;
+      } else if (usedSequencesForBatch.has(seqNum)) {
+        next.sequence = `Order ${seqNum} is already used by another module of this batch.`;
       }
     }
 
@@ -395,11 +426,14 @@ export default function AddModuleDialog({
       next.description = "Keep the description within 2000 characters.";
     }
 
-    if (selectedFile && !effectiveBatchId) {
+    // The batch is the visibility boundary, so it is always required - there is no "all batches" option.
+    if (!effectiveBatchId) {
       next.batchId =
-        eligibleBatches.length === 0
-          ? "No assigned batch exists for this course to attach the uploaded file."
-          : "Select the target batch for the uploaded file.";
+        !values.courseId
+          ? "Select a course first."
+          : eligibleBatches.length === 0
+            ? "No batch of yours is assigned to this institution and course."
+            : "Select the batch that will see this module.";
     }
 
     return next;
@@ -446,6 +480,8 @@ export default function AddModuleDialog({
         const payload: Record<string, unknown> = {
           title: values.title.trim(),
           sequence: seq,
+          batchId: effectiveBatchId,
+          ...(activeInstitutionId ? { institutionId: activeInstitutionId } : {}),
         };
         if (values.description.trim()) payload.description = values.description.trim();
         if (values.durationHours.trim()) payload.durationHours = Number(values.durationHours);
@@ -457,13 +493,12 @@ export default function AddModuleDialog({
         );
         moduleJustCreated = true;
 
-        if (selectedFile) {
-          const list = Array.isArray(res.data) ? (res.data as Row[]) : [];
-          const matched = list.find((m) => Number(m.sequence) === seq);
-          if (matched?.id) {
-            moduleId = String(matched.id);
-            createdModuleRef.current = { courseId: values.courseId, moduleId };
-          }
+        // The API returns the id of the module it just created in `meta.moduleId` (the sequence is not unique
+        // across scopes, so it cannot be used to find the new row).
+        const createdId = res.meta?.moduleId;
+        if (typeof createdId === "string" && createdId) {
+          moduleId = createdId;
+          createdModuleRef.current = { courseId: values.courseId, moduleId };
         }
       }
 
@@ -505,7 +540,9 @@ export default function AddModuleDialog({
           : "";
       setErrors({
         title: parsed.fieldErrors.title,
-        sequence: parsed.fieldErrors.sequence,
+        sequence:
+          parsed.fieldErrors.sequence ??
+          (parsed.status === 409 && !moduleJustCreated && !createdModuleRef.current ? parsed.message : undefined),
         durationHours: parsed.fieldErrors.durationHours,
         description: parsed.fieldErrors.description,
         batchId: parsed.fieldErrors.batchId,
@@ -896,13 +933,18 @@ export default function AddModuleDialog({
                   )}
                 </Field>
 
-                {/* Target Batch for optional file upload */}
-                {selectedFile && (
+                {/* Batch: the visibility boundary of the module (required, no "all batches" option) */}
+                {(
                   <Field
                     id="mod-batch"
-                    label="Target batch (for file upload)"
+                    label="Batch"
                     required
                     error={errors.batchId}
+                    hint={
+                      values.courseId && eligibleBatches.length === 0
+                        ? "No batch of yours is assigned to this institution and course."
+                        : undefined
+                    }
                   >
                     {(p) =>
                       eligibleBatches.length === 1 ? (
@@ -925,7 +967,12 @@ export default function AddModuleDialog({
                           id={p.id}
                           describedBy={p.describedBy}
                           invalid={p.invalid}
-                          disabled={saving || !values.courseId || eligibleBatches.length === 0}
+                          disabled={
+                            saving ||
+                            !values.courseId ||
+                            eligibleBatches.length === 0 ||
+                            Boolean(createdModuleRef.current)
+                          }
                           value={effectiveBatchId}
                           onValueChange={setField("batchId")}
                           placeholder={
@@ -958,34 +1005,17 @@ export default function AddModuleDialog({
 
                 {/* Concise Summary Note */}
                 <div className="rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-2.5 text-[12px] leading-[17px] text-[#64748B]">
-                  {selectedCourseName ? (
-                    selectedFile ? (
-                      selectedBatchName ? (
-                        <>
-                          Module will be added to{" "}
-                          <span className="font-medium text-[#142B49]">
-                            {String(selectedCourseName)}
-                          </span>{" "}
-                          and the attached file scoped to{" "}
-                          <span className="font-medium text-[#142B49]">
-                            {String(selectedBatchName)}
-                          </span>
-                          .
-                        </>
-                      ) : (
-                        "Select a target batch to upload the attached file into this module."
-                      )
-                    ) : (
-                      <>
-                        Module will be created under{" "}
-                        <span className="font-medium text-[#142B49]">
-                          {String(selectedCourseName)}
-                        </span>
-                        . Attach a file now or later from Learning Materials.
-                      </>
-                    )
+                  {selectedCourseName && selectedBatchName ? (
+                    <>
+                      This module will be added to{" "}
+                      <span className="font-medium text-[#142B49]">{String(selectedCourseName)}</span> for{" "}
+                      <span className="font-medium text-[#142B49]">{String(selectedBatchName)}</span> only.{" "}
+                      {selectedFile
+                        ? "The attached file is uploaded to the same batch and module."
+                        : "Trainees of other batches will not see it."}
+                    </>
                   ) : (
-                    "Select an assigned course to place this module and configure sequence ordering."
+                    "Select the institution, course and batch this module is for. It is visible only to that batch."
                   )}
                 </div>
               </aside>

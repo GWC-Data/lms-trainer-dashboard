@@ -167,6 +167,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
 
   const info: Array<[string, string]> = [
     ["Course", String(mod.courseName ?? "")],
+    ["Visible to", mod.batchId ? `Batch ${String(mod.batchName ?? "")}`.trim() : "All batches (shared curriculum)"],
     ["Sequence", mod.sequence != null ? `Module ${Number(mod.sequence)}` : ""],
     ["Duration", duration],
     ["Learning materials", String(materials.length)],
@@ -205,6 +206,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
         </div>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-normal text-[#64748B]">
           {mod.courseName ? <span>{String(mod.courseName)}</span> : null}
+          {mod.batchId ? <span>· {String(mod.batchName ?? "Batch")}</span> : null}
           {mod.sequence != null && <span>· Module {Number(mod.sequence)}</span>}
           {duration && <span>· {duration}</span>}
         </p>

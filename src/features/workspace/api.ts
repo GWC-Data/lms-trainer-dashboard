@@ -13,7 +13,7 @@ const clearApiCache = (path = '') => {
 import type { Row } from './resources';
 import { dateOnly, formatDateOnly } from '@/lib/dateOnly';
 import { affects, emitDataChanged, resourceRoot } from '@/lib/dataEvents';
-export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number} }
+export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number}; meta?: Record<string, unknown> }
 export function listAll(path: string, params: Record<string,string|number> = {}): Promise<Row[]> {
   // Keyed by the in-memory access token: a different signed-in user (or a refreshed session) can never
   // read another session's entries, and a signed-out client (no token) always starts empty.
