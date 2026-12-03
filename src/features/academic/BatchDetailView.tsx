@@ -970,9 +970,9 @@ export default function BatchDetailView({ id }: { id: string }) {
             </div>
           </div>
 
-          {batch.status != null && (
+          {(batch.effectiveStatus ?? batch.status) != null && (
             <div className="shrink-0 self-start">
-              <StatusBadge status={batch.status} showDot />
+              <StatusBadge status={String(batch.effectiveStatus ?? batch.status)} showDot />
             </div>
           )}
         </div>

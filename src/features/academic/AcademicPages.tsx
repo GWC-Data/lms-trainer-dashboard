@@ -144,7 +144,7 @@ export function BatchesPage() {
       const [allRes, activeRes, allBatchRows] = await Promise.all([
         deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }),
         deduplicatedGet<Envelope<Row[]>>("/batches", {
-          params: { batchStatus: "ACTIVE", page: 1, limit: 1 },
+          params: { effectiveStatus: "ACTIVE", page: 1, limit: 1 },
         }),
         listAll("/batches").catch(() => null),
       ]);
@@ -187,7 +187,7 @@ export function BatchesPage() {
       search: term || undefined,
       institutionId: institutionFilter || undefined,
       courseId: courseFilter || undefined,
-      batchStatus: statusFilter || undefined,
+      effectiveStatus: statusFilter || undefined,
     },
     page,
     pageSize,
@@ -328,7 +328,7 @@ export function BatchesPage() {
       minWidth: 108,
       maxWidth: 132,
       flex: 0.85,
-      cell: (row) => <StatusBadge status={row.status} showDot />,
+      cell: (row) => <StatusBadge status={String(row.effectiveStatus ?? row.status ?? "")} showDot />,
     },
   ];
 

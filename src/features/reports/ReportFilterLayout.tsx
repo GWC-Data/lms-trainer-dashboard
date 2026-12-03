@@ -25,7 +25,7 @@ export const toAcademicBatch = (row: Row): AcademicBatch => ({
   id: String(row.id ?? ""),
   name: String(row.name ?? "Batch"),
   code: String(row.code ?? ""),
-  status: String(row.status ?? "").toUpperCase(),
+  status: String(row.effectiveStatus ?? row.status ?? "").toUpperCase(),
   startDate: String(row.startDate ?? ""),
   endDate: String(row.endDate ?? ""),
   institutionId: String(row.institutionId ?? ""),
