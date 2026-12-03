@@ -6,12 +6,15 @@ import { TrainerDashboardData } from "@/services/types/trainerDashboard.types";
 import { ApiErrorInfo, ApiStateStatus } from "@/services/types/common.types";
 import { categorizeApiError } from "@/services/api/apiClient";
 
+export const ALL_INSTITUTIONS = "ALL";
+
 export interface TrainerDashboardState {
   data: TrainerDashboardData | null;
   status: ApiStateStatus;
   error: ApiErrorInfo | null;
   lastFetched: number | null;
   isRefreshing: boolean;
+  selectedInstitutionId: string;
 }
 
 const initialState: TrainerDashboardState = {
@@ -20,10 +23,9 @@ const initialState: TrainerDashboardState = {
   error: null,
   lastFetched: null,
   isRefreshing: false,
+  selectedInstitutionId: ALL_INSTITUTIONS,
 };
 
-// Any successful write makes the cached dashboard (sessions, attendance, evaluations) stale, so the next visit to the
-// dashboard fetches again instead of showing figures from before the write. Reads alone never set this.
 let dashboardStale = false;
 if (typeof window !== "undefined") onDataChanged(() => { dashboardStale = true; });
 
@@ -36,7 +38,6 @@ export const fetchTrainerDashboardThunk = createAsyncThunk<
   async (force = false, { getState, rejectWithValue }) => {
     const state = (getState() as { trainerDashboard: TrainerDashboardState }).trainerDashboard;
 
-    // Return cached data if not forcing and already successfully fetched within 60 seconds
     if (!force && !dashboardStale && state.data && state.status === "SUCCESS" && state.lastFetched) {
       const now = Date.now();
       if (now - state.lastFetched < 60000) {
@@ -57,7 +58,6 @@ export const fetchTrainerDashboardThunk = createAsyncThunk<
     }
   },
   {
-    // A request already in flight (React Strict Mode runs effects twice; two components may ask) is not repeated.
     condition: (force, { getState }) => {
       const state = (getState() as { trainerDashboard: TrainerDashboardState }).trainerDashboard;
       return Boolean(force) || state.status !== "LOADING";
@@ -75,11 +75,14 @@ export const trainerDashboardSlice = createSlice({
       state.error = null;
       state.lastFetched = null;
       state.isRefreshing = false;
+      state.selectedInstitutionId = ALL_INSTITUTIONS;
+    },
+    setSelectedInstitutionId: (state, action: PayloadAction<string>) => {
+      state.selectedInstitutionId = action.payload || ALL_INSTITUTIONS;
     },
   },
   extraReducers: (builder) => {
     builder
-      // The cached dashboard belongs to the signed-in user: any end of session drops it.
       .addCase(clearSession, () => initialState)
       .addCase(fetchTrainerDashboardThunk.pending, (state, action) => {
         const isForceRefresh = Boolean(action.meta.arg);
@@ -113,5 +116,5 @@ export const trainerDashboardSlice = createSlice({
   },
 });
 
-export const { clearTrainerDashboard } = trainerDashboardSlice.actions;
+export const { clearTrainerDashboard, setSelectedInstitutionId } = trainerDashboardSlice.actions;
 export default trainerDashboardSlice.reducer;

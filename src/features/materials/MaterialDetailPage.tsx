@@ -176,27 +176,27 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
   const description = material.description ? String(material.description).trim() : "";
 
   return (
-    <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-4 pb-2 lg:pb-0")}>
+    <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-2.5 pb-2 lg:pb-0")}>
       {/* Compact Page Header */}
-      <div className="flex shrink-0 flex-col gap-2">
+      <div className="flex shrink-0 flex-col gap-1.5">
         {back}
 
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
                 aria-hidden="true"
               >
                 <TypeIcon className="h-4 w-4" />
               </span>
-              <h1 className="min-w-0 break-words text-[22px] font-semibold leading-[28px] tracking-[-0.015em] text-[#142B49]">
+              <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">
                 {rawTitle}
               </h1>
               {material.status ? <StatusBadge status={material.status} showDot /> : null}
             </div>
             {description ? (
-              <p className="mt-1 max-w-3xl whitespace-pre-wrap break-words text-[13.5px] font-normal leading-[1.5] text-[#64748B]">
+              <p className="mt-0.5 max-w-3xl line-clamp-2 whitespace-pre-wrap break-words text-[12.5px] font-normal leading-[1.45] text-[#64748B]" title={description}>
                 {description}
               </p>
             ) : null}
@@ -268,7 +268,7 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
 
       {/* Compact Structured Metadata Strip */}
       {info.length > 0 && (
-        <dl className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-2.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3.5 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-8 lg:gap-y-2">
+        <dl className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-1.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-8 lg:gap-y-1.5">
           {info.map(({ label, value, wide }) => (
             <div
               key={label}
@@ -277,9 +277,9 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
                 wide ? "lg:min-w-[140px] lg:flex-[1.25_1_0%]" : "lg:min-w-[84px] lg:flex-[0.65_0_auto]"
               )}
             >
-              <dt className="text-[12px] font-normal leading-4 text-[#64748B]">{label}</dt>
+              <dt className="text-[11.5px] font-normal leading-4 text-[#64748B]">{label}</dt>
               <dd
-                className="mt-0.5 break-words text-[13.5px] font-medium leading-5 text-[#142B49]"
+                className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]"
                 title={value}
               >
                 {value}
@@ -292,7 +292,7 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
       {/* Full-Remaining-Height Document Reading Workspace */}
       <section
         aria-label={rawTitle}
-        className="flex min-h-[460px] min-w-0 flex-1 flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white lg:min-h-0"
+        className="flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white"
         data-kind={kind}
       >
         <MaterialViewer material={material} asset={asset} hideTitle hideHeaderActions />

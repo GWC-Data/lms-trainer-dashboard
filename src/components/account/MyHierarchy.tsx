@@ -2,17 +2,27 @@
 
 import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import {
+  Building2,
+  Check,
+  ChevronsUpDown,
   Landmark,
   Layers,
-  MapPin,
   RefreshCw,
   School,
-  ShieldCheck,
   UserCheck,
   Waypoints,
 } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Button } from "@/components/ui/Button";
-import { DropdownSelect } from "@/components/ui/Select";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
@@ -95,19 +105,6 @@ function dedupeBranches(rawBranches: HierarchyBranch[] | undefined): HierarchyBr
   });
 }
 
-/**
- * "My organisational hierarchy" (Account Settings -> Hierarchy), drawn from GET /hierarchy/mine.
- *
- * One node list feeds a horizontal workflow, or a vertical flow when the horizontal one cannot fit. The layout is
- * chosen automatically from the real width of the content area (ResizeObserver), so it is right with the sidebar open
- * or collapsed. Switching institution never refetches: every institution branch arrives in one response.
- * Organisational ancestry (solid connectors) is kept apart from the trainer's teaching assignments (dashed, labelled):
- * a trainer is assigned to batches and does not own courses or batches.
- *
- * Motion: short CSS-only reveals (opacity + 6px rise, stroke/line draw) in hierarchy order, defined below and switched
- * off under prefers-reduced-motion. No animation library.
- */
-
 type Icon = ComponentType<{ className?: string }>;
 type Tone = "platform" | "org" | "category" | "institution" | "you";
 
@@ -116,48 +113,37 @@ interface PathNode {
   level: string;
   name: string;
   meta?: string;
-  icon: Icon;
+  icon?: Icon;
   tone: Tone;
 }
 
 const MOTION_CSS = `
-@keyframes hx-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes hx-pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes hx-rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 @keyframes hx-draw{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes hx-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-@keyframes hx-fade{from{opacity:0}to{opacity:1}}
-.hx-rise{animation:hx-rise 300ms ease-out both}
-.hx-pop{animation:hx-pop 340ms ease-out both}
-.hx-draw{transform-origin:left center;animation:hx-draw 260ms ease-out both}
-.hx-grow{transform-origin:top center;animation:hx-grow 260ms ease-out both}
-.hx-fade{animation:hx-fade 250ms ease-out both}
-@media (prefers-reduced-motion: reduce){.hx-rise,.hx-pop,.hx-draw,.hx-grow,.hx-fade{animation:none}}
+.hx-rise{animation:hx-rise 220ms ease-out both}
+.hx-draw{transform-origin:left center;animation:hx-draw 200ms ease-out both}
+.hx-grow{transform-origin:top center;animation:hx-grow 200ms ease-out both}
+@media (prefers-reduced-motion: reduce){.hx-rise,.hx-draw,.hx-grow{animation:none}}
 `;
 
-const STEP = 70; // ms between nodes
+const STEP = 55;
 const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 
-const TONES: Record<Tone, { band: string; icon: string; box: string }> = {
-  platform: { band: "bg-[#F1F5F9] text-[#475569]", icon: "bg-[#142B49] text-white", box: "border-[#D5DCE6]" },
-  org: { band: "bg-amber-50 text-amber-800", icon: "bg-amber-100 text-amber-800", box: "border-amber-200/80" },
-  category: { band: "bg-[#F1F5F9] text-[#475569]", icon: "bg-[#EEF2F6] text-[#475569]", box: "border-[#E2E8F0]" },
-  institution: { band: "bg-emerald-50 text-emerald-700", icon: "bg-emerald-100 text-emerald-700", box: "border-emerald-200/80" },
-  you: { band: "bg-[#DE896A] text-white", icon: "bg-[#FDE8DF] text-[#B85C3E]", box: "border-[#DE896A] shadow-[0_2px_10px_-4px_rgba(222,137,106,0.55)]" },
-};
+const NODE_MIN = 158;
+const NODE_MAX = 224;
+const LINK = 32;
+const CANVAS_PAD = 20;
 
-const GRID_BG: CSSProperties = {
-  backgroundImage: "radial-gradient(#EDF0F4 1px, transparent 1px)",
-  backgroundSize: "18px 18px",
-};
+const buildHierarchyPath = (
+  branch: HierarchyBranch,
+  trainerName: string,
+  platformName: string
+): PathNode[] => {
+  const nodes: PathNode[] = [
+    { key: "platform", level: "Platform", name: platformName, tone: "platform" },
+  ];
 
-// Horizontal geometry (px)
-const NODE_MIN = 150;
-const NODE_MAX = 204;
-const LINK = 36;
-const CANVAS_PAD = 28;
-
-const pathFor = (branch: HierarchyBranch, trainerName: string, platformName: string): PathNode[] => {
-  const nodes: PathNode[] = [{ key: "platform", level: "Platform", name: platformName, icon: ShieldCheck, tone: "platform" }];
   if (branch.organizations.length > 0) {
     branch.organizations.forEach((org, index) =>
       nodes.push({
@@ -169,9 +155,15 @@ const pathFor = (branch: HierarchyBranch, trainerName: string, platformName: str
       })
     );
   } else {
-    // No organisation record exists above an independent institution; this node names that branch, it is not a record.
-    nodes.push({ key: "independent", level: "Branch", name: "Independent institutions", icon: Waypoints, tone: "org" });
+    nodes.push({
+      key: "independent",
+      level: "Branch",
+      name: "Independent institutions",
+      icon: Waypoints,
+      tone: "org",
+    });
   }
+
   branch.categories.forEach((category, index) =>
     nodes.push({
       key: `cat-${category.code}`,
@@ -181,6 +173,7 @@ const pathFor = (branch: HierarchyBranch, trainerName: string, platformName: str
       tone: "category",
     })
   );
+
   nodes.push({
     key: "institution",
     level: "Institution",
@@ -189,49 +182,85 @@ const pathFor = (branch: HierarchyBranch, trainerName: string, platformName: str
     icon: School,
     tone: "institution",
   });
-  nodes.push({ key: "you", level: "You are here", name: trainerName, meta: "Trainer", icon: UserCheck, tone: "you" });
+
+  nodes.push({
+    key: "you",
+    level: "You are here",
+    name: trainerName,
+    meta: "Trainer",
+    icon: UserCheck,
+    tone: "you",
+  });
+
   return nodes;
 };
 
-/** Compact node: a level band on top (the trainer's band reads "You are here"), then icon + name on one row. */
+/** Compact node card with consistent height, alignment, brand highlight on current trainer node, and TeqCertify logo on Platform node. */
 function NodeCard({ node, index }: { node: PathNode; index: number }) {
-  const t = TONES[node.tone];
+  const isYou = node.tone === "you";
+  const isPlatform = node.tone === "platform";
   const Glyph = node.icon;
-  const you = node.tone === "you";
+
   return (
     <div
-      aria-current={you ? "location" : undefined}
+      aria-current={isYou ? "location" : undefined}
       style={delay(index * STEP)}
       className={cn(
-        "flex w-full flex-col overflow-hidden rounded-[8px] border bg-white",
-        you ? "hx-pop" : "hx-rise",
-        t.box
+        "hx-rise flex w-full flex-col overflow-hidden rounded-[8px] border bg-white",
+        isYou ? "border-[#DE896A] bg-[#FFFCFB]" : "border-[#E5E7EB]"
       )}
     >
-      <p className={cn("px-3 py-1 text-[11px] font-medium uppercase leading-4 tracking-wide", t.band)}>{node.level}</p>
-      <div className="flex flex-1 items-center gap-2.5 px-3 py-2.5">
-        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", t.icon)}>
-          <Glyph className="h-4 w-4" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 text-left">
-          <p className="break-words text-[13px] font-semibold leading-[17px] text-[#142B49]">{node.name}</p>
-          {node.meta && <p className="break-words text-[12px] leading-4 text-[#64748B]">{node.meta}</p>}
-        </div>
+      <div
+        className={cn(
+          "border-b px-3 py-1.5 text-[11px] font-medium uppercase leading-4 tracking-[0.04em]",
+          isYou
+            ? "border-[#DE896A]/25 bg-[#FDF3F0] text-[#8C4438]"
+            : "border-[#F1F5F9] bg-[#F8FAFC] text-[#64748B]"
+        )}
+      >
+        {node.level}
+      </div>
+
+      <div className="flex flex-1 items-center gap-2.5 px-3 py-3">
+        {isPlatform ? (
+          <div className="flex min-w-0 flex-1 items-center">
+            <BrandLogo height={22} />
+            <span className="sr-only">{node.name}</span>
+          </div>
+        ) : (
+          <>
+            {Glyph && (
+              <span
+                className={cn(
+                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px]",
+                  isYou ? "bg-[#FDF3F0] text-[#DE896A]" : "bg-[#F1F5F9] text-[#475569]"
+                )}
+              >
+                <Glyph className="h-4 w-4" aria-hidden="true" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1 text-left">
+              <p className="break-words text-[13px] font-semibold leading-[18px] text-[#142B49]">
+                {node.name}
+              </p>
+              {node.meta && (
+                <p className="mt-0.5 break-words text-[12px] font-normal leading-4 text-[#64748B]">
+                  {node.meta}
+                </p>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-/** Horizontal connector: connection dot, a line that draws left to right, and an arrowhead. */
 function LinkH({ index }: { index: number }) {
   return (
     <li aria-hidden="true" className="flex shrink-0 items-center self-center" style={{ width: LINK }}>
-      <span className="hx-fade h-1.5 w-1.5 shrink-0 rounded-full border border-[#94A3B8] bg-white" style={delay(index * STEP + 120)} />
-      <span className="hx-draw h-px flex-1 bg-[#CBD5E1]" style={delay(index * STEP + 140)} />
-      <span
-        className="hx-fade h-0 w-0 shrink-0 border-y-[4px] border-l-[6px] border-y-transparent border-l-[#94A3B8]"
-        style={delay(index * STEP + 300)}
-      />
+      <span className="hx-draw h-px flex-1 bg-[#CBD5E1]" style={delay(index * STEP + 90)} />
+      <span className="h-0 w-0 shrink-0 border-y-[4px] border-l-[5px] border-y-transparent border-l-[#94A3B8]" />
     </li>
   );
 }
@@ -239,20 +268,107 @@ function LinkH({ index }: { index: number }) {
 function LinkV({ index }: { index: number }) {
   return (
     <li aria-hidden="true" className="flex flex-col items-center">
-      <span className="hx-grow h-3 w-px bg-[#CBD5E1]" style={delay(index * STEP + 120)} />
-      <span
-        className="hx-fade h-0 w-0 border-x-[4px] border-t-[6px] border-x-transparent border-t-[#94A3B8]"
-        style={delay(index * STEP + 300)}
-      />
+      <span className="hx-grow h-3.5 w-px bg-[#CBD5E1]" style={delay(index * STEP + 90)} />
+      <span className="h-0 w-0 border-x-[4px] border-t-[5px] border-x-transparent border-t-[#94A3B8]" />
     </li>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
+function InstitutionSelector({
+  branches,
+  active,
+  onSelect,
+}: {
+  branches: HierarchyBranch[];
+  active: HierarchyBranch;
+  onSelect: (institutionId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
 
-export function MyHierarchy({ trainerName, platformName = "TeqCertify" }: { trainerName: string; platformName?: string }) {
+  if (branches.length <= 1) {
+    return (
+      <div
+        className="flex min-h-9 max-w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-[13px] font-medium text-[#142B49] sm:max-w-[400px]"
+        title={active.institution.name}
+      >
+        <Building2 className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+        <span className="break-words leading-[18px]">{active.institution.name}</span>
+      </div>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label="Select assigned institution"
+          className="h-9 min-w-[240px] max-w-full justify-between gap-2 rounded-[6px] border-[#E5E7EB] bg-white px-3 text-[13px] font-medium text-[#142B49] hover:bg-[#F8FAFC] sm:max-w-[340px]"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Building2 className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+            <span className="truncate">{active.institution.name}</span>
+          </span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[340px] p-0">
+        <Command>
+          <CommandInput placeholder="Search institutions..." />
+          <CommandList>
+            <CommandEmpty>No institution found.</CommandEmpty>
+            <CommandGroup>
+              {branches.map((branch) => {
+                const isSelected = branch.institution.id === active.institution.id;
+                const label = branch.institution.district
+                  ? `${branch.institution.name} ${branch.institution.district}`
+                  : branch.institution.name;
+                return (
+                  <CommandItem
+                    key={branch.institution.id}
+                    value={label}
+                    onSelect={() => {
+                      onSelect(branch.institution.id);
+                      setOpen(false);
+                    }}
+                    className="flex items-start justify-between gap-2 px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
+                        {branch.institution.name}
+                      </p>
+                      {branch.institution.district && (
+                        <p className="text-[11.5px] text-[#64748B]">{branch.institution.district}</p>
+                      )}
+                    </div>
+                    <Check
+                      className={cn(
+                        "mt-0.5 h-4 w-4 shrink-0 text-[#DE896A]",
+                        isSelected ? "opacity-100" : "opacity-0"
+                      )}
+                      aria-hidden="true"
+                    />
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function MyHierarchy({
+  trainerName,
+  platformName = "TeqCertify",
+}: {
+  trainerName: string;
+  platformName?: string;
+}) {
   const [state, setState] = useState<{ data: MyHierarchyData | null; error: string; loading: boolean }>({
     data: null,
     error: "",
@@ -272,13 +388,16 @@ export function MyHierarchy({ trainerName, platformName = "TeqCertify" }: { trai
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
-          setState({ data: null, error: apiErrorMessage(cause, "Your organisational hierarchy could not be loaded."), loading: false });
+          setState({
+            data: null,
+            error: apiErrorMessage(cause, "Your organisational hierarchy could not be loaded."),
+            loading: false,
+          });
         }
       });
     return () => controller.abort();
   }, [tick]);
 
-  // Real content width (not the viewport): correct whether the sidebar is open or collapsed.
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -288,130 +407,122 @@ export function MyHierarchy({ trainerName, platformName = "TeqCertify" }: { trai
     return () => observer.disconnect();
   }, []);
 
-  // One branch per institution, deduplicated strictly by institutionId, courseId and batchId.
-  // Automatically selects the first valid institution when no selection is active.
   const branches = useMemo(() => dedupeBranches(state.data?.branches), [state.data?.branches]);
   const active = branches.find((b) => b.institution.id === selected) ?? branches[0];
-  const nodes = useMemo(() => (active ? pathFor(active, trainerName, platformName) : []), [active, trainerName, platformName]);
+  const nodes = useMemo(
+    () => (active ? buildHierarchyPath(active, trainerName, platformName) : []),
+    [active, trainerName, platformName]
+  );
 
-  // Horizontal when every node fits at NODE_MIN or wider; otherwise vertical, automatically.
   const innerWidth = Math.max(0, width - 2 * CANVAS_PAD - 2);
-  const nodeWidth = nodes.length > 0 ? Math.floor((innerWidth - (nodes.length - 1) * LINK) / nodes.length) : 0;
-  const horizontal = nodes.length > 0 && width > 0 && nodeWidth >= NODE_MIN;
+  const nodeWidth =
+    nodes.length > 0 ? Math.floor((innerWidth - (nodes.length - 1) * LINK) / nodes.length) : 0;
+  const horizontal = nodes.length > 0 && width >= 640 && nodeWidth >= NODE_MIN;
   const nodeW = Math.min(NODE_MAX, Math.max(NODE_MIN, nodeWidth));
 
-  const institutionPicker = active ? (
-    <div className="flex items-center gap-2">
-      <span className="hidden text-[12px] text-[#64748B] md:inline">Assigned institution</span>
-      {branches.length > 1 ? (
-        <div className="w-[220px] sm:w-[280px]" title={active.institution.name}>
-          <DropdownSelect
-            aria-label="Assigned institution"
-            value={active.institution.id}
-            onValueChange={(val) => val && setSelected(val)}
-            options={branches.map((b) => ({ value: b.institution.id, label: b.institution.name }))}
-            className="h-9 rounded-[6px] text-[13px]"
-          />
-        </div>
-      ) : (
-        <div
-          className="flex h-9 max-w-[280px] items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49]"
-          title={active.institution.name}
-        >
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-          <span className="truncate">{active.institution.name}</span>
-        </div>
-      )}
-    </div>
-  ) : null;
-
   return (
-    <section ref={root} aria-labelledby="my-hierarchy-title" className="min-w-0">
+    <section ref={root} aria-labelledby="my-hierarchy-title" className="min-w-0 space-y-5">
       <style>{MOTION_CSS}</style>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h2 id="my-hierarchy-title" className="text-[16px] font-semibold leading-[22px] text-[#142B49]">
             My organisational hierarchy
           </h2>
-          <p className="mt-0.5 text-[12.5px] text-[#64748B]">
-            Where you sit in the organisation, based on your current batch assignments. Read-only.
+          <p className="mt-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
+            Reporting path derived from your active batch assignments.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {institutionPicker}
+
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {active && (
+            <InstitutionSelector
+              branches={branches}
+              active={active}
+              onSelect={(id) => setSelected(id)}
+            />
+          )}
           {!state.loading && (
             <Button
               type="button"
               variant="outline"
               size="icon"
-              className="h-9 w-9 shrink-0"
+              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB]"
               onClick={() => setTick((n) => n + 1)}
               aria-label="Refresh hierarchy"
             >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <RefreshCw className="h-4 w-4 text-[#475569]" aria-hidden="true" />
             </Button>
           )}
         </div>
       </div>
 
-      <div className="mt-3">
-        {state.loading ? (
-          <div className="space-y-2 rounded-[8px] border border-[#E5E7EB] bg-white p-4" role="status" aria-label="Loading hierarchy">
-            <Skeleton className="h-20 w-full rounded-[8px]" />
-            <Skeleton className="h-32 w-full rounded-[8px]" />
+      {state.loading ? (
+        <div
+          className="space-y-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4"
+          role="status"
+          aria-label="Loading hierarchy"
+        >
+          <Skeleton className="h-24 w-full rounded-[8px]" />
+          <Skeleton className="h-32 w-full rounded-[8px]" />
+        </div>
+      ) : state.error ? (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2 rounded-[8px] border border-[#E5E7EB] bg-white p-4"
+        >
+          <p className="text-[13px] text-destructive">{state.error}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+            Try again
+          </Button>
+        </div>
+      ) : !active ? (
+        <div className="flex flex-col items-center rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-8 text-center">
+          <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]">
+            <Waypoints className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <p className="text-[14px] font-semibold text-[#142B49]">No batch assignments yet</p>
+          <p className="mt-1 max-w-md text-[12.5px] text-[#64748B]">
+            Your organisational path appears once you are assigned to a batch.
+          </p>
+        </div>
+      ) : (
+        <div key={active.institution.id} className="space-y-5">
+          <div className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:p-5">
+            {horizontal ? (
+              <ol
+                aria-label={`Organisational path to ${active.institution.name}`}
+                className="flex items-stretch justify-center"
+              >
+                {nodes.flatMap((node, index) => {
+                  const item = (
+                    <li key={node.key} style={{ width: nodeW }} className="flex min-w-0">
+                      <NodeCard node={node} index={index} />
+                    </li>
+                  );
+                  return index === 0 ? [item] : [<LinkH key={`l-${node.key}`} index={index - 1} />, item];
+                })}
+              </ol>
+            ) : (
+              <ol
+                aria-label={`Organisational path to ${active.institution.name}`}
+                className="mx-auto flex w-full max-w-[340px] flex-col items-stretch"
+              >
+                {nodes.flatMap((node, index) => {
+                  const item = (
+                    <li key={node.key} className="flex min-w-0">
+                      <NodeCard node={node} index={index} />
+                    </li>
+                  );
+                  return index === 0 ? [item] : [<LinkV key={`l-${node.key}`} index={index - 1} />, item];
+                })}
+              </ol>
+            )}
           </div>
-        ) : state.error ? (
-          <div role="alert" className="flex flex-col items-start gap-2 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-            <p className="text-[13px] text-destructive">{state.error}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
-              Try again
-            </Button>
-          </div>
-        ) : !active ? (
-          <div className="flex flex-col items-center rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-8 text-center">
-            <Waypoints className="mb-2 h-6 w-6 text-[#DE896A]" aria-hidden="true" />
-            <p className="text-[14px] font-medium text-[#142B49]">No batch assignments yet</p>
-            <p className="mt-1 max-w-md text-[12.5px] text-[#64748B]">
-              Your place in the organisation appears here once you are assigned to a batch.
-            </p>
-          </div>
-        ) : (
-          // Re-keyed per institution so only that institution's path and assignments are ever rendered (no stale
-          // data from the previous selection) and the reveal replays. Everything is already loaded: no refetch.
-          <div key={active.institution.id} className="space-y-4">
-            <div
-              className="rounded-[8px] border border-[#E5E7EB] bg-[#FCFCFD] px-4 pb-6 pt-6 sm:px-7"
-              style={GRID_BG}
-            >
-              {horizontal ? (
-                <ol aria-label={`Organisational path to ${active.institution.name}`} className="flex items-stretch justify-center">
-                  {nodes.flatMap((node, index) => {
-                    const item = (
-                      <li key={node.key} style={{ width: nodeW }} className="flex">
-                        <NodeCard node={node} index={index} />
-                      </li>
-                    );
-                    return index === 0 ? [item] : [<LinkH key={`l-${node.key}`} index={index - 1} />, item];
-                  })}
-                </ol>
-              ) : (
-                <ol aria-label={`Organisational path to ${active.institution.name}`} className="mx-auto flex w-full max-w-[320px] flex-col items-stretch">
-                  {nodes.flatMap((node, index) => {
-                    const item = (
-                      <li key={node.key} className="flex">
-                        <NodeCard node={node} index={index} />
-                      </li>
-                    );
-                    return index === 0 ? [item] : [<LinkV key={`l-${node.key}`} index={index - 1} />, item];
-                  })}
-                </ol>
-              )}
-            </div>
 
-            <TeachingAssignments branch={active} />
-          </div>
-        )}
-      </div>
+          <TeachingAssignments branch={active} />
+        </div>
+      )}
     </section>
   );
 }

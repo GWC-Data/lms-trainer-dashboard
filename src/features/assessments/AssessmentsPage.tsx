@@ -1,6 +1,7 @@
 "use client";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   ClipboardList,
@@ -9,6 +10,7 @@ import {
   FileEdit,
   FileText,
   ListChecks,
+  Eye,
   Pencil,
   PencilLine,
   Plus,
@@ -114,6 +116,7 @@ const windowTooltip = (row: Row, kind: AssessmentKind) => {
 
 export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const copy = COPY[kind];
+  const router = useRouter();
   const isQuiz = kind === "QUIZ";
   const isAssignment = kind === "ASSIGNMENT";
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
@@ -319,6 +322,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     setBusyId(targetId);
     try {
       await mutate("put", `/assessments/${encodeURIComponent(targetId)}`, { status: "PUBLISHED" });
+      // The open question paper holds a copy of the row: flip it so it turns read-only without a refresh.
+      setQuestionsFor((current) => (current && String(current.id) === targetId ? { ...current, status: "PUBLISHED" } : current));
+      list.reload();
       toast.success(`${copy.title.slice(0, -1)} published.`);
       setPublishTarget(null);
     } catch (cause) {
@@ -616,6 +622,10 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           canCreate ? (
             <Button
               onClick={() => {
+                if (isQuiz) {
+                  router.push("/trainer/quizzes/create");
+                  return;
+                }
                 setEditing(null);
                 setFormOpen(true);
               }}
@@ -741,6 +751,10 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             <Button
               size="sm"
               onClick={() => {
+                if (isQuiz) {
+                  router.push("/trainer/quizzes/create");
+                  return;
+                }
                 setEditing(null);
                 setFormOpen(true);
               }}
@@ -816,17 +830,38 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
                   </DropdownMenuItem>
                 )}
 
-                {canUpdate && (
+                {isQuiz ? (
                   <DropdownMenuItem
                     className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
                     onSelect={() => {
-                      setEditing(row);
-                      setFormOpen(true);
+                      router.push(`/trainer/quizzes/${encodeURIComponent(id)}/edit`);
                     }}
                   >
-                    <Pencil className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                    <span>Edit {copy.noun}</span>
+                    {canUpdate && row.status === "DRAFT" ? (
+                      <>
+                        <Pencil className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                        <span>Edit {copy.noun}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                        <span>View {copy.noun}</span>
+                      </>
+                    )}
                   </DropdownMenuItem>
+                ) : (
+                  canUpdate && (
+                    <DropdownMenuItem
+                      className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
+                      onSelect={() => {
+                        setEditing(row);
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Pencil className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>Edit {copy.noun}</span>
+                    </DropdownMenuItem>
+                  )
                 )}
 
                 {canPublishDraft && (
@@ -870,6 +905,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             lockSection
             parentId={String(questionsFor.id)}
             assessmentTitle={String(questionsFor.title ?? "")}
+            questionsReadOnly={String(questionsFor.status ?? "") !== "DRAFT"}
+            assessmentNoun={isAssignment ? "Assignment" : "Quiz"}
             title="Question paper"
             subtitle={isAssignment ? "Each question carries its own marks" : "Marks add up to the total"}
             createLabel="Add question"
@@ -998,7 +1035,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         </section>
       )}
 
-      <AssessmentForm kind={kind} row={editing} open={formOpen} onClose={() => setFormOpen(false)} />
+      {isAssignment && (
+        <AssessmentForm kind={kind} row={editing} open={formOpen} onClose={() => setFormOpen(false)} />
+      )}
 
       <Dialog
         open={Boolean(reviewing)}

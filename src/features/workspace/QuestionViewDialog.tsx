@@ -30,6 +30,7 @@ interface QuestionViewDialogProps {
   question: Row | null;
   assessmentTitle?: string;
   canUpdate: boolean;
+  assessmentNoun?: string;
   onClose: () => void;
   onEdit: (question: Row) => void;
 }
@@ -39,6 +40,7 @@ export function QuestionViewDialog({
   question,
   assessmentTitle,
   canUpdate,
+  assessmentNoun = 'Assessment',
   onClose,
   onEdit,
 }: QuestionViewDialogProps) {
@@ -65,7 +67,7 @@ export function QuestionViewDialog({
             Question details
           </DialogTitle>
           <DialogDescription className="mt-0.5 truncate text-[12px] font-normal text-[#64748B]">
-            {assessmentTitle?.trim() || 'Assessment question preview'}
+            {assessmentTitle?.trim() || `${assessmentNoun} question preview`}
           </DialogDescription>
         </DialogHeader>
 

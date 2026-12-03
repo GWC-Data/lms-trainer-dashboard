@@ -16,6 +16,7 @@ export interface Column<T = Row> {
   minWidth?: number;
   maxWidth?: number;
   flex?: number;
+  pinned?: "left" | "right";
   tooltipValue?: (row: T) => string | undefined;
 }
 
@@ -60,6 +61,10 @@ function withColumnDefaults<T>(col: Column<T>): SharedGridColumn<T> {
   const isRight = col.align === "right";
   const isCompact = isRight || COMPACT_KEYS.has(col.key);
   const isWide = WIDE_KEYS.has(col.key);
+
+  if (col.width !== undefined) {
+    return col;
+  }
 
   return {
     ...col,

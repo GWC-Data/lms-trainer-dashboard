@@ -9,7 +9,7 @@ import {
   Boxes,
   FileText,
   ClipboardList,
-  // PencilLine, // used by the disabled Assignments menu item
+  PencilLine,
   Layers,
   Calendar as CalendarIcon,
   UserCheck,
@@ -67,8 +67,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: "Assessment",
     items: [
       { href: "/trainer/quizzes", label: "Quizzes", icon: ClipboardList },
-      // Assignments temporarily disabled; uncomment this line (and PencilLine in the icon import) to re-enable.
-      // { href: "/trainer/assignments", label: "Assignments", icon: PencilLine },
+      { href: "/trainer/assignments", label: "Assignments", icon: PencilLine },
     ],
   },
   {

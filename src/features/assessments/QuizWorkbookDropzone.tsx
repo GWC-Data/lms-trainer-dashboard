@@ -12,19 +12,21 @@ interface QuizWorkbookDropzoneProps {
   file: File | null;
   disabled?: boolean;
   error?: string;
+  /** Compact summary appended beside file size (e.g. "7 questions · 7 marks"). */
+  summaryMeta?: string;
   onFileSelected: (file: File) => void;
   onError: (message: string) => void;
   onRemove: () => void;
 }
 
 /**
- * Compact .xlsx workbook upload control for Step 2 of the Create Quiz modal.
- * Does not render a success state prior to backend submission.
+ * Compact .xlsx workbook upload control for Step 2 of the Create Quiz flow.
  */
 export function QuizWorkbookDropzone({
   file,
   disabled = false,
   error,
+  summaryMeta,
   onFileSelected,
   onError,
   onRemove,
@@ -91,29 +93,32 @@ export function QuizWorkbookDropzone({
               ? "border-[#DE896A] bg-[#FDF3F0]"
               : error
                 ? "border-destructive/50 bg-destructive/5"
-                : "border-[#E5E7EB] bg-[#FAFAFA]"
+                : "border-[#E5E7EB] bg-[#F8FAFC]"
           )}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <FileSpreadsheet className="h-5 w-5 shrink-0 text-[#DE896A]" aria-hidden="true" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-white text-[#DE896A]">
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            </span>
             <div className="min-w-0">
               <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]" title={file.name}>
                 {file.name}
               </p>
               <p className="text-[12px] font-normal leading-4 text-[#64748B] tabular-nums">
                 {formatFileSize(file.size)}
+                {summaryMeta ? ` · ${summaryMeta}` : ""}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               type="button"
               variant="outline"
               size="sm"
               disabled={disabled}
               onClick={openPicker}
-              className="h-7 rounded-[6px] px-2.5 text-[12px] font-medium text-[#142B49]"
+              className="h-8 rounded-[6px] bg-white px-2.5 text-[12px] font-medium text-[#142B49]"
             >
               <RefreshCw className="mr-1 h-3 w-3" aria-hidden="true" />
               Replace
@@ -127,7 +132,7 @@ export function QuizWorkbookDropzone({
                 if (inputRef.current) inputRef.current.value = "";
                 onRemove();
               }}
-              className="h-7 rounded-[6px] px-2 text-[12px] font-medium text-[#64748B] hover:bg-red-50 hover:text-red-600"
+              className="h-8 rounded-[6px] px-2.5 text-[12px] font-medium text-[#64748B] hover:bg-red-50 hover:text-red-600"
             >
               <Trash2 className="mr-1 h-3 w-3" aria-hidden="true" />
               Remove
@@ -149,34 +154,32 @@ export function QuizWorkbookDropzone({
           }}
           onDrop={handleDrop}
           className={cn(
-            "group flex min-h-[100px] w-full cursor-pointer flex-col items-center justify-center rounded-[8px] border border-dashed px-4 py-4 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60",
+            "group flex min-h-[80px] w-full cursor-pointer items-center justify-center gap-3 rounded-[8px] border border-dashed px-4 py-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60",
             isDragOver
               ? "border-[#DE896A] bg-[#FDF3F0]"
               : error
                 ? "border-destructive/60 bg-destructive/5"
-                : "border-[#CBD5E1] bg-[#FAFAFA] hover:border-[#DE896A]/70 hover:bg-[#FFF8F5]"
+                : "border-[#CBD5E1] bg-[#F8FAFC]/60 hover:border-[#94A3B8] hover:bg-[#F8FAFC]"
           )}
         >
-          <FileSpreadsheet
+          <span
             className={cn(
-              "h-6 w-6 transition-colors duration-150",
-              isDragOver ? "text-[#DE896A]" : "text-[#64748B] group-hover:text-[#DE896A]"
+              "flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border transition-colors",
+              isDragOver ? "border-[#F5D0C5] bg-white text-[#DE896A]" : "border-[#E5E7EB] bg-white text-[#64748B]"
             )}
-            aria-hidden="true"
-          />
-          <p className="mt-1.5 text-[13px] font-medium leading-[18px] text-[#142B49]">
-            Choose a file or drag and drop
-          </p>
-          <p className="mt-0.5 text-[12px] font-normal leading-4 text-[#64748B]">
-            Excel (.xlsx) · Maximum 10 MB
-          </p>
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-[#142B49]">
+              Drop your `.xlsx` file here, or{" "}
+              <span className="font-semibold text-[#142B49] underline underline-offset-2">browse</span>
+            </span>
+            <span className="block text-[12px] leading-4 text-[#64748B]">
+              Uses official quiz template · Max {formatFileSize(MAX_QUIZ_FILE_BYTES)}
+            </span>
+          </span>
         </button>
-      )}
-
-      {error && (
-        <p role="alert" className="text-[12px] font-medium text-destructive">
-          {error}
-        </p>
       )}
     </div>
   );

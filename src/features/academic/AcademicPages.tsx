@@ -9,7 +9,6 @@ import {
   SearchX,
   Users,
 } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
@@ -18,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
-import { humanize } from "@/components/data/StatusBadge";
+import { StatusBadge } from "@/components/data/StatusBadge";
 import { useListQuery } from "@/hooks/useListQuery";
 import { listAll, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
@@ -35,23 +34,10 @@ const BATCH_STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "ACTIVE", label: "Active" },
   { value: "PLANNED", label: "Planned" },
+  { value: "ENDED", label: "Ended" },
   { value: "COMPLETED", label: "Completed" },
   { value: "CANCELLED", label: "Cancelled" },
 ];
-
-const BATCH_STATUS_TONE = {
-  ACTIVE: "green",
-  PLANNED: "amber",
-  COMPLETED: "blue",
-  CANCELLED: "red",
-} as const;
-
-const BATCH_STATUS_DOT: Record<string, string> = {
-  ACTIVE: "bg-emerald-600",
-  PLANNED: "bg-amber-600",
-  COMPLETED: "bg-sky-600",
-  CANCELLED: "bg-red-600",
-};
 
 interface BatchSummaryCounts {
   assigned: number;
@@ -342,23 +328,7 @@ export function BatchesPage() {
       minWidth: 108,
       maxWidth: 132,
       flex: 0.85,
-      cell: (row) => {
-        const key = String(row.status ?? "").toUpperCase();
-        if (!key) return <span className="text-[#64748B]">—</span>;
-        const tone = BATCH_STATUS_TONE[key as keyof typeof BATCH_STATUS_TONE] ?? "neutral";
-        return (
-          <Badge
-            tone={tone}
-            className="inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium leading-4"
-          >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${BATCH_STATUS_DOT[key] ?? "bg-[#64748B]"}`}
-              aria-hidden="true"
-            />
-            {humanize(key)}
-          </Badge>
-        );
-      },
+      cell: (row) => <StatusBadge status={row.status} showDot />,
     },
   ];
 

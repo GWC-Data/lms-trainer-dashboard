@@ -1,6 +1,12 @@
 "use client";
-import { CoursesPage } from "@/features/academic/AcademicPages";
+
+import { Suspense } from "react";
+import { CoursesPage } from "@/features/academic/CoursesView";
 
 export default function Page() {
-  return <CoursesPage />;
+  return (
+    <Suspense fallback={null}>
+      <CoursesPage />
+    </Suspense>
+  );
 }

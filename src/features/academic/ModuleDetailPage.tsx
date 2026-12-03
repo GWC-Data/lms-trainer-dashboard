@@ -27,6 +27,7 @@ import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { getModule, listModuleMaterials } from "@/services/api/moduleViewerApi";
+import viewerStyles from "@/features/materials/MaterialViewer.module.css";
 import styles from "./ModuleDetailPage.module.css";
 
 export { MaterialViewer, formatSize, kindOf };
@@ -193,18 +194,23 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   ) : null;
 
   return (
-    <div className="flex flex-col gap-3.5 pb-6">
-      <div>{back}</div>
+    <div
+      className={cn(
+        "flex min-w-0 flex-col",
+        active ? cn(viewerStyles.workspaceShell, "gap-2.5 pb-2 lg:pb-0") : "gap-3.5 pb-6"
+      )}
+    >
+      <div className="shrink-0">{back}</div>
 
       {/* Compact Module Header */}
-      <header className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="min-w-0 break-words text-[22px] font-semibold leading-[28px] tracking-[-0.015em] text-[#142B49]">
+      <header className="min-w-0 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">
             {String(mod.title ?? "Module")}
           </h1>
           {mod.status != null && <StatusBadge status={mod.status} showDot />}
         </div>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-normal text-[#64748B]">
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] font-normal text-[#64748B]">
           {mod.courseName ? <span>{String(mod.courseName)}</span> : null}
           {mod.batchId ? <span>· {String(mod.batchName ?? "Batch")}</span> : null}
           {mod.sequence != null && <span>· Module {Number(mod.sequence)}</span>}
@@ -215,7 +221,8 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
       {/* Content Navigation + Reading / Overview Workspace */}
       <div
         className={cn(
-          "grid min-w-0 items-start gap-4",
+          "grid min-w-0 gap-3.5",
+          active ? "min-h-0 flex-1 items-stretch" : "items-start",
           sidebarCollapsed ? "lg:grid-cols-1" : "lg:grid-cols-[248px_minmax(0,1fr)]"
         )}
       >
@@ -223,7 +230,8 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
         <aside
           aria-label="Module contents"
           className={cn(
-            "min-w-0 self-start rounded-[8px] border border-[#E5E7EB] bg-white",
+            "flex min-h-0 min-w-0 flex-col rounded-[8px] border border-[#E5E7EB] bg-white",
+            active ? "self-start lg:self-stretch" : "self-start",
             sidebarCollapsed && "lg:hidden"
           )}
         >
@@ -246,7 +254,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
             />
           </button>
 
-          <div className={cn("lg:block", navOpen ? "block" : "hidden")}>
+          <div className={cn("min-h-0 flex-1 flex-col lg:flex", navOpen ? "flex" : "hidden")}>
             <div className="hidden items-center justify-between gap-2 border-b border-[#F1F5F9] px-3.5 py-2.5 lg:flex">
               <div className="flex min-w-0 items-center gap-2">
                 <h2 className="truncate text-[14px] font-semibold text-[#142B49]">
@@ -274,7 +282,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
               </Tooltip>
             </div>
 
-            <nav className="max-h-[55vh] space-y-1 overflow-y-auto p-2 lg:max-h-[calc(100dvh-220px)] [scrollbar-width:thin]">
+            <nav className="max-h-[45vh] min-h-0 flex-1 space-y-1 overflow-y-auto p-2 lg:max-h-none [scrollbar-width:thin]">
               <button
                 type="button"
                 onClick={() => choose(OVERVIEW)}
@@ -362,7 +370,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
             aria-label={String(active.title ?? "Learning material")}
             className={cn(
               styles.panelFade,
-              "flex min-h-[520px] min-w-0 flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white lg:h-[calc(100dvh-205px)] lg:min-h-[560px]"
+              "flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white"
             )}
           >
             <MaterialViewer

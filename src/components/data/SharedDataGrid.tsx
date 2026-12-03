@@ -73,6 +73,7 @@ export interface SharedGridColumn<T = AnyRow> {
   minWidth?: number;
   maxWidth?: number;
   flex?: number;
+  pinned?: "left" | "right";
   tooltipValue?: (row: T) => string | undefined;
 }
 
@@ -131,6 +132,7 @@ function buildColDefFromColumn<T>(col: SharedGridColumn<T>): ColDef<T> {
     colId: col.key,
     field: col.key as never,
     headerName: col.header,
+    ...(col.pinned ? { pinned: col.pinned } : {}),
     minWidth: col.minWidth ?? (isRight ? 96 : 130),
     ...(col.width !== undefined ? { width: col.width } : {}),
     ...(col.maxWidth !== undefined ? { maxWidth: col.maxWidth } : {}),

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Archive, Check, ChevronLeft, ChevronRight, Eye, MessageSquarePlus, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Archive, Check, ChevronLeft, ChevronRight, Eye, MessageSquarePlus, Pencil, Plus, RefreshCw, Search, X, Lock } from 'lucide-react';
 import { deduplicatedGet } from '@/services/api/apiClient';
 import { useAppSelector } from '@/store/hooks';
 import { Button } from '@/components/ui/Button';
@@ -70,9 +70,13 @@ export interface WorkspaceExtras {
   createLabel?: string;
   emptyTitle?: string;
   emptyHint?: string;
+  /** Question paper is locked (the parent quiz is no longer a draft): view only. */
+  questionsReadOnly?: boolean;
+  /** Word used for the parent record in the UI, e.g. 'Quiz'. */
+  assessmentNoun?: string;
 }
 
-export default function ResourceWorkspace({ initial = 'institutions', only, lockSection, parentId, assessmentTitle, title, subtitle, createLabel, emptyTitle, emptyHint }: { initial?: string; only?: string[] } & WorkspaceExtras) {
+export default function ResourceWorkspace({ initial = 'institutions', only, lockSection, parentId, assessmentTitle, questionsReadOnly = false, assessmentNoun, title, subtitle, createLabel, emptyTitle, emptyHint }: { initial?: string; only?: string[] } & WorkspaceExtras) {
   const user = useAppSelector((state) => state.auth.user);
   const allowed = (code: string) => Boolean(user?.permissions?.includes(code));
   const available = Object.entries(resources)
@@ -108,9 +112,11 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
   const filterKey = JSON.stringify(filters);
   const path = resource.path.replace(':parent', encodeURIComponent(parent));
   const canRead = allowed(`${resource.permission}:read`);
-  const canCreate = !resource.noCreate && allowed(resource.createPermission ?? `${resource.permission}:create`);
-  const canUpdate = !resource.noUpdate && allowed(resource.updatePermission ?? `${resource.permission}:update`);
-  const canDelete = !resource.noDelete && allowed(resource.deletePermission ?? `${resource.permission}:delete`);
+  const locked = questionsReadOnly && key === 'questions';
+  const canCreate = !locked && !resource.noCreate && allowed(resource.createPermission ?? `${resource.permission}:create`);
+  const canUpdate = !locked && !resource.noUpdate && allowed(resource.updatePermission ?? `${resource.permission}:update`);
+  const canDelete = !locked && !resource.noDelete && allowed(resource.deletePermission ?? `${resource.permission}:delete`);
+  const parentNoun = (label?: string) => (label === 'Assessment' && assessmentNoun ? assessmentNoun : label);
   const singular = resource.label.replace(/s$/, '');
 
   const selectSection = (value: string) => {
@@ -468,6 +474,13 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
       </header>
 
+      {locked && (
+        <p role="note" className="flex items-center gap-2 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2 text-[12.5px] text-[#64748B]">
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Questions cannot be modified after the quiz is published.
+        </p>
+      )}
+
       <div className="flex flex-wrap items-end gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4 shadow-xs">
         {!lockSection && available.length > 1 && (
           <div className="min-w-48 space-y-1 text-[13px] font-medium text-[#64748B]">
@@ -486,7 +499,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
         </div>
         {resource.parent && (
           <div className="min-w-48 space-y-1 text-xs font-medium text-[#64748B]">
-            <span className="block">{resource.parent.label}</span>
+            <span className="block">{parentNoun(resource.parent.label)}</span>
             <DropdownSelect
               value={parent}
               onValueChange={(val) => {
@@ -494,9 +507,9 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
                 setPage(1);
                 setLoading(true);
               }}
-              placeholder={`Select ${resource.parent.label.toLowerCase()}`}
+              placeholder={`Select ${parentNoun(resource.parent.label)?.toLowerCase()}`}
               options={[
-                { value: '', label: `Select ${resource.parent.label.toLowerCase()}` },
+                { value: '', label: `Select ${parentNoun(resource.parent.label)?.toLowerCase()}` },
                 ...(lookups[resource.parent.source] ?? []).map((row) => ({ value: String(row.id), label: rowLabel(row) })),
               ]}
             />
@@ -560,7 +573,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           rows={visibleRows}
           loading={loading}
           hasParent={!resource.parent || Boolean(parent)}
-          parentLabel={resource.parent?.label ?? 'Assessment'}
+          parentLabel={parentNoun(resource.parent?.label) ?? assessmentNoun ?? 'Assessment'}
           search={search}
           emptyTitle={emptyTitle}
           emptyHint={emptyHint}
@@ -716,6 +729,7 @@ export default function ResourceWorkspace({ initial = 'institutions', only, lock
           question={dialog.row}
           assessmentTitle={resolvedAssessmentTitle}
           canUpdate={canUpdate}
+          assessmentNoun={assessmentNoun}
           onClose={closeDialog}
           onEdit={(row) => openForm(row)}
         />

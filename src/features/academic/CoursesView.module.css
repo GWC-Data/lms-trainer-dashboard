@@ -13,21 +13,23 @@
   animation: cv-card-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Seamless horizontal alpha feather on the left edge of the hero banner image over #FDF3F0. */
+/* Smooth left-edge alpha feather blending the right-aligned banner photo into the white hero card. */
 @media (min-width: 640px) {
   .heroImageMask {
     -webkit-mask-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(0, 0, 0, 0.45) 14%,
-      #000000 32%,
+      rgba(0, 0, 0, 0.35) 14%,
+      rgba(0, 0, 0, 0.85) 30%,
+      #000000 44%,
       #000000 100%
     );
     mask-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(0, 0, 0, 0.45) 14%,
-      #000000 32%,
+      rgba(0, 0, 0, 0.35) 14%,
+      rgba(0, 0, 0, 0.85) 30%,
+      #000000 44%,
       #000000 100%
     );
   }

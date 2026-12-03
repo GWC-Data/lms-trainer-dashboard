@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   quizzes: "Quizzes",
   assessments: "Assessments",
   assignments: "Assignments",
+  attachment: "Preview",
   batches: "Batches",
   attendance: "Attendance",
   trainees: "Trainees",
@@ -27,6 +28,8 @@ const LABELS: Record<string, string> = {
   feedback: "Feedback",
   profile: "Account Settings",
   calendar: "Calendar",
+  create: "Create",
+  edit: "Edit",
 };
 
 function CrumbLabel({ href, className, children }: { href?: string; className?: string; children: React.ReactNode }) {

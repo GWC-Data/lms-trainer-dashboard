@@ -543,6 +543,7 @@ export interface DropdownOption {
   label: string;
   description?: string;
   disabled?: boolean;
+  group?: string;
 }
 
 export interface DropdownSelectProps {
@@ -588,22 +589,39 @@ export function DropdownSelect({
         <SelectValue placeholder={placeholder}>{displayLabel}</SelectValue>
       </SelectTrigger>
       <SelectContent className={contentClassName}>
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} disabled={opt.disabled}>
-            {opt.description ? (
-              <span className="block min-w-0">
-                <span className="block break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
-                  {opt.label}
-                </span>
-                <span className="mt-0.5 block break-words text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
-                  {opt.description}
-                </span>
-              </span>
-            ) : (
-              opt.label
-            )}
-          </SelectItem>
-        ))}
+        {options.map((opt, idx) => {
+          const prevGroup = idx > 0 ? options[idx - 1].group : undefined;
+          const showGroup = Boolean(opt.group) && opt.group !== prevGroup;
+          return (
+            <React.Fragment key={opt.value}>
+              {showGroup && (
+                <div
+                  role="presentation"
+                  className={cn(
+                    "px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]",
+                    idx > 0 && "mt-1 border-t border-[#F1F5F9]"
+                  )}
+                >
+                  {opt.group}
+                </div>
+              )}
+              <SelectItem value={opt.value} disabled={opt.disabled}>
+                {opt.description ? (
+                  <span className="block min-w-0">
+                    <span className="block break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
+                      {opt.label}
+                    </span>
+                    <span className="mt-0.5 block break-words text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
+                      {opt.description}
+                    </span>
+                  </span>
+                ) : (
+                  opt.label
+                )}
+              </SelectItem>
+            </React.Fragment>
+          );
+        })}
       </SelectContent>
     </Select>
   );

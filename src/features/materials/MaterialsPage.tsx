@@ -40,7 +40,6 @@ import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { deduplicatedGet } from "@/services/api/apiClient";
-import MaterialForm from "./MaterialForm";
 
 const TYPE_OPTIONS = [
   { value: "", label: "All types" },
@@ -102,8 +101,6 @@ export default function MaterialsPage() {
   const canUpdate = permissions.includes("material:update");
   const canArchive = permissions.includes("material:delete");
 
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Row | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Row | null>(null);
   const [busy, setBusy] = useState("");
   const [page, setPage] = useState(1);
@@ -289,15 +286,17 @@ export default function MaterialsPage() {
     }
   }, [institutionPick, coursePick, typeFilter, statusFilter, search, page]);
 
-  const rememberAndOpen = (id: string) => {
+  // Filters and page are saved so the list is restored when the viewer or the create/edit page returns here.
+  const rememberAndGo = (href: string) => {
     try {
       sessionStorage.setItem(STATE_KEY, JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page }));
       sessionStorage.setItem(RESTORE_FLAG, "1");
     } catch {
       /* ignore */
     }
-    router.push(`/trainer/content/documents/${encodeURIComponent(id)}`);
+    router.push(href);
   };
+  const rememberAndOpen = (id: string) => rememberAndGo(`/trainer/content/documents/${encodeURIComponent(id)}`);
 
   const clearFilters = () => {
     setSearch("");
@@ -345,10 +344,11 @@ export default function MaterialsPage() {
         action={
           canCreate ? (
             <Button
-              onClick={() => {
-                setEditing(null);
-                setOpen(true);
-              }}
+              onClick={() =>
+                rememberAndGo(
+                  `/trainer/content/documents/create${institutionFilter ? `?institutionId=${encodeURIComponent(institutionFilter)}` : ""}`
+                )
+              }
               className="h-[34px] shrink-0 rounded-[6px] px-3.5 text-[13px] font-medium"
             >
               <Plus className="mr-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -679,10 +679,9 @@ export default function MaterialsPage() {
                   <DropdownMenuContent align="end">
                     {canUpdate && (
                       <DropdownMenuItem
-                        onClick={() => {
-                          setEditing(row);
-                          setOpen(true);
-                        }}
+                        onClick={() =>
+                          rememberAndGo(`/trainer/content/documents/${encodeURIComponent(String(row.id))}/edit`)
+                        }
                       >
                         <Pencil className="mr-2 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
                         Edit
@@ -707,8 +706,6 @@ export default function MaterialsPage() {
           );
         }}
       />
-
-      <MaterialForm row={editing} open={open} onClose={() => setOpen(false)} institutionId={institutionFilter} />
 
       <ConfirmDialog
         open={Boolean(archiveTarget)}
