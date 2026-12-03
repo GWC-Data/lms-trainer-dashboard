@@ -1,15 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/components/data/StatusBadge";
-import { PageHeader } from "@/components/layouts/PageHeader";
+import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { confirmDiscardChanges, useSweetLinkGuard } from "@/lib/confirmDiscard";
+import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
@@ -35,33 +32,21 @@ function Shell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
-      <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href={LIST_PATH}
-              aria-label="Back to quizzes"
-              title="Back to quizzes"
-              onClick={(event) => {
-                event.preventDefault();
-                onBack();
-              }}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-white hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <span className="min-w-0 break-words">{title}</span>
-            {badge}
-          </span>
-        }
+    <div className="flex w-full min-w-0 flex-col gap-3">
+      <FormPageHeader
+        sticky={false}
+        backHref={LIST_PATH}
+        backLabel="Back to quizzes"
+        title={title}
         subtitle={subtitle}
-        action={
+        badge={badge}
+        onBack={onBack}
+        actions={
           <Button
             type="button"
             variant="outline"
             onClick={onBack}
-            className="h-9 shrink-0 self-start rounded-[6px] px-3.5 text-[13px] font-medium text-[#64748B] hover:text-[#142B49] sm:self-center"
+            className="min-w-[88px] max-sm:flex-1 px-4 text-[#475569] hover:text-[#142B49]"
           >
             {cancelLabel}
           </Button>
@@ -72,26 +57,17 @@ function Shell({
   );
 }
 
-/** Leave the page; asks via SweetAlert2 when the wizard reports unsaved changes. */
+/** Leave the page; asks via the shared SweetAlert2 guard (links, browser back, refresh) when the wizard has unsaved changes. */
 function useGuardedLeave() {
-  const router = useRouter();
-  const dirtyRef = useRef(false);
-  useSweetLinkGuard(dirtyRef);
-  const leave = useCallback(async () => {
-    if (dirtyRef.current && !(await confirmDiscardChanges())) return;
-    dirtyRef.current = false;
-    router.push(LIST_PATH);
-  }, [router]);
-  const leaveSaved = useCallback(() => {
-    dirtyRef.current = false;
-    router.push(LIST_PATH);
-  }, [router]);
-  return { dirtyRef, leave, leaveSaved };
+  const { dirtyRef, setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
+  const leave = useCallback(() => guardedLeave(LIST_PATH), [guardedLeave]);
+  const leaveSaved = useCallback(() => leaveClean(LIST_PATH), [leaveClean]);
+  return { dirtyRef, setDirty, leave, leaveSaved };
 }
 
 /** Dedicated /trainer/quizzes/create page wrapping the multi-institution quiz wizard. */
 export function QuizCreatePage() {
-  const { dirtyRef, leave, leaveSaved } = useGuardedLeave();
+  const { dirtyRef, setDirty, leave, leaveSaved } = useGuardedLeave();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canCreate = permissions.includes("assessment:create");
 
@@ -124,14 +100,14 @@ export function QuizCreatePage() {
       subtitle="Configure quiz details, build the question paper, and distribute across authorized batches."
       onBack={leave}
     >
-      <CreateQuizWizard dirtyRef={dirtyRef} onCancel={leave} onSaved={leaveSaved} />
+      <CreateQuizWizard dirtyRef={dirtyRef} onDirtyChange={setDirty} onCancel={leave} onSaved={leaveSaved} />
     </Shell>
   );
 }
 
 /** Dedicated /trainer/quizzes/[quizId]/edit page for editing drafts or inspecting published quizzes. */
 export function QuizEditPage({ quizId }: { quizId: string }) {
-  const { dirtyRef, leave, leaveSaved } = useGuardedLeave();
+  const { dirtyRef, setDirty, leave, leaveSaved } = useGuardedLeave();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canUpdate = permissions.includes("assessment:update");
   const [quiz, setQuiz] = useState<Row | null>(null);
@@ -246,6 +222,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
         quiz={quiz}
         initialQuestions={questions}
         dirtyRef={dirtyRef}
+        onDirtyChange={setDirty}
         onCancel={leave}
         onSaved={leaveSaved}
       />

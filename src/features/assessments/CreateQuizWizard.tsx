@@ -8,13 +8,14 @@ import {
   Building2,
   Check,
   FileSpreadsheet,
-  FileText,
+  ClipboardList,
   Lock,
   Plus,
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Field } from "@/components/forms/Field";
+import { FormCard } from "@/components/forms/FormCard";
+import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/Input";
@@ -22,17 +23,15 @@ import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeInput, formatTime12 } from "@/components/ui/time-input";
-import {
-  BatchSelectionList,
-  InstitutionMultiSelect,
-  type PanelInstitution,
-} from "@/features/materials/BatchAssignmentPanel";
+import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
+import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
 import { AssessmentQuestionsTable } from "@/features/workspace/AssessmentQuestionsTable";
 import { QuestionEditorDialog, type QuestionSavePayload } from "@/features/workspace/QuestionEditorDialog";
 import { QuestionViewDialog } from "@/features/workspace/QuestionViewDialog";
 import { downloadAuthenticatedFile, listAll, mutate } from "@/features/workspace/api";
 import { formatMarks } from "@/features/workspace/questionUtils";
 import type { Row } from "@/features/workspace/resources";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchCancelled } from "@/lib/batchStatus";
 import { APP_TIME_ZONE, dateOnly, endOfDayIso, formatDateOnly, startOfDayIso } from "@/lib/dateOnly";
@@ -216,6 +215,26 @@ const valuesFromQuiz = (quiz: Row): WizardValues => {
   };
 };
 
+/*
+ * Marks are decimal throughout the assessment system: question marks are NUMERIC(6,2) (minimum 0.25), total and
+ * passing marks NUMERIC(7,2), and a result passes when obtained >= passing_marks. Passing marks therefore accept up to
+ * two decimal places, from 0.01 up to the total. Comparisons use integer hundredths to avoid floating-point drift.
+ */
+const PASSING_FORMAT = /^(\d+(\.\d*)?|\.\d+)$/;
+const toHundredths = (n: number) => Math.round(n * 100);
+
+/** Parsed passing marks, or null while the text is empty or not a positive number with at most 2 decimals. */
+const parsePassingMarks = (raw: string): number | null => {
+  const t = raw.trim();
+  if (!PASSING_FORMAT.test(t)) return null;
+  const [, frac = ""] = t.split(".");
+  if (frac.length > 2) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && toHundredths(n) > 0 ? n : null;
+};
+
+const formatPercent = (n: number) => `${Number(n.toFixed(2))}%`;
+
 const validatePassingMarksValue = (
   raw: string,
   totalMarks: number,
@@ -223,23 +242,16 @@ const validatePassingMarksValue = (
 ): string | undefined => {
   const trimmed = raw.trim();
   if (!trimmed) {
-    if (targetStatus === "PUBLISHED") {
-      return "Enter passing marks greater than 0 before publishing.";
-    }
-    return undefined;
+    return targetStatus === "PUBLISHED" ? "Enter passing marks before publishing." : undefined;
   }
+  const range =
+    totalMarks > 0 ? `between 0.01 and ${formatMarks(totalMarks)}` : "greater than 0";
+  if (trimmed.startsWith("-")) return `Passing marks cannot be negative. Enter a value ${range}.`;
+  if (!PASSING_FORMAT.test(trimmed)) return `Enter a number ${range}, with up to 2 decimal places.`;
+  if ((trimmed.split(".")[1] ?? "").length > 2) return "Use at most 2 decimal places.";
   const num = Number(trimmed);
-  if (!Number.isFinite(num)) {
-    return "Enter a valid number for passing marks.";
-  }
-  if (num <= 0) {
-    return targetStatus === "PUBLISHED"
-      ? "Passing marks must be greater than 0."
-      : num < 0
-        ? "Passing marks cannot be negative."
-        : "Passing marks must be greater than 0.";
-  }
-  if (totalMarks > 0 && num > totalMarks) {
+  if (!Number.isFinite(num) || toHundredths(num) <= 0) return `Passing marks must be at least 0.01.`;
+  if (totalMarks > 0 && toHundredths(num) > toHundredths(totalMarks)) {
     return `Passing marks cannot exceed total marks (${formatMarks(totalMarks)}).`;
   }
   return undefined;
@@ -250,6 +262,8 @@ export interface CreateQuizWizardProps {
   initialQuestions?: Row[];
   /** Set to true while the wizard holds unsaved changes (read by the page-level discard guard). */
   dirtyRef?: { current: boolean };
+  /** Reports the unsaved-changes state to the shared leave guard (browser-back / refresh protection). */
+  onDirtyChange?: (dirty: boolean) => void;
   onCancel?: () => void;
   onSaved: () => void;
 }
@@ -258,11 +272,13 @@ export function CreateQuizWizard({
   quiz = null,
   initialQuestions = [],
   dirtyRef,
+  onDirtyChange,
   onSaved,
 }: CreateQuizWizardProps) {
   const editing = Boolean(quiz);
   const isReadOnly = editing && String(quiz?.status ?? "") !== "DRAFT";
   const formRef = useRef<HTMLFormElement>(null);
+  const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [values, setValues] = useState<WizardValues>(() =>
@@ -459,10 +475,10 @@ export function CreateQuizWizard({
   );
 
   const passingPercentage = useMemo(() => {
-    if (calculatedTotalMarks <= 0 || !values.passingMarks.trim()) return null;
-    const num = Number(values.passingMarks);
-    if (!Number.isFinite(num) || num <= 0) return null;
-    return Math.round((num / calculatedTotalMarks) * 1000) / 10;
+    const num = parsePassingMarks(values.passingMarks);
+    const totalCents = toHundredths(calculatedTotalMarks);
+    if (num === null || totalCents <= 0 || toHundredths(num) > totalCents) return null;
+    return (toHundredths(num) / totalCents) * 100;
   }, [values.passingMarks, calculatedTotalMarks]);
 
   // Revalidate passing marks reactively whenever total question marks change (or on edit).
@@ -532,6 +548,25 @@ export function CreateQuizWizard({
     const ids = (courseInstitutions.find((i) => i.id === institutionId)?.batches ?? [])
       .map((b) => b.id)
       .filter((id) => !addedBatchIds.includes(id));
+    setSelectedBatchIds((prev) =>
+      next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
+    );
+    setBatchFailures((prev) => {
+      const copy = { ...prev };
+      let changed = false;
+      for (const id of ids) {
+        if (copy[id]) {
+          delete copy[id];
+          changed = true;
+        }
+      }
+      return changed ? copy : prev;
+    });
+    setErrors((prev) => ({ ...prev, batchIds: undefined, form: undefined }));
+  };
+
+  const toggleAllBatches = (next: boolean) => {
+    const ids = eligibleBatchIds.filter((id) => !addedBatchIds.includes(id));
     setSelectedBatchIds((prev) =>
       next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
     );
@@ -782,12 +817,15 @@ export function CreateQuizWizard({
   const isDirty =
     JSON.stringify(values) !== initialSnapshotRef.current.values ||
     JSON.stringify(selectedBatchIds) !== JSON.stringify(autoSelectedBatchIds) ||
+    (!editing && selectedInstitutionIds.length > 0 && courseInstitutions.length > 1) ||
     JSON.stringify(
       draftQuestions.map((q) => [q.questionText, q.type, q.marks, q.sequence, q.options, q.expectedAnswer, q.explanation])
     ) !== initialSnapshotRef.current.questions;
   useEffect(() => {
-    if (dirtyRef) dirtyRef.current = isDirty && !isReadOnly && savingMode === null;
-  }, [dirtyRef, isDirty, isReadOnly, savingMode]);
+    const unsaved = isDirty && !isReadOnly && savingMode === null;
+    if (dirtyRef) dirtyRef.current = unsaved;
+    onDirtyChange?.(unsaved);
+  }, [dirtyRef, onDirtyChange, isDirty, isReadOnly, savingMode]);
   useEffect(
     () => () => {
       if (dirtyRef) dirtyRef.current = false;
@@ -846,8 +884,7 @@ export function CreateQuizWizard({
         : undefined;
 
       const trimmedPassing = values.passingMarks.trim();
-      const hasValidPassing =
-        Boolean(trimmedPassing) && Number.isFinite(Number(trimmedPassing)) && Number(trimmedPassing) > 0;
+      const hasValidPassing = parsePassingMarks(trimmedPassing) !== null;
 
       if (editing && quiz) {
         const quizId = String(quiz.id);
@@ -977,19 +1014,22 @@ export function CreateQuizWizard({
   const today = todayYmd();
   const steps = useMemo(
     () => [
-      { id: 1 as const, label: "Quiz details" },
-      { id: 2 as const, label: "Questions" },
-      { id: 3 as const, label: isReadOnly ? "Summary" : "Review & publish" },
+      { id: 1 as const, label: "Quiz details", hint: "Configuration & scope" },
+      { id: 2 as const, label: "Questions", hint: "Build the paper" },
+      { id: 3 as const, label: isReadOnly ? "Summary" : "Review & publish", hint: isReadOnly ? "Read-only overview" : "Criteria & distribution" },
     ],
     [isReadOnly]
   );
 
-  const cardCls = "min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-[18px]";
-  const headingCls = "text-[15px] font-semibold leading-5 text-[#142B49]";
-  const inputCls = "h-9 max-sm:min-h-11 rounded-[6px] text-[13px] max-sm:text-base";
+  const twoColumn = layoutWidth >= 960;
+  // Available from / Deadline sit side by side only when each date + time pair keeps a usable width.
+  const availSideBySide = twoColumn ? layoutWidth >= 1180 : layoutWidth >= 640;
+  const inputCls = "h-9 max-sm:min-h-11 rounded-[6px] text-[14px] max-sm:text-base";
   const linkBtnCls =
-    "h-7 px-2 text-[12px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#8C4438]";
-  const navBtnCls = "h-9 max-sm:min-h-10 rounded-[6px] px-3.5 text-[13px] font-medium";
+    "h-8 px-2.5 text-[13px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#8C4438]";
+  const navBtnCls = "min-w-[96px] gap-1.5 px-4 max-sm:flex-1 active:translate-y-px motion-reduce:active:translate-y-0";
+  const primaryDisabled =
+    "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100";
 
   const formatPoint = (ymd: string, hhmm: string) =>
     `${formatDateOnly(ymd) || ymd}${hhmm ? ` · ${formatTime12(hhmm)}` : ""}`;
@@ -1017,69 +1057,429 @@ export function CreateQuizWizard({
     { label: "Deadline", value: deadlineLabel },
   ];
 
+  const stepIndex = steps.findIndex((s) => s.id === step);
+  const currentStep = steps[stepIndex];
+
+  const scopeError = (message?: string) =>
+    message ? (
+      <p role="alert" className="form-reveal text-[12px] font-medium leading-4 text-destructive">
+        {message}
+      </p>
+    ) : null;
+
+  const detailsCard = (
+    <FormCard compact id="qw-details-heading" title="Quiz information">
+      <FormField id="qw-title" label="Quiz title" required error={errors.title}>
+        {(p) => (
+          <Input
+            id={p.id}
+            aria-describedby={p.describedBy}
+            aria-invalid={p.invalid}
+            error={p.invalid}
+            maxLength={200}
+            disabled={isReadOnly || saving}
+            value={values.title}
+            onChange={(e) => setField("title")(e.target.value)}
+            placeholder="e.g. Module 1 assessment quiz"
+            className={inputCls}
+          />
+        )}
+      </FormField>
+
+      <FormField id="qw-desc" label="Description" optional error={errors.description}>
+        {(p) => (
+          <Textarea
+            id={p.id}
+            aria-describedby={p.describedBy}
+            aria-invalid={p.invalid}
+            error={p.invalid}
+            rows={3}
+            maxLength={2000}
+            disabled={isReadOnly || saving}
+            value={values.description}
+            onChange={(e) => setField("description")(e.target.value)}
+            placeholder="Optional summary or instructions for trainees"
+            className="h-[80px] min-h-[76px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
+          />
+        )}
+      </FormField>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FormField id="qw-attempts" label="Maximum attempts" required error={errors.maxAttempts}>
+          {(p) => (
+            <Input
+              id={p.id}
+              aria-describedby={p.describedBy}
+              aria-invalid={p.invalid}
+              error={p.invalid}
+              inputMode="numeric"
+              disabled={isReadOnly || saving}
+              value={values.maxAttempts}
+              onChange={(e) => setField("maxAttempts")(e.target.value)}
+              className={cn(inputCls, "tabular-nums")}
+            />
+          )}
+        </FormField>
+
+        <FormField id="qw-duration" label="Duration (minutes)" optional error={errors.durationMinutes}>
+          {(p) => (
+            <Input
+              id={p.id}
+              aria-describedby={p.describedBy}
+              aria-invalid={p.invalid}
+              error={p.invalid}
+              inputMode="numeric"
+              disabled={isReadOnly || saving}
+              value={values.durationMinutes}
+              onChange={(e) => setField("durationMinutes")(e.target.value)}
+              placeholder="No time limit"
+              className={cn(inputCls, "tabular-nums")}
+            />
+          )}
+        </FormField>
+      </div>
+    </FormCard>
+  );
+
+  const availabilityCard = (
+    <FormCard
+      compact
+      id="qw-availability-heading"
+      title="Availability"
+      description="Optional. Leave empty to make the quiz available immediately with no deadline."
+      className="[animation-delay:50ms]"
+    >
+      <div className={cn("grid gap-4", availSideBySide ? "grid-cols-2" : "grid-cols-1")}>
+      <FormField id="qw-from" label="Available from" error={errors.availableFrom}>
+        {(p) => (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <DatePicker
+              id={p.id}
+              describedBy={p.describedBy}
+              invalid={p.invalid}
+              disabled={isReadOnly || saving}
+              value={values.availableFrom}
+              onChange={(v) => {
+                setValues((prev) => ({
+                  ...prev,
+                  availableFrom: v,
+                  availableFromTime: v ? prev.availableFromTime : "",
+                  deadline: prev.deadline && v && prev.deadline < v ? "" : prev.deadline,
+                  deadlineTime: prev.deadline && v && prev.deadline < v ? "" : prev.deadlineTime,
+                }));
+                setErrors((prev) => ({
+                  ...prev,
+                  availableFrom: undefined,
+                  deadline: undefined,
+                  form: undefined,
+                }));
+              }}
+              min={editing ? undefined : today}
+              clearable={!isReadOnly}
+              placeholder="Select a date"
+            />
+            <TimeInput
+              id="qw-from-time"
+              label="Available from time"
+              disabled={isReadOnly || saving || !values.availableFrom}
+              invalid={p.invalid}
+              value={values.availableFromTime}
+              onChange={setField("availableFromTime")}
+              clearable={!isReadOnly}
+              placeholder="12:00 AM"
+            />
+          </div>
+        )}
+      </FormField>
+
+      <FormField id="qw-deadline" label="Deadline" error={errors.deadline}>
+        {(p) => (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <DatePicker
+              id={p.id}
+              describedBy={p.describedBy}
+              invalid={p.invalid}
+              disabled={isReadOnly || saving}
+              value={values.deadline}
+              onChange={(v) => {
+                setValues((prev) => ({
+                  ...prev,
+                  deadline: v,
+                  deadlineTime: v ? prev.deadlineTime : "",
+                }));
+                setErrors((prev) => ({ ...prev, deadline: undefined, form: undefined }));
+              }}
+              min={values.availableFrom || (editing ? undefined : today)}
+              clearable={!isReadOnly}
+              placeholder="Select a date"
+            />
+            <TimeInput
+              id="qw-deadline-time"
+              label="Deadline time"
+              disabled={isReadOnly || saving || !values.deadline}
+              invalid={p.invalid}
+              value={values.deadlineTime}
+              onChange={setField("deadlineTime")}
+              clearable={!isReadOnly}
+              placeholder="11:59 PM"
+            />
+          </div>
+        )}
+      </FormField>
+      </div>
+    </FormCard>
+  );
+
+  const lockedRow = (label: string, value: string) => (
+    <div className="flex items-start gap-3 py-2.5">
+      <dt className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">{value}</dd>
+    </div>
+  );
+
+  const scopeCard = (
+    <FormCard compact id="qw-scope-heading" title="Academic scope" className="[animation-delay:70ms]">
+      {editing ? (
+        <div className="space-y-3">
+          <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Academic scope is fixed after creation</span>
+          </p>
+          <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
+            {lockedRow("Course", selectedCourseName)}
+            {lockedRow("Institution", String(quiz?.institutionName ?? "—"))}
+            {lockedRow("Batch", String(quiz?.batchName ?? "—"))}
+          </dl>
+        </div>
+      ) : scopeState === "loading" ? (
+        <div className="space-y-3" role="status" aria-label="Loading assigned courses and batches">
+          <Skeleton className="h-9 w-full rounded-[6px]" />
+          <Skeleton className="h-9 w-full rounded-[6px]" />
+          <Skeleton className="h-24 w-full rounded-[6px]" />
+        </div>
+      ) : scopeState === "error" ? (
+        <div
+          role="alert"
+          className="flex flex-col items-start gap-2.5 rounded-[6px] border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
+        >
+          <p>{optionsError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setOptionsTick((n) => n + 1)}
+            className="bg-white px-3"
+          >
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </Button>
+        </div>
+      ) : scopeState === "empty" ? (
+        <div
+          role="status"
+          className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-3 text-[13px] text-[#475569]"
+        >
+          <p className="font-medium text-[#142B49]">No courses assigned</p>
+          <p className="mt-0.5 text-[12px] text-[#64748B]">
+            No active batches are assigned to your trainer profile yet. Once an administrator assigns you to a batch, its course and institutions will appear here.
+          </p>
+        </div>
+      ) : (
+        <>
+          <FormField id="qw-course" label="Course" required error={errors.courseId}>
+            {(p) =>
+              courseOptions.length === 1 ? (
+                <div
+                  id={p.id}
+                  className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[14px] text-[#141413]"
+                >
+                  <span className="min-w-0 break-words font-medium">{courseOptions[0].name}</span>
+                </div>
+              ) : (
+                <SearchableSelect
+                  id={p.id}
+                  describedBy={p.describedBy}
+                  invalid={p.invalid}
+                  disabled={saving}
+                  value={activeCourseId}
+                  onValueChange={handleCourseChange}
+                  placeholder="Select a course"
+                  searchPlaceholder="Search courses..."
+                  emptyText="No matching courses."
+                  options={courseOptions.map((c) => ({ value: c.id, label: c.name }))}
+                />
+              )
+            }
+          </FormField>
+
+          {activeCourseId && courseInstitutions.length > 0 && (
+            <div className="min-w-0 space-y-1.5">
+              <InstitutionPanel
+                institutions={courseInstitutions}
+                selectedIds={activeInstitutionIds}
+                locked={courseInstitutions.length === 1}
+                disabled={saving}
+                invalid={Boolean(errors.institutionIds)}
+                onChange={handleInstitutionsChange}
+              />
+              {scopeError(errors.institutionIds)}
+            </div>
+          )}
+
+          {activeCourseId &&
+            (courseInstitutions.length === 0 ? (
+              <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
+                No eligible batches for this course.
+              </p>
+            ) : (
+              <div className="min-w-0 space-y-1.5">
+                <BatchPanel
+                  institutions={visibleInstitutions}
+                  selected={new Set(selectedBatchIds)}
+                  added={new Set(addedBatchIds)}
+                  failures={batchFailures}
+                  disabled={saving}
+                  invalid={Boolean(errors.batchIds)}
+                  onToggleBatch={toggleBatch}
+                  onToggleInstitution={toggleInstitutionBatches}
+                  onToggleAll={toggleAllBatches}
+                />
+                {scopeError(errors.batchIds)}
+              </div>
+            ))}
+
+          {activeCourseId && courseInstitutions.length > 0 && (
+            <p
+              className="rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[13px] font-medium tabular-nums text-[#142B49]"
+              aria-live="polite"
+            >
+              {totalSelectedBatchCount === 0
+                ? "No batches selected"
+                : `${selectedInstitutionCount} ${selectedInstitutionCount === 1 ? "institution" : "institutions"} · ${totalSelectedBatchCount} ${totalSelectedBatchCount === 1 ? "batch" : "batches"} selected`}
+            </p>
+          )}
+        </>
+      )}
+    </FormCard>
+  );
+
+  const paperActions = !isReadOnly && (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => setImportOpen(true)}
+        disabled={saving}
+        className="gap-1.5 px-3 text-[#142B49] max-sm:flex-1"
+      >
+        <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+        Import Excel
+      </Button>
+      <Button
+        type="button"
+        onClick={openAddQuestion}
+        disabled={saving || sortedQuestions.length >= 200}
+        className={cn("gap-1.5 px-3.5 max-sm:flex-1", primaryDisabled)}
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        Add question
+      </Button>
+    </div>
+  );
+
+  const statTiles = [
+    { label: "Total questions", value: String(sortedQuestions.length) },
+    { label: "Total marks", value: formatMarks(calculatedTotalMarks) },
+    { label: "Passing percentage", value: passingPercentage !== null ? formatPercent(passingPercentage) : "—" },
+  ];
+
   return (
     <form ref={formRef} onSubmit={(e) => e.preventDefault()} noValidate className="flex w-full min-w-0 flex-col gap-4">
-      {/* Compact sticky stepper */}
-      <nav
-        aria-label="Quiz wizard steps"
-        className="sticky top-0 z-20 -my-1 bg-[#FDF1EE] py-2"
-      >
-        <ol className="flex w-full max-w-[560px] items-center gap-2">
-          {steps.map((item, idx) => {
-            const isCompleted = step > item.id;
-            const isCurrent = step === item.id;
-            const canJump = !saving && (isCompleted || editing);
-            return (
-              <li key={item.id} className={cn("flex min-w-0 items-center gap-2", idx < steps.length - 1 && "flex-1")}>
-                <button
-                  type="button"
-                  disabled={!canJump}
-                  onClick={() => {
-                    if (canJump) goToStep(item.id);
-                  }}
-                  aria-current={isCurrent ? "step" : undefined}
-                  className={cn(
-                    "inline-flex min-w-0 items-center gap-2 rounded-[6px] py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-                    canJump ? "cursor-pointer" : "cursor-default"
-                  )}
-                >
+      {/* Stepper and footer are in normal document flow: no sticky or fixed layer, so nothing can scroll through a gap. */}
+      <div>
+        <nav aria-label="Quiz wizard steps" className="form-enter rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2.5">
+          {/* Mobile: compact progress */}
+          <div className="sm:hidden">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-[14px] font-semibold text-[#142B49]">{currentStep.label}</p>
+              <p className="text-[12px] font-medium tabular-nums text-[#64748B]">
+                Step {step} of {steps.length}
+              </p>
+            </div>
+            <div className="mt-2 flex gap-1.5" aria-hidden="true">
+              {steps.map((item) => (
+                <span key={item.id} className="relative h-1 flex-1 overflow-hidden rounded-full bg-[#E5E7EB]">
                   <span
                     className={cn(
-                      "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[12px] font-semibold tabular-nums transition-colors duration-150 motion-reduce:transition-none",
-                      isCompleted || isCurrent
-                        ? "border-[#DE896A] bg-[#DE896A] text-white"
-                        : "border-[#E5E7EB] bg-white text-[#64748B]"
-                    )}
-                  >
-                    {isCompleted ? <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" /> : item.id}
-                  </span>
-                  <span
-                    className={cn(
-                      "truncate text-[13px] leading-4",
-                      isCurrent
-                        ? "font-semibold text-[#142B49]"
-                        : isCompleted
-                          ? "font-medium text-[#142B49]"
-                          : "font-normal text-[#64748B]"
-                    )}
-                  >
-                    {item.label}
-                  </span>
-                </button>
-                {idx < steps.length - 1 && (
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "h-px min-w-4 flex-1 transition-colors duration-150",
-                      step > item.id ? "bg-[#DE896A]" : "bg-[#CBD5E1]"
+                      "absolute inset-0 origin-left rounded-full bg-[#DE896A] transition-transform duration-200 ease-out motion-reduce:transition-none",
+                      step >= item.id ? "scale-x-100" : "scale-x-0"
                     )}
                   />
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Tablet / desktop */}
+          <ol className="hidden items-center justify-center sm:flex">
+            {steps.map((item, idx) => {
+              const isCompleted = step > item.id;
+              const isCurrent = step === item.id;
+              const canJump = !saving && (isCompleted || editing);
+              return (
+                <li key={item.id} className="flex min-w-0 items-center">
+                  <button
+                    type="button"
+                    disabled={!canJump}
+                    onClick={() => {
+                      if (canJump) goToStep(item.id);
+                    }}
+                    aria-current={isCurrent ? "step" : undefined}
+                    className={cn(
+                      "inline-flex min-w-0 items-center gap-2.5 rounded-[6px] py-0.5 pr-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                      canJump ? "cursor-pointer hover:bg-[#F8FAFC]" : "cursor-default"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[13px] font-semibold tabular-nums transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none",
+                        isCompleted
+                          ? "border-[#DE896A] bg-[#DE896A] text-white"
+                          : isCurrent
+                            ? "border-[#DE896A] bg-white text-[#8C4438] shadow-[0_0_0_3px_rgba(222,137,106,0.18)]"
+                            : "border-[#E5E7EB] bg-[#F8FAFC] text-[#64748B]"
+                      )}
+                    >
+                      {isCompleted ? <Check className="form-pop h-3.5 w-3.5 stroke-[2.75]" aria-hidden="true" /> : item.id}
+                    </span>
+                    <span className="min-w-0">
+                      <span
+                        className={cn(
+                          "block truncate text-[14px] leading-5 transition-colors duration-150",
+                          isCurrent ? "font-semibold text-[#142B49]" : isCompleted ? "font-medium text-[#142B49]" : "font-medium text-[#64748B]"
+                        )}
+                      >
+                        {item.label}
+                      </span>
+                      <span className="block truncate text-[12px] leading-4 text-[#64748B]">{item.hint}</span>
+                    </span>
+                  </button>
+                  {idx < steps.length - 1 && (
+                    <span aria-hidden="true" className="relative mx-3 h-0.5 w-8 shrink-0 overflow-hidden rounded-full bg-[#E5E7EB] lg:w-14">
+                      <span
+                        className={cn(
+                          "absolute inset-0 origin-left bg-[#DE896A] transition-transform duration-200 ease-out motion-reduce:transition-none",
+                          step > item.id ? "scale-x-100" : "scale-x-0"
+                        )}
+                      />
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      </div>
 
       {isReadOnly && (
         <div
@@ -1096,488 +1496,298 @@ export function CreateQuizWizard({
       {errors.form && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700"
+          className="form-reveal flex items-start gap-2 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{errors.form}</span>
         </div>
       )}
 
-      {/* STEP 1: 60:40 — Quiz information | Academic scope (natural heights) */}
-      {step === 1 && (
-        <div
-          key="step-1"
-          className={`${assessmentsStyles.stepPanelEnter} grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start`}
-        >
-          <section aria-labelledby="qw-details-heading" className={cn(cardCls, "space-y-[14px]")}>
-            <h2 id="qw-details-heading" className={headingCls}>
-              Quiz information
-            </h2>
-
-            <Field id="qw-title" label="Quiz title" required error={errors.title}>
-              {(p) => (
-                <Input
-                  id={p.id}
-                  aria-describedby={p.describedBy}
-                  aria-invalid={p.invalid}
-                  error={p.invalid}
-                  maxLength={200}
-                  disabled={isReadOnly || saving}
-                  value={values.title}
-                  onChange={(e) => setField("title")(e.target.value)}
-                  placeholder="e.g. Module 1 assessment quiz"
-                  className={inputCls}
-                />
-              )}
-            </Field>
-
-            <Field id="qw-desc" label="Description" error={errors.description}>
-              {(p) => (
-                <Textarea
-                  id={p.id}
-                  aria-describedby={p.describedBy}
-                  aria-invalid={p.invalid}
-                  error={p.invalid}
-                  rows={3}
-                  maxLength={2000}
-                  disabled={isReadOnly || saving}
-                  value={values.description}
-                  onChange={(e) => setField("description")(e.target.value)}
-                  placeholder="Optional summary or instructions for trainees"
-                  className="h-20 min-h-[80px] resize-y rounded-[6px] text-[13px] leading-[19px] max-sm:text-base"
-                />
-              )}
-            </Field>
-
-            <div className="grid grid-cols-1 gap-[14px] sm:grid-cols-2">
-              <Field id="qw-attempts" label="Maximum attempts" required error={errors.maxAttempts}>
-                {(p) => (
-                  <Input
-                    id={p.id}
-                    aria-describedby={p.describedBy}
-                    aria-invalid={p.invalid}
-                    error={p.invalid}
-                    inputMode="numeric"
-                    disabled={isReadOnly || saving}
-                    value={values.maxAttempts}
-                    onChange={(e) => setField("maxAttempts")(e.target.value)}
-                    className={cn(inputCls, "tabular-nums")}
-                  />
-                )}
-              </Field>
-
-              <Field id="qw-duration" label="Duration (minutes)" error={errors.durationMinutes}>
-                {(p) => (
-                  <Input
-                    id={p.id}
-                    aria-describedby={p.describedBy}
-                    aria-invalid={p.invalid}
-                    error={p.invalid}
-                    inputMode="numeric"
-                    disabled={isReadOnly || saving}
-                    value={values.durationMinutes}
-                    onChange={(e) => setField("durationMinutes")(e.target.value)}
-                    placeholder="No time limit"
-                    className={cn(inputCls, "tabular-nums")}
-                  />
-                )}
-              </Field>
-            </div>
-
-            <div className="space-y-[14px] border-t border-[#F1F5F9] pt-[14px]">
-              <h3 className={headingCls}>Availability</h3>
-
-              <Field id="qw-from" label="Available from" error={errors.availableFrom}>
-                {(p) => (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-                    <DatePicker
-                      id={p.id}
-                      describedBy={p.describedBy}
-                      invalid={p.invalid}
-                      disabled={isReadOnly || saving}
-                      value={values.availableFrom}
-                      onChange={(v) => {
-                        setValues((prev) => ({
-                          ...prev,
-                          availableFrom: v,
-                          availableFromTime: v ? prev.availableFromTime : "",
-                          deadline: prev.deadline && v && prev.deadline < v ? "" : prev.deadline,
-                          deadlineTime: prev.deadline && v && prev.deadline < v ? "" : prev.deadlineTime,
-                        }));
-                        setErrors((prev) => ({
-                          ...prev,
-                          availableFrom: undefined,
-                          deadline: undefined,
-                          form: undefined,
-                        }));
-                      }}
-                      min={editing ? undefined : today}
-                      clearable={!isReadOnly}
-                      placeholder="Select a date"
-                    />
-                    <TimeInput
-                      id="qw-from-time"
-                      label="Available from time"
-                      disabled={isReadOnly || saving || !values.availableFrom}
-                      invalid={p.invalid}
-                      value={values.availableFromTime}
-                      onChange={setField("availableFromTime")}
-                      clearable={!isReadOnly}
-                      placeholder="12:00 AM"
-                    />
-                  </div>
-                )}
-              </Field>
-
-              <Field id="qw-deadline" label="Deadline" error={errors.deadline}>
-                {(p) => (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-                    <DatePicker
-                      id={p.id}
-                      describedBy={p.describedBy}
-                      invalid={p.invalid}
-                      disabled={isReadOnly || saving}
-                      value={values.deadline}
-                      onChange={(v) => {
-                        setValues((prev) => ({
-                          ...prev,
-                          deadline: v,
-                          deadlineTime: v ? prev.deadlineTime : "",
-                        }));
-                        setErrors((prev) => ({ ...prev, deadline: undefined, form: undefined }));
-                      }}
-                      min={values.availableFrom || (editing ? undefined : today)}
-                      clearable={!isReadOnly}
-                      placeholder="Select a date"
-                    />
-                    <TimeInput
-                      id="qw-deadline-time"
-                      label="Deadline time"
-                      disabled={isReadOnly || saving || !values.deadline}
-                      invalid={p.invalid}
-                      value={values.deadlineTime}
-                      onChange={setField("deadlineTime")}
-                      clearable={!isReadOnly}
-                      placeholder="11:59 PM"
-                    />
-                  </div>
-                )}
-              </Field>
-            </div>
-          </section>
-
-          <section aria-labelledby="qw-scope-heading" className={cn(cardCls, "space-y-[14px]")}>
-            <h2 id="qw-scope-heading" className={headingCls}>
-              Academic scope
-            </h2>
-
-            {editing ? (
-              <div className="space-y-2 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-3">
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#64748B]">
-                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Fixed after creation</span>
-                </div>
-                <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div>
-                    <dt className="text-[12px] text-[#64748B]">Course</dt>
-                    <dd className="mt-0.5 break-words text-[13px] font-medium text-[#142B49]">{selectedCourseName}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[12px] text-[#64748B]">Institution</dt>
-                    <dd className="mt-0.5 break-words text-[13px] font-medium text-[#142B49]">
-                      {String(quiz?.institutionName ?? "—")}
-                    </dd>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <dt className="text-[12px] text-[#64748B]">Batch</dt>
-                    <dd className="mt-0.5 break-words text-[13px] font-medium text-[#142B49]">
-                      {String(quiz?.batchName ?? "—")}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            ) : scopeState === "loading" ? (
-              <div className="space-y-3" role="status" aria-label="Loading assigned courses and batches">
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-24 w-full rounded-[6px]" />
-              </div>
-            ) : scopeState === "error" ? (
-              <div
-                role="alert"
-                className="flex flex-col items-start gap-2.5 rounded-[6px] border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] text-red-700"
-              >
-                <p>{optionsError}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setOptionsTick((n) => n + 1)}
-                  className="h-8 bg-white px-3 text-[12.5px]"
-                >
-                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  Retry
-                </Button>
-              </div>
-            ) : scopeState === "empty" ? (
-              <div
-                role="status"
-                className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-3 text-[13px] text-[#475569]"
-              >
-                <p className="font-medium text-[#142B49]">No courses assigned</p>
-                <p className="mt-0.5 text-[12px] text-[#64748B]">
-                  No active batches are assigned to your trainer profile yet. Once an administrator assigns you to a batch, its course and institutions will appear here.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-[14px]">
-                <Field id="qw-course" label="Course" required error={errors.courseId}>
-                  {(p) =>
-                    courseOptions.length === 1 ? (
-                      <div
-                        id={p.id}
-                        className="flex min-h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-[13px] text-[#142B49]"
-                      >
-                        <span className="min-w-0 break-words font-medium">{courseOptions[0].name}</span>
-                      </div>
-                    ) : (
-                      <SearchableSelect
-                        id={p.id}
-                        describedBy={p.describedBy}
-                        invalid={p.invalid}
-                        disabled={saving}
-                        value={activeCourseId}
-                        onValueChange={handleCourseChange}
-                        placeholder="Select a course"
-                        searchPlaceholder="Search courses..."
-                        emptyText="No matching courses."
-                        options={courseOptions.map((c) => ({ value: c.id, label: c.name }))}
-                      />
-                    )
-                  }
-                </Field>
-
-                {activeCourseId && courseInstitutions.length > 0 && (
-                  <Field id="qw-institutions" label="Institutions" required error={errors.institutionIds}>
-                    {(p) => (
-                      <InstitutionMultiSelect
-                        id={p.id}
-                        describedBy={p.describedBy}
-                        invalid={p.invalid}
-                        disabled={saving}
-                        institutions={courseInstitutions}
-                        selectedIds={new Set(activeInstitutionIds)}
-                        onChange={handleInstitutionsChange}
-                      />
-                    )}
-                  </Field>
-                )}
-
-                {activeCourseId && (
-                  <div className="space-y-1.5">
-                    <span className="block text-[12.5px] font-medium leading-[18px] text-[#142B49]">
-                      Batches <span className="text-[#DE896A]">*</span>
-                    </span>
-                    {courseInstitutions.length === 0 ? (
-                      <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[12px] text-[#64748B]">
-                        No eligible batches for this course.
-                      </p>
-                    ) : visibleInstitutions.length === 0 ? (
-                      <p className="rounded-[6px] border border-dashed border-[#CBD5E1] px-3 py-2.5 text-[12px] text-[#64748B]">
-                        Select one or more institutions above to view and pick eligible batches.
-                      </p>
-                    ) : (
-                      <>
-                        <BatchSelectionList
-                          institutions={visibleInstitutions}
-                          selected={new Set(selectedBatchIds)}
-                          added={new Set(addedBatchIds)}
-                          failures={batchFailures}
-                          disabled={saving}
-                          noun="quiz"
-                          hideSingleInstitutionHeader
-                          hideFooterSummary
-                          scrollAreaClassName="max-h-[220px]"
-                          onToggleBatch={toggleBatch}
-                          onToggleInstitution={toggleInstitutionBatches}
-                        />
-                        <p className="text-[12px] leading-4 text-[#64748B]" aria-live="polite">
-                          {totalSelectedBatchCount === 0
-                            ? "No batches selected"
-                            : `${selectedInstitutionCount} ${selectedInstitutionCount === 1 ? "institution" : "institutions"} · ${totalSelectedBatchCount} ${totalSelectedBatchCount === 1 ? "batch" : "batches"} selected`}
-                        </p>
-                      </>
-                    )}
-                    {errors.batchIds && (
-                      <p role="alert" className="text-[12px] font-medium text-destructive">
-                        {errors.batchIds}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
+      <div ref={layoutRef} className="min-w-0">
+        {/* STEP 1: 60:40 — Quiz information + Availability | Academic scope */}
+        {step === 1 && (
+          <div
+            key="step-1"
+            className={cn(
+              assessmentsStyles.stepPanelEnter,
+              "grid items-start gap-4",
+              twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1"
             )}
-          </section>
-        </div>
-      )}
+          >
+            <div className="min-w-0 space-y-4">
+              {detailsCard}
+              {availabilityCard}
+            </div>
+            {scopeCard}
+          </div>
+        )}
 
-      {/* STEP 2: Question-building workspace */}
-      {step === 2 && (
-        <div key="step-2" className={assessmentsStyles.stepPanelEnter}>
-          {sortedQuestions.length === 0 ? (
-            <section
-              aria-label="Question paper"
-              className={cn(
-                cardCls,
-                "flex min-h-[200px] flex-col items-center justify-center gap-1 text-center"
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="mb-1.5 flex h-9 w-9 items-center justify-center rounded-[8px] bg-[#F1F5F9] text-[#64748B]"
+        {/* STEP 2: Question-building workspace */}
+        {step === 2 && (
+          <div key="step-2" className={assessmentsStyles.stepPanelEnter}>
+            {sortedQuestions.length === 0 ? (
+              <section
+                aria-label="Question paper"
+                className="form-enter flex flex-col items-center gap-1 rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-8 text-center"
               >
-                <FileText className="h-[18px] w-[18px]" />
-              </span>
-              <h2 className={headingCls}>
-                {isReadOnly ? "No questions recorded" : "Build your question paper"}
-              </h2>
-              <p className="text-[12.5px] text-[#64748B]">
-                {isReadOnly
-                  ? "This quiz has no questions recorded."
-                  : "Add questions manually or import them from Excel."}
-              </p>
-              {!isReadOnly && (
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    type="button"
-                    onClick={openAddQuestion}
-                    disabled={saving}
-                    className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] font-medium"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    Add question
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setImportOpen(true)}
-                    disabled={saving}
-                    className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] font-medium text-[#142B49]"
-                  >
-                    <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                    Import Excel
-                  </Button>
-                </div>
-              )}
-            </section>
-          ) : (
-            <section aria-label="Question paper" className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-[18px] py-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <h2 className={headingCls}>Question paper</h2>
-                  <div className="flex items-center gap-3 text-[12px] text-[#64748B] tabular-nums">
-                    <span>{questionCountLabel}</span>
-                    <span aria-hidden="true" className="h-3.5 w-px bg-[#E5E7EB]" />
-                    <span>{totalMarksLabel}</span>
+                <span
+                  aria-hidden="true"
+                  className="mb-2 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
+                >
+                  <ClipboardList className="h-5 w-5 stroke-[1.75]" />
+                </span>
+                <h2 className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+                  {isReadOnly ? "No questions recorded" : "Build your question paper"}
+                </h2>
+                <p className="max-w-sm text-[13px] leading-5 text-[#64748B]">
+                  {isReadOnly
+                    ? "This quiz has no questions recorded."
+                    : "Add questions one at a time, or import a prepared set from an Excel workbook."}
+                </p>
+                {!isReadOnly && <div className="mt-3">{paperActions}</div>}
+              </section>
+            ) : (
+              <section aria-label="Question paper" className="form-enter overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F1F5F9] px-4 py-2.5">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <h2 className="text-[16px] font-semibold leading-6 text-[#0F172A]">Question paper</h2>
+                    <div className="flex items-center gap-2 text-[12px] font-medium tabular-nums text-[#64748B]">
+                      <span className="rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5">{questionCountLabel}</span>
+                      <span className="rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5">{totalMarksLabel}</span>
+                    </div>
                   </div>
+                  {paperActions}
+                </div>
+                <AssessmentQuestionsTable
+                  bare
+                  removeIcon="trash"
+                  rows={sortedQuestions}
+                  loading={false}
+                  hasParent
+                  parentLabel="Quiz"
+                  search=""
+                  pageSize={10}
+                  archiveLabel="Delete question"
+                  canUpdate={!isReadOnly}
+                  canDelete={!isReadOnly}
+                  saving={saving}
+                  onView={(row) => setQuestionModal({ mode: "view", row: row as DraftQuestionRow })}
+                  onEdit={(row) => {
+                    if (isReadOnly) return;
+                    setQuestionModalError("");
+                    setQuestionModal({ mode: "edit", row: row as DraftQuestionRow });
+                  }}
+                  onArchive={(row) => {
+                    if (isReadOnly) return;
+                    setDraftQuestions((prev) => prev.filter((q) => q.id !== String(row.id)));
+                  }}
+                />
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* STEP 3: Review & publish — summary, criteria, distribution, then the full paper */}
+        {step === 3 && (
+          <div key="step-3" className={`${assessmentsStyles.stepPanelEnter} space-y-4`}>
+            <section aria-label="Quiz summary" className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white">
+              <div className="flex items-start justify-between gap-3 border-b border-[#F1F5F9] px-4 py-2.5">
+                <div className="min-w-0">
+                  <h2 className="break-words text-[16px] font-semibold leading-6 text-[#0F172A]">
+                    {values.title.trim() || "Untitled quiz"}
+                  </h2>
+                  {values.description.trim() && (
+                    <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[13px] leading-5 text-[#64748B]">
+                      {values.description.trim()}
+                    </p>
+                  )}
                 </div>
                 {!isReadOnly && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setImportOpen(true)}
-                      disabled={saving}
-                      className="h-9 gap-1.5 rounded-[6px] px-3 text-[13px] font-medium text-[#142B49]"
-                    >
-                      <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-                      Import Excel
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={openAddQuestion}
-                      disabled={saving || sortedQuestions.length >= 200}
-                      className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] font-medium"
-                    >
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                      Add question
-                    </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => goToStep(1)}
+                    className={cn(linkBtnCls, "shrink-0")}
+                  >
+                    Edit details
+                  </Button>
+                )}
+              </div>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 p-4 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                {overviewItems.map((item) => (
+                  <div key={item.label} className="min-w-0">
+                    <dt className="text-[12px] font-medium leading-4 text-[#64748B]">{item.label}</dt>
+                    <dd className="mt-1 break-words text-[14px] font-medium leading-5 text-[#142B49] tabular-nums">
+                      {item.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <div
+              className={cn(
+                "grid items-start gap-4",
+                twoColumn ? "grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : "grid-cols-1"
+              )}
+            >
+              <FormCard compact id="qw-criteria-heading" title="Assessment criteria" className="[animation-delay:50ms]">
+                <dl className="flex flex-wrap divide-x divide-[#E5E7EB] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC]">
+                  {statTiles.map((cell) => (
+                    <div key={cell.label} className="min-w-[96px] flex-1 px-3 py-2">
+                      <dt className="text-[12px] leading-4 text-[#64748B]">{cell.label}</dt>
+                      <dd className="mt-0.5 text-[16px] font-semibold leading-6 tabular-nums text-[#142B49]">{cell.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+
+                {sortedQuestions.length > 0 ? (
+                  <FormField
+                    id="qw-passing"
+                    label="Passing marks"
+                    required
+                    hint={
+                      parsePassingMarks(values.passingMarks) !== null
+                        ? `Trainees must score at least ${values.passingMarks.trim()} ${Number(values.passingMarks) === 1 ? "mark" : "marks"} to pass this quiz.`
+                        : `Enter a value between 0.01 and ${formatMarks(calculatedTotalMarks)}, up to 2 decimal places.`
+                    }
+                    error={errors.passingMarks}
+                  >
+                    {(p) => (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <Input
+                            id={p.id}
+                            aria-describedby={p.describedBy}
+                            aria-invalid={p.invalid}
+                            error={p.invalid}
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder="Enter marks"
+                            disabled={isReadOnly || saving}
+                            value={values.passingMarks}
+                            onChange={(e) => setField("passingMarks")(e.target.value)}
+                            className={cn(inputCls, "w-32 tabular-nums")}
+                          />
+                          <span className="text-[14px] text-[#64748B]">
+                            out of <span className="font-medium tabular-nums text-[#142B49]">{formatMarks(calculatedTotalMarks)}</span> marks
+                          </span>
+                        </div>
+                        {passingPercentage !== null && (
+                          <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[#E5E7EB]">
+                            <div
+                              className="h-full rounded-full bg-[#DE896A] transition-[width] duration-200 ease-out motion-reduce:transition-none"
+                              style={{ width: `${Math.min(100, passingPercentage)}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </FormField>
+                ) : (
+                  <div className="flex flex-col items-start gap-2 rounded-[6px] border border-dashed border-[#CBD5E1] px-4 py-3.5">
+                    <p className="text-[14px] font-medium text-[#142B49]">No questions added yet</p>
+                    <p className="text-[13px] text-[#64748B]">
+                      Add at least one question to publish. You can still save an empty draft.
+                    </p>
+                    {!isReadOnly && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => goToStep(2)}
+                        disabled={saving}
+                        className="gap-1.5 px-3"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add questions
+                      </Button>
+                    )}
                   </div>
                 )}
-              </div>
-              <AssessmentQuestionsTable
-                bare
-                removeIcon="trash"
-                rows={sortedQuestions}
-                loading={false}
-                hasParent
-                parentLabel="Quiz"
-                search=""
-                pageSize={10}
-                archiveLabel="Remove question"
-                canUpdate={!isReadOnly}
-                canDelete={!isReadOnly}
-                saving={saving}
-                onView={(row) => setQuestionModal({ mode: "view", row: row as DraftQuestionRow })}
-                onEdit={(row) => {
-                  if (isReadOnly) return;
-                  setQuestionModalError("");
-                  setQuestionModal({ mode: "edit", row: row as DraftQuestionRow });
-                }}
-                onArchive={(row) => {
-                  if (isReadOnly) return;
-                  setDraftQuestions((prev) => prev.filter((q) => q.id !== String(row.id)));
-                }}
-              />
-            </section>
-          )}
-        </div>
-      )}
+              </FormCard>
 
-      {/* STEP 3: Review & publish */}
-      {step === 3 && (
-        <div key="step-3" className={`${assessmentsStyles.stepPanelEnter} space-y-4`}>
-          <section aria-label="Quiz overview" className={cn(cardCls, "space-y-3.5")}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="break-words text-[16px] font-semibold leading-6 text-[#142B49]">
-                  {values.title.trim() || "Untitled quiz"}
-                </h2>
-                {values.description.trim() && (
-                  <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[12px] leading-[18px] text-[#64748B]">
-                    {values.description.trim()}
-                  </p>
-                )}
-              </div>
-              {!isReadOnly && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => goToStep(1)}
-                  className={cn(linkBtnCls, "shrink-0")}
-                >
-                  Edit details
-                </Button>
-              )}
-            </div>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[#F1F5F9] pt-3.5 sm:grid-cols-3 xl:grid-cols-5">
-              {overviewItems.map((item) => (
-                <div key={item.label} className="min-w-0">
-                  <dt className="text-[12px] leading-4 text-[#64748B]">{item.label}</dt>
-                  <dd className="mt-0.5 break-words text-[13px] font-medium leading-5 text-[#142B49] tabular-nums">
-                    {item.value}
-                  </dd>
+              <section aria-labelledby="qw-distribution-heading" className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white [animation-delay:70ms]">
+                <div className="flex items-center justify-between gap-2 border-b border-[#F1F5F9] px-4 py-2.5">
+                  <h2 id="qw-distribution-heading" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+                    Distribution
+                  </h2>
+                  {!editing && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving}
+                      onClick={() => goToStep(1)}
+                      className={linkBtnCls}
+                    >
+                      Change selection
+                    </Button>
+                  )}
                 </div>
-              ))}
-            </dl>
-          </section>
+                <div className="space-y-3 p-4">
+                  {editing ? (
+                    <div className="space-y-0.5">
+                      <p className="flex items-start gap-2 text-[14px] font-semibold leading-5 text-[#142B49]">
+                        <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                        <span className="min-w-0 break-words">
+                          {String(quiz?.institutionName ?? "Assigned institution")}
+                        </span>
+                      </p>
+                      <p className="break-words pl-6 text-[13px] text-[#64748B]">{String(quiz?.batchName ?? "—")}</p>
+                    </div>
+                  ) : selectedGroups.length > 0 ? (
+                    <>
+                      <div className="flex items-center gap-2 text-[12px] font-medium tabular-nums text-[#64748B]">
+                        <span className="rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5">
+                          {selectedInstitutionCount} {selectedInstitutionCount === 1 ? "institution" : "institutions"}
+                        </span>
+                        <span className="rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5">
+                          {totalSelectedBatchCount} {totalSelectedBatchCount === 1 ? "batch" : "batches"}
+                        </span>
+                      </div>
+                      <ul className="max-h-[280px] divide-y divide-[#F1F5F9] overflow-y-auto rounded-[6px] border border-[#E5E7EB]">
+                        {selectedGroups.map((group) => (
+                          <li key={group.id} className="px-3 py-2.5">
+                            <p className="flex items-start gap-2 text-[14px] font-semibold leading-5 text-[#142B49]">
+                              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                              <span className="min-w-0 break-words">{group.name}</span>
+                            </p>
+                            <ul className="mt-1.5 flex flex-wrap gap-1.5 pl-6">
+                              {group.batches.map((b) => (
+                                <li
+                                  key={b.id}
+                                  className="max-w-full break-words rounded-[4px] bg-[#F1F5F9] px-2 py-0.5 text-[12.5px] leading-5 text-[#475569]"
+                                >
+                                  {b.name}
+                                </li>
+                              ))}
+                            </ul>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="text-[13px] text-[#64748B]">No batches selected.</p>
+                  )}
+                  <p className="text-[12.5px] leading-5 text-[#64748B]">
+                    Available only to eligible trainees in the selected batches, according to the configured schedule.
+                  </p>
+                </div>
+              </section>
+            </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,13fr)_minmax(0,7fr)] lg:items-start">
-            <section aria-label="Question paper" className={cn(cardCls, "space-y-3.5")}>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className={headingCls}>Question paper</h2>
+            <section aria-label="Question paper" className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white [animation-delay:90ms]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <h2 className="text-[16px] font-semibold leading-6 text-[#0F172A]">Question paper</h2>
+                  <span className="text-[12px] font-medium tabular-nums text-[#64748B]">
+                    {questionCountLabel} · {totalMarksLabel}
+                  </span>
+                </div>
                 {!isReadOnly && (
                   <Button
                     type="button"
@@ -1591,217 +1801,90 @@ export function CreateQuizWizard({
                   </Button>
                 )}
               </div>
-
               {sortedQuestions.length > 0 ? (
-                <>
-                  <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC]">
-                    {[
-                      { label: "Total questions", value: String(sortedQuestions.length) },
-                      { label: "Total marks", value: formatMarks(calculatedTotalMarks) },
-                      {
-                        label: "Passing percentage",
-                        value: passingPercentage !== null ? `${passingPercentage}%` : "—",
-                      },
-                    ].map((cell) => (
-                      <div key={cell.label} className="min-w-0 px-3.5 py-2.5">
-                        <p className="text-[12px] leading-4 text-[#64748B]">{cell.label}</p>
-                        <p className="mt-0.5 text-[16px] font-semibold leading-6 tabular-nums text-[#142B49]">
-                          {cell.value}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <Field id="qw-passing" label="Passing marks" required error={errors.passingMarks}>
-                    {(p) => (
-                      <div className="flex items-center gap-2.5">
-                        <Input
-                          id={p.id}
-                          aria-describedby={p.describedBy}
-                          aria-invalid={p.invalid}
-                          error={p.invalid}
-                          type="number"
-                          step="any"
-                          min="0.01"
-                          max={calculatedTotalMarks}
-                          disabled={isReadOnly || saving}
-                          value={values.passingMarks}
-                          onChange={(e) => setField("passingMarks")(e.target.value)}
-                          className={cn(inputCls, "w-28 tabular-nums")}
-                        />
-                        <span className="text-[13px] font-medium tabular-nums text-[#64748B]">
-                          / {formatMarks(calculatedTotalMarks)}
-                        </span>
-                      </div>
-                    )}
-                  </Field>
-
-                  <div className="overflow-hidden rounded-[6px] border border-[#E5E7EB]">
-                    <AssessmentQuestionsTable
-                      bare
-                      rows={sortedQuestions}
-                      loading={false}
-                      hasParent
-                      parentLabel="Quiz"
-                      search=""
-                      pageSize={10}
-                      hideActions
-                      canUpdate={false}
-                      canDelete={false}
-                      saving={saving}
-                    />
-                  </div>
-                </>
+                <AssessmentQuestionsTable
+                  bare
+                  rows={sortedQuestions}
+                  loading={false}
+                  hasParent
+                  parentLabel="Quiz"
+                  search=""
+                  pageSize={10}
+                  hideActions
+                  canUpdate={false}
+                  canDelete={false}
+                  saving={saving}
+                />
               ) : (
-                <div className="flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-[6px] border border-dashed border-[#E5E7EB] px-4 py-6 text-center">
-                  <p className="text-[13px] font-medium text-[#142B49]">No questions added yet</p>
-                  <p className="text-[12px] text-[#64748B]">
-                    Add at least one question to publish. You can still save an empty draft.
-                  </p>
-                  {!isReadOnly && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => goToStep(2)}
-                      disabled={saving}
-                      className="h-8 gap-1.5 rounded-[6px] px-3 text-[12.5px]"
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      Add questions
-                    </Button>
-                  )}
-                </div>
+                <p className="px-5 py-6 text-center text-[13px] text-[#64748B]">No questions added yet.</p>
               )}
-            </section>
-
-            <section aria-label="Distribution" className={cn(cardCls, "space-y-3")}>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className={headingCls}>Distribution</h2>
-                {!editing && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => goToStep(1)}
-                    className={linkBtnCls}
-                  >
-                    Change selection
-                  </Button>
-                )}
-              </div>
-
-              {editing ? (
-                <div className="space-y-0.5">
-                  <p className="flex items-start gap-2 text-[13px] font-semibold leading-snug text-[#142B49]">
-                    <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-                    <span className="min-w-0 break-words">
-                      {String(quiz?.institutionName ?? "Assigned institution")}
-                    </span>
-                  </p>
-                  <p className="break-words pl-[22px] text-[12.5px] text-[#64748B]">
-                    {String(quiz?.batchName ?? "—")}
-                  </p>
-                </div>
-              ) : selectedGroups.length > 0 ? (
-                <>
-                  <div className="flex items-center gap-3 text-[12px] tabular-nums text-[#64748B]">
-                    <span>
-                      {selectedInstitutionCount} {selectedInstitutionCount === 1 ? "institution" : "institutions"}
-                    </span>
-                    <span aria-hidden="true" className="h-3.5 w-px bg-[#E5E7EB]" />
-                    <span>
-                      {totalSelectedBatchCount} {totalSelectedBatchCount === 1 ? "batch" : "batches"}
-                    </span>
-                  </div>
-                  <ul className="space-y-2.5">
-                    {selectedGroups.map((group) => (
-                      <li key={group.id}>
-                        <p className="flex items-start gap-2 text-[13px] font-semibold leading-snug text-[#142B49]">
-                          <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-                          <span className="min-w-0 break-words">{group.name}</span>
-                        </p>
-                        <ul className="mt-1 space-y-0.5 pl-[22px]">
-                          {group.batches.map((b) => (
-                            <li key={b.id} className="break-words text-[12.5px] leading-5 text-[#475569]">
-                              {b.name}
-                            </li>
-                          ))}
-                        </ul>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p className="text-[13px] text-[#64748B]">No batches selected.</p>
-              )}
-
-              <p className="border-t border-[#F1F5F9] pt-3 text-[12px] leading-[18px] text-[#64748B]">
-                This quiz will be available only to eligible trainees in the selected batches, according to its configured schedule.
-              </p>
             </section>
           </div>
-        </div>
-      )}
-
-      {/* Compact sticky action bar */}
-      <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 rounded-[8px] border border-[#E5E7EB] bg-white/95 px-3.5 py-2.5 backdrop-blur-sm">
-        {step > 1 && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => goToStep(step === 3 ? 2 : 1)}
-            disabled={saving}
-            className={navBtnCls}
-          >
-            <ArrowLeft className="mr-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            Previous
-          </Button>
         )}
+      </div>
 
-        {step === 1 && (
-          <Button
-            type="button"
-            onClick={handleStep1Next}
-            disabled={!editing && !isReadOnly && scopeState !== "ready"}
-            className={navBtnCls}
-          >
-            Next
-            <ArrowRight className="ml-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          </Button>
-        )}
-
-        {step === 2 && (
-          <Button type="button" onClick={handleStep2Next} disabled={parsingWorkbook} className={navBtnCls}>
-            Next
-            <ArrowRight className="ml-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          </Button>
-        )}
-
-        {step === 3 && !isReadOnly && (
-          <>
+      {/* Navigation footer: in normal flow, so it never covers fields, messages or table rows */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
+        <p className="text-[13px] font-medium tabular-nums text-[#64748B] max-sm:hidden" aria-live="polite">
+          Step {step} of {steps.length} · <span className="text-[#142B49]">{currentStep.label}</span>
+        </p>
+        <div className="flex flex-wrap items-center justify-end gap-2.5 max-sm:w-full max-sm:flex-nowrap">
+          {step > 1 && (
             <Button
               type="button"
               variant="outline"
-              onClick={() => void handleFinalSubmit("DRAFT")}
-              isLoading={savingMode === "DRAFT"}
+              onClick={() => goToStep(step === 3 ? 2 : 1)}
               disabled={saving}
               className={navBtnCls}
             >
-              Save as draft
+              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Previous
             </Button>
+          )}
+
+          {step === 1 && (
             <Button
               type="button"
-              onClick={() => void handleFinalSubmit("PUBLISHED")}
-              isLoading={savingMode === "PUBLISHED"}
-              disabled={!canPublish}
-              className={navBtnCls}
+              onClick={handleStep1Next}
+              disabled={!editing && !isReadOnly && scopeState !== "ready"}
+              className={cn(navBtnCls, primaryDisabled)}
             >
-              Publish quiz
+              Next
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </Button>
-          </>
-        )}
+          )}
+
+          {step === 2 && (
+            <Button type="button" onClick={handleStep2Next} disabled={parsingWorkbook} className={cn(navBtnCls, primaryDisabled)}>
+              Next
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </Button>
+          )}
+
+          {step === 3 && !isReadOnly && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void handleFinalSubmit("DRAFT")}
+                isLoading={savingMode === "DRAFT"}
+                disabled={saving}
+                className={navBtnCls}
+              >
+                Save as draft
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void handleFinalSubmit("PUBLISHED")}
+                isLoading={savingMode === "PUBLISHED"}
+                disabled={!canPublish}
+                className={cn(navBtnCls, primaryDisabled)}
+              >
+                Publish quiz
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Excel import dialog */}

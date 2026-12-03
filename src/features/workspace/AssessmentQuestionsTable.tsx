@@ -105,11 +105,11 @@ export function AssessmentQuestionsTable({
   return (
     <div className={bare ? "overflow-hidden bg-white" : "overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white"}>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[600px] border-collapse">
+        <table className="w-full min-w-[520px] border-collapse">
           <colgroup>
             <col className="w-[56px]" />
             <col />
-            <col className="w-[90px]" />
+            <col className="w-[116px]" />
             <col className="w-[80px]" />
             {!hideActions && <col className="w-[120px]" />}
           </colgroup>
@@ -117,32 +117,32 @@ export function AssessmentQuestionsTable({
             <tr className="h-[40px]">
               <th
                 scope="col"
-                className="whitespace-nowrap px-3 text-center text-[12.5px] font-medium text-[#64748B]"
+                className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]"
               >
                 No.
               </th>
               <th
                 scope="col"
-                className="whitespace-nowrap px-3.5 text-left text-[12.5px] font-medium text-[#64748B]"
+                className="whitespace-nowrap px-3.5 text-left text-[13px] font-medium text-[#64748B]"
               >
                 Question
               </th>
               <th
                 scope="col"
-                className="whitespace-nowrap px-3 text-center text-[12.5px] font-medium text-[#64748B]"
+                className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]"
               >
                 Type
               </th>
               <th
                 scope="col"
-                className="whitespace-nowrap px-3 text-center text-[12.5px] font-medium text-[#64748B]"
+                className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]"
               >
                 Marks
               </th>
               {!hideActions && (
                 <th
                   scope="col"
-                  className="whitespace-nowrap px-3.5 text-right text-[12.5px] font-medium text-[#64748B]"
+                  className="whitespace-nowrap px-3.5 text-right text-[13px] font-medium text-[#64748B]"
                 >
                   Actions
                 </th>
@@ -179,13 +179,13 @@ export function AssessmentQuestionsTable({
               return (
                 <tr
                   key={String(row.id)}
-                  className="h-[52px] transition-colors duration-150 hover:bg-[#FDF8F6] motion-reduce:transition-none"
+                  className="form-reveal h-[52px] transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none"
                 >
                   <td className="px-3 py-2.5 text-center align-middle text-[13px] font-medium text-[#64748B] tabular-nums">
                     {sequenceValue}
                   </td>
                   <td className="px-3.5 py-2.5 align-middle">
-                    <p className="line-clamp-2 break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
+                    <p className="line-clamp-2 break-words text-[14px] font-medium leading-5 text-[#142B49]" title={questionText}>
                       {questionText}
                     </p>
                   </td>
@@ -205,9 +205,9 @@ export function AssessmentQuestionsTable({
                       <div className="inline-flex items-center justify-end gap-1">
                         {onView && (
                           <ActionTooltipButton
-                            label="View question"
+                            label="Preview question"
                             onClick={() => onView(row)}
-                            className={`${ACTION_BTN_BASE} hover:bg-[#FDF3F0] hover:text-[#DE896A]`}
+                            className={`${ACTION_BTN_BASE} hover:bg-[#F1F5F9] hover:text-[#8C4438]`}
                           >
                             <Eye className="h-4 w-4" aria-hidden="true" />
                           </ActionTooltipButton>
@@ -216,7 +216,7 @@ export function AssessmentQuestionsTable({
                           <ActionTooltipButton
                             label="Edit question"
                             onClick={() => onEdit(row)}
-                            className={`${ACTION_BTN_BASE} hover:bg-[#FDF3F0] hover:text-[#DE896A]`}
+                            className={`${ACTION_BTN_BASE} hover:bg-[#F1F5F9] hover:text-[#8C4438]`}
                           >
                             <Pencil className="h-4 w-4" aria-hidden="true" />
                           </ActionTooltipButton>

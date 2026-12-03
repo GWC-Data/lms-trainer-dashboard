@@ -376,7 +376,7 @@ export function QuestionEditorDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
       <DialogContent
-        className={`${styles.dialogEnter} flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-[800px] flex-col overflow-hidden rounded-[10px] p-0 sm:w-[calc(100%-2rem)]`}
+        className={`${styles.dialogEnter} flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-[800px] flex-col overflow-hidden rounded-[8px] p-0 sm:w-[calc(100%-2rem)]`}
       >
         <DialogHeader className="shrink-0 border-b border-[#E5E7EB] bg-white px-5 py-4 pr-12">
           <DialogTitle className="text-[18px] font-semibold leading-[24px] text-[#102747]">
@@ -393,7 +393,7 @@ export function QuestionEditorDialog({
               <div
                 ref={alertRef}
                 role="alert"
-                className="rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700"
+                className="rounded-[6px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700 form-reveal"
               >
                 {activeError}
               </div>
@@ -405,7 +405,7 @@ export function QuestionEditorDialog({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`${formId}-type`}
-                    className="block text-[12.5px] font-medium text-[#102747]"
+                    className="block text-[13px] font-medium text-[#102747]"
                   >
                     Question type
                   </label>
@@ -414,7 +414,7 @@ export function QuestionEditorDialog({
                     aria-label="Question type"
                     value={type}
                     onValueChange={handleTypeChange}
-                    className="h-9 max-sm:min-h-11 rounded-[6px] text-[13px]"
+                    className="h-9 max-sm:min-h-11 rounded-[6px] text-[14px]"
                     options={QUESTION_TYPE_OPTIONS.map((item) => ({
                       value: item.value,
                       label: item.label,
@@ -425,7 +425,7 @@ export function QuestionEditorDialog({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`${formId}-marks`}
-                    className="block text-[12.5px] font-medium text-[#102747]"
+                    className="block text-[13px] font-medium text-[#102747]"
                   >
                     Marks <span className="text-red-500">*</span>
                   </label>
@@ -442,14 +442,14 @@ export function QuestionEditorDialog({
                       setMarks(e.target.value);
                     }}
                     placeholder="1"
-                    className="h-9 max-sm:min-h-11 text-[13px] tabular-nums"
+                    className="h-9 max-sm:min-h-11 rounded-[6px] text-[14px] tabular-nums"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`${formId}-sequence`}
-                    className="block text-[12.5px] font-medium text-[#102747]"
+                    className="block text-[13px] font-medium text-[#102747]"
                   >
                     Sequence <span className="text-red-500">*</span>
                   </label>
@@ -466,7 +466,7 @@ export function QuestionEditorDialog({
                       setSequence(e.target.value);
                     }}
                     placeholder="1"
-                    className="h-9 max-sm:min-h-11 text-[13px] tabular-nums"
+                    className="h-9 max-sm:min-h-11 rounded-[6px] text-[14px] tabular-nums"
                   />
                 </div>
               </div>
@@ -475,7 +475,7 @@ export function QuestionEditorDialog({
               <div className="space-y-1.5">
                 <label
                   htmlFor={`${formId}-question`}
-                  className="block text-[12.5px] font-medium text-[#102747]"
+                  className="block text-[13px] font-medium text-[#102747]"
                 >
                   Question <span className="text-red-500">*</span>
                 </label>
@@ -490,14 +490,14 @@ export function QuestionEditorDialog({
                     setQuestionText(e.target.value);
                   }}
                   placeholder="Enter the question prompt clearly..."
-                  className="min-h-[84px] w-full rounded-[8px] border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-[14px] font-medium leading-[21px] text-[#102747] placeholder:font-normal placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
+                  className="min-h-[84px] w-full rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-2.5 text-[14px] font-medium leading-[21px] text-[#102747] placeholder:font-normal placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
                 />
               </div>
 
               {/* Section 3: Interactive Answer Option Editor (choice types) */}
               {isChoice && (
                 <section
-                  className="space-y-3 rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0]/65 p-4"
+                  className="space-y-3 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-4"
                   aria-label="Answer options"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -538,7 +538,7 @@ export function QuestionEditorDialog({
                       return (
                         <div
                           key={option.localKey}
-                          className={`flex items-start gap-2.5 rounded-[8px] border p-2.5 transition-colors duration-150 motion-reduce:transition-none ${
+                          className={`flex items-start gap-2.5 rounded-[6px] border p-2.5 transition-colors duration-150 motion-reduce:transition-none ${
                             isNew ? styles.optionEnter : ''
                           } ${
                             option.isCorrect
@@ -593,9 +593,16 @@ export function QuestionEditorDialog({
                               value={option.optionText}
                               onChange={(e) => handleOptionTextChange(option.localKey, e.target.value)}
                               placeholder={`Option ${letter}`}
-                              className="min-h-[36px] max-sm:min-h-[44px] w-full rounded-[6px] border border-transparent bg-transparent px-2 py-1.5 text-[13px] font-normal leading-[20px] text-[#102747] placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
+                              className="min-h-[36px] max-sm:min-h-[44px] w-full rounded-[6px] border border-transparent bg-transparent px-2 py-1.5 text-[14px] font-normal leading-[20px] text-[#102747] placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
                             />
                           </div>
+
+                          {option.isCorrect && (
+                            <span className="form-reveal inline-flex h-9 shrink-0 items-center gap-1 text-[12px] font-medium text-emerald-700 max-sm:h-11">
+                              <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+                              <span className="max-sm:sr-only">Correct</span>
+                            </span>
+                          )}
 
                           {/* Remove option action */}
                           <Tooltip>
@@ -629,7 +636,7 @@ export function QuestionEditorDialog({
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor={`${formId}-expected`}
-                      className="block text-[12.5px] font-medium text-[#102747]"
+                      className="block text-[13px] font-medium text-[#102747]"
                     >
                       Expected answer
                     </label>
@@ -653,17 +660,17 @@ export function QuestionEditorDialog({
                         ? 'Enter the expected short answer...'
                         : 'Optional model answer or key grading points...'
                     }
-                    className="min-h-[64px] w-full rounded-[8px] border border-[#E5E7EB] bg-white px-3.5 py-2 text-[13px] font-normal leading-[20px] text-[#102747] placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
+                    className="min-h-[64px] w-full rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-2 text-[14px] font-normal leading-[20px] text-[#102747] placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
                   />
                 </div>
               )}
 
               {/* Section 5: Explanation */}
-              <div className="space-y-1.5 rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0] p-3.5">
+              <div className="space-y-1.5 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor={`${formId}-explanation`}
-                    className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#102747]"
+                    className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#102747]"
                   >
                     <Lightbulb className="h-3.5 w-3.5 text-[#DE896A]" aria-hidden="true" />
                     <span>Explanation</span>
@@ -680,7 +687,7 @@ export function QuestionEditorDialog({
                     setExplanation(e.target.value);
                   }}
                   placeholder="Add an explanation shown during review..."
-                  className="min-h-[68px] w-full rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-2 text-[13px] font-normal leading-[20px] text-[#102747] placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
+                  className="min-h-[68px] w-full rounded-[6px] border border-[#E5E7EB] bg-white px-3 py-2 text-[14px] font-normal leading-[20px] text-[#102747] placeholder:text-[#64748B] focus-visible:border-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 transition-colors max-sm:text-base"
                 />
               </div>
             </fieldset>

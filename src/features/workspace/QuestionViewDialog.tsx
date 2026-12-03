@@ -60,7 +60,7 @@ export function QuestionViewDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent
-        className={`${styles.dialogEnter} flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-[780px] flex-col overflow-hidden rounded-[10px] p-0 sm:w-[calc(100%-2rem)]`}
+        className={`${styles.dialogEnter} flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-[780px] flex-col overflow-hidden rounded-[8px] p-0 sm:w-[calc(100%-2rem)]`}
       >
         <DialogHeader className="shrink-0 border-b border-[#E5E7EB] bg-white px-5 py-4 pr-12">
           <DialogTitle className="text-[18px] font-semibold leading-[24px] text-[#102747]">
@@ -106,7 +106,7 @@ export function QuestionViewDialog({
               </div>
 
               {options.length === 0 ? (
-                <p className="rounded-[8px] border border-dashed border-[#E5E7EB] bg-[#FDF3F0] px-4 py-3 text-[13px] text-[#64748B]">
+                <p className="rounded-[8px] border border-dashed border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 text-[13px] text-[#64748B]">
                   No answer options configured for this question.
                 </p>
               ) : (
@@ -117,7 +117,7 @@ export function QuestionViewDialog({
                     return (
                       <li
                         key={opt.localKey}
-                        className={`flex items-start gap-3 rounded-[8px] border px-3.5 py-2.5 transition-colors duration-150 motion-reduce:transition-none ${
+                        className={`flex items-start gap-3 rounded-[6px] border px-3.5 py-2.5 transition-colors duration-150 motion-reduce:transition-none ${
                           correct
                             ? 'border-emerald-200 bg-emerald-50/75'
                             : 'border-[#E5E7EB] bg-white'
@@ -133,7 +133,7 @@ export function QuestionViewDialog({
                           {letter}
                         </span>
                         <span
-                          className={`min-w-0 flex-1 whitespace-pre-wrap break-words pt-0.5 text-[13px] leading-[20px] ${
+                          className={`min-w-0 flex-1 whitespace-pre-wrap break-words pt-0.5 text-[14px] leading-[20px] ${
                             correct ? 'font-medium text-emerald-950' : 'font-normal text-[#102747]'
                           }`}
                         >
@@ -167,7 +167,7 @@ export function QuestionViewDialog({
                   </p>
                 </div>
               ) : (
-                <p className="rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0] px-3.5 py-2.5 text-[13px] text-[#64748B]">
+                <p className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 text-[13px] text-[#64748B]">
                   No expected answer provided (evaluated manually).
                 </p>
               )}
@@ -177,7 +177,7 @@ export function QuestionViewDialog({
           {/* Explanation section */}
           {explanation && (
             <section
-              className="rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0] px-4 py-3"
+              className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3"
               aria-label="Explanation"
             >
               <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#102747]">

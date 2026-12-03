@@ -88,7 +88,7 @@ export function QuizWorkbookDropzone({
           }}
           onDrop={handleDrop}
           className={cn(
-            "flex flex-wrap items-center justify-between gap-3 rounded-[6px] border px-3.5 py-2.5 transition-colors duration-150",
+            "form-reveal flex flex-wrap items-center justify-between gap-3 rounded-[6px] border px-3.5 py-3 transition-[border-color,background-color] duration-150 motion-reduce:transition-none",
             isDragOver
               ? "border-[#DE896A] bg-[#FDF3F0]"
               : error
@@ -97,14 +97,14 @@ export function QuizWorkbookDropzone({
           )}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-white text-[#DE896A]">
-              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
+              <FileSpreadsheet className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]" title={file.name}>
+              <p className="truncate text-[14px] font-medium leading-5 text-[#142B49]" title={file.name}>
                 {file.name}
               </p>
-              <p className="text-[12px] font-normal leading-4 text-[#64748B] tabular-nums">
+              <p className="mt-0.5 text-[12px] font-normal leading-4 text-[#64748B] tabular-nums">
                 {formatFileSize(file.size)}
                 {summaryMeta ? ` · ${summaryMeta}` : ""}
               </p>
@@ -118,7 +118,7 @@ export function QuizWorkbookDropzone({
               size="sm"
               disabled={disabled}
               onClick={openPicker}
-              className="h-8 rounded-[6px] bg-white px-2.5 text-[12px] font-medium text-[#142B49]"
+              className="h-8 rounded-[6px] bg-white px-2.5 text-[13px] font-medium text-[#142B49]"
             >
               <RefreshCw className="mr-1 h-3 w-3" aria-hidden="true" />
               Replace
@@ -132,7 +132,7 @@ export function QuizWorkbookDropzone({
                 if (inputRef.current) inputRef.current.value = "";
                 onRemove();
               }}
-              className="h-8 rounded-[6px] px-2.5 text-[12px] font-medium text-[#64748B] hover:bg-red-50 hover:text-red-600"
+              className="h-8 rounded-[6px] px-2.5 text-[13px] font-medium text-[#64748B] hover:bg-red-50 hover:text-red-600"
             >
               <Trash2 className="mr-1 h-3 w-3" aria-hidden="true" />
               Remove
@@ -154,29 +154,29 @@ export function QuizWorkbookDropzone({
           }}
           onDrop={handleDrop}
           className={cn(
-            "group flex min-h-[80px] w-full cursor-pointer items-center justify-center gap-3 rounded-[8px] border border-dashed px-4 py-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60",
+            "group flex min-h-[88px] w-full cursor-pointer items-center justify-center gap-3 rounded-[6px] border border-dashed px-4 py-3 text-left transition-[border-color,background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none",
             isDragOver
-              ? "border-[#DE896A] bg-[#FDF3F0]"
+              ? "border-[#DE896A] bg-[#FDF3F0] ring-2 ring-[#DE896A]/20"
               : error
                 ? "border-destructive/60 bg-destructive/5"
-                : "border-[#CBD5E1] bg-[#F8FAFC]/60 hover:border-[#94A3B8] hover:bg-[#F8FAFC]"
+                : "border-[#CBD5E1] bg-white hover:border-[#DE896A]/60 hover:bg-[#FDF8F6]"
           )}
         >
           <span
             className={cn(
-              "flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border transition-colors",
-              isDragOver ? "border-[#F5D0C5] bg-white text-[#DE896A]" : "border-[#E5E7EB] bg-white text-[#64748B]"
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150",
+              isDragOver ? "border-[#F5D0C5] bg-white text-[#DE896A]" : "border-[#E5E7EB] bg-[#F8FAFC] text-[#64748B]"
             )}
           >
-            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            <FileSpreadsheet className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
           </span>
           <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-[#142B49]">
-              Drop your `.xlsx` file here, or{" "}
+            <span className="block text-[14px] font-medium text-[#142B49]">
+              Drop your .xlsx file here, or{" "}
               <span className="font-semibold text-[#142B49] underline underline-offset-2">browse</span>
             </span>
-            <span className="block text-[12px] leading-4 text-[#64748B]">
-              Uses official quiz template · Max {formatFileSize(MAX_QUIZ_FILE_BYTES)}
+            <span className="mt-0.5 block text-[12px] leading-4 text-[#64748B]">
+              Official quiz template only · Max {formatFileSize(MAX_QUIZ_FILE_BYTES)}
             </span>
           </span>
         </button>
