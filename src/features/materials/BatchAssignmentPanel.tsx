@@ -326,7 +326,7 @@ export function ModuleChoice({
       <div className="space-y-1.5">
         <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">Module</span>
         <div
-          className="flex min-h-9 items-center justify-between gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-[13.5px] text-[#142B49]"
+          className="flex min-h-9 items-center justify-between gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-[14px] text-[#142B49]"
           title={lockedLabel}
         >
           <span className="min-w-0 break-words font-medium">{lockedLabel}</span>
@@ -349,7 +349,7 @@ export function ModuleChoice({
           value={singleBatch.value}
           onValueChange={singleBatch.onChange}
           placeholder={emptyLabel}
-          className="h-9 rounded-[6px] bg-white text-[13.5px] max-sm:min-h-11 max-sm:text-base"
+          className="h-9 rounded-[6px] bg-white text-[14px] max-sm:min-h-11 max-sm:text-base"
           options={[{ value: "", label: emptyLabel }, ...singleBatch.options]}
         />
       </div>
@@ -368,7 +368,7 @@ export function ModuleChoice({
           value={sharedValue}
           onValueChange={onShared}
           placeholder={emptyLabel}
-          className="h-9 rounded-[6px] bg-white text-[13.5px] max-sm:min-h-11 max-sm:text-base"
+          className="h-9 rounded-[6px] bg-white text-[14px] max-sm:min-h-11 max-sm:text-base"
           options={[{ value: "", label: emptyLabel }, ...sharedOptions]}
         />
       </div>
@@ -393,7 +393,7 @@ export function ModuleChoice({
                   value={row.value}
                   onValueChange={(v) => onBatchModule(row.batchId, v)}
                   placeholder="Use shared / none"
-                  className="h-9 rounded-[6px] bg-white text-[13.5px] max-sm:min-h-11 max-sm:text-base"
+                  className="h-9 rounded-[6px] bg-white text-[14px] max-sm:min-h-11 max-sm:text-base"
                   options={[{ value: "", label: "Use shared / none" }, ...row.options]}
                 />
               </div>

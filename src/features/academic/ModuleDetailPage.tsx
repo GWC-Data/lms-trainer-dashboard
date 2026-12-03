@@ -2,15 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronDown,
-  FileText,
-  LayoutList,
-  PanelLeftClose,
-  PanelLeftOpen,
-} from "lucide-react";
+import { ArrowLeft, ChevronDown, FileText, LayoutList, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -19,29 +11,42 @@ import {
   MaterialViewer,
   formatSize,
   iconFor,
+  kindLabel,
   kindOf,
   materialMetaLine,
 } from "@/features/materials/MaterialViewer";
 import type { Row } from "@/features/workspace/resources";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { getModule, listModuleMaterials } from "@/services/api/moduleViewerApi";
-import viewerStyles from "@/features/materials/MaterialViewer.module.css";
 import styles from "./ModuleDetailPage.module.css";
 
 export { MaterialViewer, formatSize, kindOf };
 
 /**
- * Trainer module viewer: module details plus the learning materials the trainer is authorised to see.
- * Supports reading materials inline (PDF, image, text, links, and download fallback).
+ * Trainer module workspace: one container with the module contents on the left and the selected content (overview or
+ * a learning material, read inline) on the right. The page itself scrolls; nothing here has a fixed height.
  */
 
 const OVERVIEW = "overview";
+const LIST_PATH = "/trainer/content/modules";
 
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
+const navItem =
+  "flex w-full items-start gap-2.5 rounded-[6px] px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] max-sm:min-h-11";
+
+function BackLink() {
+  return (
+    <Link
+      href={LIST_PATH}
+      className="inline-flex items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#64748B] transition-colors duration-150 hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] max-sm:min-h-11"
+    >
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+      Back to Modules
+    </Link>
+  );
+}
 
 export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const [mod, setModule] = useState<Row | null>(null);
@@ -50,9 +55,10 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [materialsError, setMaterialsError] = useState("");
   const [selected, setSelected] = useState(OVERVIEW);
-  const [navOpen, setNavOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [navOpen, setNavOpen] = useState(false); // stacked (mobile) layout only
+  const [navCollapsed, setNavCollapsed] = useState(false); // split layout only
   const [tick, setTick] = useState(0);
+  const [workspaceRef, width] = useElementWidth<HTMLDivElement>();
 
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
 
@@ -73,9 +79,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
         } catch (cause) {
           if (!cancelled) {
             setMaterials([]);
-            setMaterialsError(
-              apiErrorMessage(cause, "The learning materials could not be loaded.")
-            );
+            setMaterialsError(apiErrorMessage(cause, "The learning materials could not be loaded."));
           }
         }
       })
@@ -95,63 +99,44 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
     };
   }, [moduleId, tick]);
 
-  const active = useMemo(
-    () => materials.find((m) => String(m.id) === selected) ?? null,
-    [materials, selected]
-  );
+  const active = useMemo(() => materials.find((m) => String(m.id) === selected) ?? null, [materials, selected]);
 
   const choose = useCallback((next: string) => {
     setSelected(next);
     setNavOpen(false);
   }, []);
 
-  const back = (
-    <Link
-      href="/trainer/content/modules"
-      className="group inline-flex items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-    >
-      <ArrowLeft
-        className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none"
-        aria-hidden="true"
-      />
-      Back to modules
-    </Link>
-  );
-
   if (loading) {
     return (
-      <div className="space-y-3.5" role="status" aria-label="Loading module">
-        {back}
+      <div className="space-y-4" role="status" aria-label="Loading module">
+        <BackLink />
         <div className="space-y-2">
-          <Skeleton className="h-7 w-60 rounded-[6px]" />
-          <Skeleton className="h-4 w-44 rounded-[6px]" />
+          <Skeleton className="h-8 w-64 rounded-[6px]" />
+          <Skeleton className="h-4 w-80 max-w-full rounded-[6px]" />
         </div>
-        <div className="grid gap-4 lg:grid-cols-[248px_minmax(0,1fr)]">
-          <Skeleton className="h-40 w-full rounded-[8px]" />
-          <Skeleton className="h-64 w-full rounded-[8px]" />
-        </div>
+        <Skeleton className="h-72 w-full rounded-[8px]" />
       </div>
     );
   }
 
   if (error || !mod) {
     return (
-      <div className="space-y-3.5">
-        {back}
+      <div className="space-y-4">
+        <BackLink />
         <div
           role="alert"
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
-          <p className="text-[15px] font-medium text-[#142B49]">
+          <p className="text-[16px] font-semibold text-[#142B49]">
             {error?.notFound ? "Module not found" : "The module could not be loaded"}
           </p>
-          <p className="max-w-md text-[12.5px] text-[#64748B]">
+          <p className="max-w-md text-[13px] text-[#64748B]">
             {error?.notFound
               ? "This module does not exist, or it is not part of a course you are assigned to."
               : error?.message}
           </p>
           {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+            <Button type="button" variant="outline" onClick={() => setTick((n) => n + 1)}>
               Try again
             </Button>
           )}
@@ -165,6 +150,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
     mod.durationHours == null || mod.durationHours === ""
       ? ""
       : `${Number(mod.durationHours)} ${Number(mod.durationHours) === 1 ? "hr" : "hrs"}`;
+  const materialCount = `${materials.length} ${materials.length === 1 ? "material" : "materials"}`;
 
   const info: Array<[string, string]> = [
     ["Course", String(mod.courseName ?? "")],
@@ -174,330 +160,261 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
     ["Learning materials", String(materials.length)],
   ].filter(([, value]) => value) as Array<[string, string]>;
 
-  const showContentsButton = sidebarCollapsed ? (
+  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
+  const split = width >= 640;
+  const navWidth = width >= 960 ? 260 : 224;
+  const navHidden = split && navCollapsed;
+
+  const showContentsButton = navHidden ? (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setSidebarCollapsed(false)}
-          className="hidden h-8 shrink-0 gap-1.5 px-2.5 text-[12.5px] lg:inline-flex"
+          onClick={() => setNavCollapsed(false)}
+          className="shrink-0 gap-1.5"
           aria-label="Show module contents"
         >
-          <PanelLeftOpen className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
-          <span>Contents</span>
+          <PanelLeftOpen className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
+          Contents
         </Button>
       </TooltipTrigger>
       <TooltipContent>Show module contents</TooltipContent>
     </Tooltip>
   ) : null;
 
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col",
-        active ? cn(viewerStyles.workspaceShell, "gap-2.5 pb-2 lg:pb-0") : "gap-3.5 pb-6"
-      )}
-    >
-      <div className="shrink-0">{back}</div>
-
-      {/* Compact Module Header */}
-      <header className="min-w-0 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">
-            {String(mod.title ?? "Module")}
-          </h1>
-          {mod.status != null && <StatusBadge status={mod.status} showDot />}
-        </div>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] font-normal text-[#64748B]">
-          {mod.courseName ? <span>{String(mod.courseName)}</span> : null}
-          {mod.batchId ? <span>· {String(mod.batchName ?? "Batch")}</span> : null}
-          {mod.sequence != null && <span>· Module {Number(mod.sequence)}</span>}
-          {duration && <span>· {duration}</span>}
-        </p>
-      </header>
-
-      {/* Content Navigation + Reading / Overview Workspace */}
-      <div
+  const navList = (
+    <nav aria-label="Module contents" className="space-y-1 p-2">
+      <button
+        type="button"
+        onClick={() => choose(OVERVIEW)}
+        aria-current={selected === OVERVIEW ? "true" : undefined}
         className={cn(
-          "grid min-w-0 gap-3.5",
-          active ? "min-h-0 flex-1 items-stretch" : "items-start",
-          sidebarCollapsed ? "lg:grid-cols-1" : "lg:grid-cols-[248px_minmax(0,1fr)]"
+          navItem,
+          "items-center text-[14px] font-medium",
+          selected === OVERVIEW ? "bg-[#FDF3F0] text-[#8C4438]" : "text-[#142B49] hover:bg-[#F8FAFC]"
         )}
       >
-        {/* Left Module Contents Panel */}
-        <aside
-          aria-label="Module contents"
-          className={cn(
-            "flex min-h-0 min-w-0 flex-col rounded-[8px] border border-[#E5E7EB] bg-white",
-            active ? "self-start lg:self-stretch" : "self-start",
-            sidebarCollapsed && "lg:hidden"
-          )}
-        >
-          {/* Mobile/Tablet Accordion Trigger */}
+        <LayoutList
+          className={cn("h-4 w-4 shrink-0", selected === OVERVIEW ? "text-[#DE896A]" : "text-[#64748B]")}
+          aria-hidden="true"
+        />
+        <span>Overview</span>
+      </button>
+
+      <p className="px-2.5 pb-0.5 pt-3 text-[12px] font-medium text-[#64748B]">
+        Learning materials <span className="tabular-nums">({materials.length})</span>
+      </p>
+
+      {materials.map((m) => {
+        const Glyph = iconFor(m, kindOf(m));
+        const on = String(m.id) === selected;
+        const meta = materialMetaLine(m);
+        return (
           <button
+            key={String(m.id)}
             type="button"
-            onClick={() => setNavOpen((v) => !v)}
-            aria-expanded={navOpen}
-            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left lg:hidden"
+            onClick={() => choose(String(m.id))}
+            aria-current={on ? "true" : undefined}
+            className={cn(navItem, on ? "bg-[#FDF3F0] text-[#8C4438]" : "text-[#142B49] hover:bg-[#F8FAFC]")}
           >
-            <span className="min-w-0 truncate text-[13px] font-semibold text-[#142B49]">
-              Module contents · {active ? String(active.title ?? "Material") : "Module overview"}
+            <Glyph className={cn("mt-0.5 h-4 w-4 shrink-0", on ? "text-[#DE896A]" : "text-[#64748B]")} aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block break-words text-[14px] font-medium leading-5">
+                {String(m.title ?? "Untitled material")}
+              </span>
+              {meta && <span className="block truncate text-[12px] font-normal leading-4 text-[#64748B]">{meta}</span>}
             </span>
-            <ChevronDown
-              className={cn(
-                "h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-150 motion-reduce:transition-none",
-                navOpen && "rotate-180"
-              )}
-              aria-hidden="true"
-            />
           </button>
+        );
+      })}
 
-          <div className={cn("min-h-0 flex-1 flex-col lg:flex", navOpen ? "flex" : "hidden")}>
-            <div className="hidden items-center justify-between gap-2 border-b border-[#F1F5F9] px-3.5 py-2.5 lg:flex">
-              <div className="flex min-w-0 items-center gap-2">
-                <h2 className="truncate text-[14px] font-semibold text-[#142B49]">
-                  Module contents
-                </h2>
-                <span className="shrink-0 rounded-[5px] bg-[#F8FAFC] px-1.5 py-0.5 text-[11.5px] font-medium tabular-nums text-[#64748B]">
-                  {materials.length}
-                </span>
-              </div>
+      {materialsError && (
+        <p role="alert" className="px-2.5 py-2 text-[12px] text-destructive">
+          {materialsError}{" "}
+          <button type="button" className="font-medium underline" onClick={() => setTick((n) => n + 1)}>
+            Retry
+          </button>
+        </p>
+      )}
+      {!materialsError && materials.length === 0 && (
+        <p className="px-2.5 py-2 text-[13px] text-[#64748B]">No learning materials added yet.</p>
+      )}
+    </nav>
+  );
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setSidebarCollapsed(true)}
-                    aria-label="Collapse module contents"
-                    className="h-7 w-7 shrink-0 text-[#64748B] hover:bg-[#FDF3F0] hover:text-[#8C4438]"
-                  >
-                    <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Collapse contents</TooltipContent>
-              </Tooltip>
-            </div>
+  return (
+    <div className="flex min-w-0 flex-col gap-4 pb-6">
+      <div className="space-y-2">
+        <BackLink />
+        <header className="min-w-0">
+          <h1 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="min-w-0 break-words text-[24px] font-semibold leading-8 tracking-[-0.015em] text-[#0F172A]">
+              {String(mod.title ?? "Module")}
+            </span>
+            {mod.status != null && <StatusBadge status={mod.status} showDot />}
+          </h1>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-5 text-[#64748B]">
+            {mod.courseName ? <span>{String(mod.courseName)}</span> : null}
+            {mod.batchId ? <span>· {String(mod.batchName ?? "Batch")}</span> : null}
+            {mod.sequence != null && <span>· Module {Number(mod.sequence)}</span>}
+            {duration && <span>· {duration}</span>}
+            <span>· {materialCount}</span>
+          </p>
+        </header>
+      </div>
 
-            <nav className="max-h-[45vh] min-h-0 flex-1 space-y-1 overflow-y-auto p-2 lg:max-h-none [scrollbar-width:thin]">
-              <button
-                type="button"
-                onClick={() => choose(OVERVIEW)}
-                aria-current={selected === OVERVIEW ? "true" : undefined}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-left text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-                  selected === OVERVIEW
-                    ? "bg-[#FDF3F0] text-[#8C4438]"
-                    : "text-[#142B49] hover:bg-[#F8FAFC]"
-                )}
-              >
-                <LayoutList
-                  className={cn(
-                    "h-4 w-4 shrink-0",
-                    selected === OVERVIEW ? "text-[#DE896A]" : "text-[#64748B]"
-                  )}
-                  aria-hidden="true"
-                />
-                <span>Module overview</span>
-              </button>
-
-              {materials.map((m) => {
-                const kind = kindOf(m);
-                const Glyph = iconFor(m, kind);
-                const on = String(m.id) === selected;
-                const meta = materialMetaLine(m);
-                return (
-                  <button
-                    key={String(m.id)}
-                    type="button"
-                    onClick={() => choose(String(m.id))}
-                    aria-current={on ? "true" : undefined}
-                    className={cn(
-                      "flex w-full items-start gap-2.5 rounded-[6px] px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-                      on
-                        ? "bg-[#FDF3F0] text-[#8C4438]"
-                        : "text-[#142B49] hover:bg-[#F8FAFC]"
-                    )}
-                  >
-                    <Glyph
-                      className={cn(
-                        "mt-0.5 h-4 w-4 shrink-0",
-                        on ? "text-[#DE896A]" : "text-[#64748B]"
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words text-[13px] font-medium leading-[18px]">
-                        {String(m.title ?? "Untitled material")}
-                      </span>
-                      {meta && (
-                        <span className="mt-0.5 block truncate text-[11.5px] font-normal leading-4 text-[#64748B]">
-                          {meta}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-
-              {materialsError && (
-                <p role="alert" className="px-2.5 py-2 text-[12px] text-destructive">
-                  {materialsError}{" "}
-                  <button
-                    type="button"
-                    className="font-medium underline"
-                    onClick={() => setTick((n) => n + 1)}
-                  >
-                    Retry
-                  </button>
-                </p>
-              )}
-              {!materialsError && materials.length === 0 && (
-                <p className="px-2.5 py-2 text-[12px] text-[#64748B]">
-                  No learning materials added yet.
-                </p>
-              )}
-            </nav>
-          </div>
-        </aside>
-
-        {/* Right Workspace: Inline Document Viewer OR Compact Overview + Materials List */}
-        {active ? (
-          <section
-            aria-label={String(active.title ?? "Learning material")}
-            className={cn(
-              styles.panelFade,
-              "flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white"
-            )}
-          >
-            <MaterialViewer
-              key={String(active.id)}
-              material={active}
-              leadingAction={showContentsButton}
-            />
-          </section>
-        ) : (
-          <div className={cn(styles.panelFade, "min-w-0 space-y-4")}>
-            {/* Compact Overview Card */}
-            <section
-              aria-label="Module overview"
-              className="rounded-[8px] border border-[#E5E7EB] bg-white p-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  {showContentsButton}
-                  <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">
-                    Module overview
-                  </h2>
-                </div>
-              </div>
-
-              {description ? (
-                <p className="mt-2.5 whitespace-pre-wrap break-words text-[13.5px] leading-[1.65] text-[#475569]">
-                  {description}
-                </p>
-              ) : (
-                <p className="mt-2 text-[13px] text-[#64748B]">
-                  No description provided for this module.
-                </p>
-              )}
-
-              <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[#F1F5F9] pt-4 sm:grid-cols-4">
-                {info.map(([label, value]) => (
-                  <div key={label} className="min-w-0">
-                    <dt className="text-[12px] font-normal text-[#64748B]">{label}</dt>
-                    <dd className="mt-0.5 break-words text-[13.5px] font-medium text-[#142B49]">
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-
-            {/* Module Learning Materials List */}
-            <section
-              aria-label="Learning materials"
-              className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] px-5 py-3.5">
-                <div className="flex items-baseline gap-2">
-                  <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">
-                    Learning materials
-                  </h2>
-                  <span className="text-[12px] font-normal tabular-nums text-[#64748B]">
-                    {materials.length} {materials.length === 1 ? "item" : "items"}
-                  </span>
-                </div>
-              </div>
-
-              {materials.length > 0 ? (
-                <ul className="divide-y divide-[#F1F5F9]">
-                  {materials.map((m) => {
-                    const kind = kindOf(m);
-                    const Glyph = iconFor(m, kind);
-                    const meta = materialMetaLine(m);
-                    return (
-                      <li
-                        key={String(m.id)}
-                        className="flex items-center justify-between gap-3 px-5 py-3 transition-colors duration-150 hover:bg-[#FAFAFA]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => choose(String(m.id))}
-                          className="group flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] rounded-[6px]"
-                        >
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
-                            <Glyph className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[14px] font-medium leading-5 text-[#142B49] transition-colors duration-150 group-hover:text-[#8C4438]">
-                              {String(m.title ?? "Untitled material")}
-                            </span>
-                            {meta && (
-                              <span className="mt-0.5 block truncate text-[12px] font-normal text-[#64748B]">
-                                {meta}
-                                {m.fileName && kind !== "link" ? ` · ${String(m.fileName)}` : ""}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-
+      {/* One workspace: contents | selected content, separated by a divider */}
+      <div ref={workspaceRef} className="min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white [overflow-x:clip]">
+        <div
+          className="grid min-w-0"
+          style={{ gridTemplateColumns: split && !navHidden ? `${navWidth}px minmax(0, 1fr)` : "minmax(0, 1fr)" }}
+        >
+          {!navHidden && (
+            <div className={cn("min-w-0", split ? "border-r border-[#E5E7EB]" : "border-b border-[#E5E7EB]")}>
+              {split ? (
+                <div className="sticky top-0 max-h-[calc(100dvh-9rem)] overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+                  <div className="flex items-center justify-between gap-2 px-4 pb-0 pt-3">
+                    <h2 className="text-[13px] font-semibold text-[#142B49]">Module contents</h2>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           type="button"
                           variant="ghost"
-                          size="sm"
-                          onClick={() => choose(String(m.id))}
-                          className="group h-8 shrink-0 px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#3F1C16]"
+                          size="icon"
+                          onClick={() => setNavCollapsed(true)}
+                          aria-label="Collapse module contents"
+                          className="h-8 w-8 text-[#64748B] hover:text-[#8C4438]"
                         >
-                          <span>Open</span>
-                          <ArrowRight
-                            className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
-                            aria-hidden="true"
-                          />
+                          <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
                         </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className="flex flex-col items-center px-6 py-10 text-center">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]">
-                    <FileText className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <p className="mt-3 text-[14px] font-medium text-[#142B49]">
-                    No learning materials yet
-                  </p>
-                  <p className="mt-1 max-w-sm text-[12.5px] text-[#64748B]">
-                    No materials have been attached to this module yet.
-                  </p>
+                      </TooltipTrigger>
+                      <TooltipContent>Collapse contents</TooltipContent>
+                    </Tooltip>
+                  </div>
+                  {navList}
                 </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setNavOpen((v) => !v)}
+                    aria-expanded={navOpen}
+                    className="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-2 text-left"
+                  >
+                    <span className="min-w-0 truncate text-[14px] font-medium text-[#142B49]">
+                      Module contents · {active ? String(active.title ?? "Material") : "Overview"}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-150 motion-reduce:transition-none",
+                        navOpen && "rotate-180"
+                      )}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {navOpen && <div className="max-h-[50vh] overflow-y-auto border-t border-[#F1F5F9]">{navList}</div>}
+                </>
               )}
-            </section>
+            </div>
+          )}
+
+          {/* Selected content */}
+          <div className={cn(styles.panelFade, "min-w-0")}>
+            {active ? (
+              <MaterialViewer key={String(active.id)} material={active} leadingAction={showContentsButton} />
+            ) : (
+              <div className="space-y-6 p-5">
+                <section aria-label="Module overview" className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    {showContentsButton}
+                    <h2 className="text-[16px] font-semibold leading-6 text-[#0F172A]">Module overview</h2>
+                  </div>
+
+                  <dl className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-6 gap-y-4">
+                    {info.map(([label, value]) => (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-[12px] font-normal text-[#64748B]">{label}</dt>
+                        <dd className="mt-0.5 break-words text-[14px] font-medium leading-5 text-[#141413]">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+
+                  <div className="border-t border-[#F1F5F9] pt-4">
+                    <h3 className="text-[13px] font-medium text-[#142B49]">Description</h3>
+                    {description ? (
+                      <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-6 text-[#475569]">{description}</p>
+                    ) : (
+                      <p className="mt-1.5 text-[13px] text-[#64748B]">No description provided for this module.</p>
+                    )}
+                  </div>
+                </section>
+
+                <section aria-label="Learning materials" className="space-y-3">
+                  <div className="flex items-baseline gap-2">
+                    <h2 className="text-[16px] font-semibold leading-6 text-[#0F172A]">Learning materials</h2>
+                    <span className="text-[12px] tabular-nums text-[#64748B]">
+                      {materials.length} {materials.length === 1 ? "item" : "items"}
+                    </span>
+                  </div>
+
+                  {materials.length > 0 ? (
+                    <ul className="space-y-2">
+                      {materials.map((m) => {
+                        const kind = kindOf(m);
+                        const Glyph = iconFor(m, kind);
+                        const detail = [
+                          kindLabel(m, kind),
+                          formatSize(m.sizeBytes),
+                          m.fileName && kind !== "link" ? String(m.fileName) : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return (
+                          <li
+                            key={String(m.id)}
+                            className="flex flex-wrap items-center gap-3 rounded-[6px] border border-[#E5E7EB] px-3 py-2.5 transition-colors duration-150 hover:bg-[#F8FAFC]"
+                          >
+                            <span
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]"
+                              aria-hidden="true"
+                            >
+                              <Glyph className="h-4 w-4" />
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => choose(String(m.id))}
+                              className="min-w-0 flex-1 basis-40 rounded-[6px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                            >
+                              <span className="block truncate text-[14px] font-medium leading-5 text-[#141413]">
+                                {String(m.title ?? "Untitled material")}
+                              </span>
+                              {detail && <span className="block truncate text-[12px] leading-4 text-[#64748B]">{detail}</span>}
+                            </button>
+                            <Button type="button" variant="outline" onClick={() => choose(String(m.id))} className="shrink-0">
+                              Open
+                            </Button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <div className="flex flex-col items-center rounded-[6px] border border-dashed border-[#CBD5E1] px-6 py-8 text-center">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
+                        <FileText className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <p className="mt-2 text-[14px] font-medium text-[#142B49]">No learning materials yet</p>
+                      <p className="mt-0.5 max-w-sm text-[13px] text-[#64748B]">
+                        No materials have been attached to this module yet.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

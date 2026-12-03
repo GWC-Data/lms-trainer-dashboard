@@ -33,6 +33,7 @@ import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchCancelled } from "@/lib/batchStatus";
 import { onDataChanged } from "@/lib/dataEvents";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
 import styles from "./CoursesView.module.css";
@@ -103,6 +104,31 @@ const courseVisual = (name: string, index: number): CourseVisualStyle => {
     iconBoxClass: "border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]",
   };
 };
+
+/** Counts up once when real values first arrive; afterwards (filtering, refresh) values update instantly. */
+function useCountUp(target: number, ready: boolean, doneRef: { current: boolean }) {
+  const [value, setValue] = useState(target);
+  useEffect(() => {
+    if (!ready) return;
+    const reduce =
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (doneRef.current || reduce || target === 0) {
+      setValue(target);
+      return;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const duration = 500;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      setValue(Math.round(target * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, ready, doneRef]);
+  return ready ? value : target;
+}
 
 export function CoursesPage() {
   const searchParams = useSearchParams();
@@ -365,6 +391,22 @@ export function CoursesPage() {
     [scopedCourses]
   );
 
+  const [gridRef, gridWidth] = useElementWidth<HTMLDivElement>();
+  const countDoneRef = useRef(false);
+  const [introDone, setIntroDone] = useState(false);
+  const kpiReady = !(loading && allCourses.length === 0);
+  const assignedAnimated = useCountUp(assignedCount, kpiReady, countDoneRef);
+  const activeAnimated = useCountUp(activeCount, kpiReady, countDoneRef);
+  const batchesAnimated = useCountUp(batchAssignmentsCount, kpiReady, countDoneRef);
+  useEffect(() => {
+    if (!kpiReady) return;
+    const id = setTimeout(() => {
+      countDoneRef.current = true;
+      setIntroDone(true);
+    }, 800);
+    return () => clearTimeout(id);
+  }, [kpiReady]);
+
   if (!canRead) {
     return (
       <div
@@ -381,12 +423,13 @@ export function CoursesPage() {
     Boolean
   ).length;
 
-  const courseGridClass =
-    pagedRows.length === 1
-      ? "grid grid-cols-1 gap-4 w-full sm:max-w-[440px]"
-      : pagedRows.length === 2
-        ? "grid grid-cols-1 gap-4 md:grid-cols-2 items-stretch w-full"
-        : "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1600px]:grid-cols-4 items-stretch w-full";
+  // Skeletons only on the very first load; a refresh keeps the current content on screen.
+  const showSkeleton = loading && allCourses.length === 0;
+  const animateIntro = !introDone;
+
+  // Columns follow the real content width (sidebar excluded), 1-4 columns of at least ~290px.
+  const columns = gridWidth > 0 ? Math.max(1, Math.min(4, Math.floor((gridWidth + 16) / (290 + 16)))) : 1;
+  const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
 
   const clearCourseFilters = () => {
     setSearch("");
@@ -401,12 +444,24 @@ export function CoursesPage() {
       institutionFilter ? `?institutionId=${encodeURIComponent(institutionFilter)}` : ""
     }`;
 
+  const kpis = [
+    { label: "Assigned courses", value: assignedAnimated, Icon: BookOpen },
+    { label: "Active courses", value: activeAnimated, Icon: Layers },
+    { label: "Batch assignments", value: batchesAnimated, Icon: Users },
+  ];
+
+  const toggleButtonClass = (active: boolean) =>
+    cn(
+      "relative z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
+      active ? "text-[#DE896A]" : "text-[#64748B] hover:text-[#142B49]"
+    );
+
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-4">
-      {/* 1. Compact Refined Hero Card */}
+      {/* 1. Editorial banner: existing image blended into the surface */}
       <section
         aria-label="Courses workspace banner"
-        className="relative flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white shadow-card sm:min-h-[120px] sm:h-[126px] sm:flex-row sm:items-center"
+        className={`relative flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white sm:h-[132px] sm:flex-row sm:items-center ${styles.bannerEnter}`}
       >
         <div
           className={`pointer-events-none relative h-[108px] w-full shrink-0 sm:absolute sm:inset-y-0 sm:right-0 sm:h-auto sm:w-[56%] ${styles.heroImageMask}`}
@@ -433,7 +488,7 @@ export function CoursesPage() {
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#8C4438]">
             Learning workspace
           </p>
-          <h1 className="text-[22px] font-semibold leading-7 tracking-tight text-[#142B49]">
+          <h1 className="text-[24px] font-semibold leading-8 tracking-tight text-[#142B49]">
             My <span className="text-[#DE896A]">Courses</span>
           </h1>
           <p className="text-[13px] font-normal leading-5 text-[#64748B]">
@@ -442,67 +497,35 @@ export function CoursesPage() {
         </div>
       </section>
 
-      {/* 2. Modernized KPI Cards (Scoped to selected institution) */}
-      <section aria-label="Course summary metrics" className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-          <div className="min-w-0">
-            <p className="text-[12.5px] font-medium leading-4 text-[#64748B]">Assigned courses</p>
-            {loading && allCourses.length === 0 ? (
-              <Skeleton className="mt-1.5 h-7 w-12" />
-            ) : (
-              <p className="mt-1 text-[24px] font-semibold leading-7 text-[#142B49] tabular-nums">
-                {assignedCount}
-              </p>
-            )}
-          </div>
-          <span
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
-            aria-hidden="true"
+      {/* 2. KPI cards (scoped to selected institution) */}
+      <section aria-label="Course summary metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {kpis.map(({ label, value, Icon }, i) => (
+          <div
+            key={label}
+            style={{ animationDelay: `${120 + i * 60}ms` }}
+            className={`flex items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3.5 ${styles.kpiEnter}`}
           >
-            <BookOpen className="h-5 w-5 stroke-[1.75]" />
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-          <div className="min-w-0">
-            <p className="text-[12.5px] font-medium leading-4 text-[#64748B]">Active courses</p>
-            {loading && allCourses.length === 0 ? (
-              <Skeleton className="mt-1.5 h-7 w-12" />
-            ) : (
-              <p className="mt-1 text-[24px] font-semibold leading-7 text-[#142B49] tabular-nums">
-                {activeCount}
-              </p>
-            )}
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium leading-4 text-[#64748B]">{label}</p>
+              {showSkeleton ? (
+                <Skeleton className="mt-1.5 h-7 w-12" />
+              ) : (
+                <p className="mt-1 text-[24px] font-semibold leading-7 text-[#142B49] tabular-nums">
+                  {value}
+                </p>
+              )}
+            </div>
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
+              aria-hidden="true"
+            >
+              <Icon className="h-[18px] w-[18px] stroke-[1.75]" />
+            </span>
           </div>
-          <span
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-emerald-200/80 bg-emerald-50/70 text-emerald-600"
-            aria-hidden="true"
-          >
-            <Layers className="h-5 w-5 stroke-[1.75]" />
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-          <div className="min-w-0">
-            <p className="text-[12.5px] font-medium leading-4 text-[#64748B]">Batch assignments</p>
-            {loading && allCourses.length === 0 ? (
-              <Skeleton className="mt-1.5 h-7 w-12" />
-            ) : (
-              <p className="mt-1 text-[24px] font-semibold leading-7 text-[#142B49] tabular-nums">
-                {batchAssignmentsCount}
-              </p>
-            )}
-          </div>
-          <span
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-indigo-200/80 bg-indigo-50/70 text-indigo-600"
-            aria-hidden="true"
-          >
-            <Users className="h-5 w-5 stroke-[1.75]" />
-          </span>
-        </div>
+        ))}
       </section>
 
-      {/* 3. Toolbar: Search | Institution | Delivery | Status | Grid/List | Refresh */}
+      {/* 3. Unified toolbar */}
       <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-3 lg:flex-row lg:items-center">
         <div className="w-full min-w-0 lg:w-[220px] lg:shrink-0">
           <label htmlFor="courses-search" className="sr-only">
@@ -526,8 +549,13 @@ export function CoursesPage() {
               <div
                 role="group"
                 aria-label="Course view layout"
-                className="flex h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5"
+                className="relative flex h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5"
               >
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0.5 top-0.5 h-7 w-7 rounded-[4px] bg-white shadow-xs transition-transform duration-150 ease-out motion-reduce:transition-none"
+                  style={{ transform: `translateX(${viewMode === "grid" ? 0 : 28}px)` }}
+                />
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -535,12 +563,7 @@ export function CoursesPage() {
                       onClick={() => setViewMode("grid")}
                       aria-pressed={viewMode === "grid"}
                       aria-label="Grid view"
-                      className={cn(
-                        "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-                        viewMode === "grid"
-                          ? "bg-white text-[#DE896A] shadow-xs"
-                          : "text-[#64748B] hover:text-[#142B49]"
-                      )}
+                      className={toggleButtonClass(viewMode === "grid")}
                     >
                       <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -554,12 +577,7 @@ export function CoursesPage() {
                       onClick={() => setViewMode("list")}
                       aria-pressed={viewMode === "list"}
                       aria-label="List view"
-                      className={cn(
-                        "inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-[4px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-                        viewMode === "list"
-                          ? "bg-white text-[#DE896A] shadow-xs"
-                          : "text-[#64748B] hover:text-[#142B49]"
-                      )}
+                      className={toggleButtonClass(viewMode === "list")}
                     >
                       <List className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -577,7 +595,7 @@ export function CoursesPage() {
                     onClick={reload}
                     disabled={loading}
                     aria-label="Refresh courses"
-                    className="h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px]"
+                    className="h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px] transition-colors duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
                   >
                     <RefreshCw
                       className={cn(
@@ -593,7 +611,6 @@ export function CoursesPage() {
             </div>
           }
         >
-          {/* Institution Selector: readable full width for single/multi institution */}
           {institutions.length === 1 ? (
             <div
               aria-label="Institution"
@@ -659,97 +676,120 @@ export function CoursesPage() {
         </ResponsiveFilters>
       </div>
 
-      {/* 4. Courses Content */}
-      {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1600px]:grid-cols-4">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="space-y-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <Skeleton className="h-9 w-9 shrink-0 rounded-[8px]" />
-                  <div className="space-y-1.5">
-                    <Skeleton className="h-4 w-36" />
-                    <Skeleton className="h-3 w-20" />
+      {/* 4. Courses content (measured wrapper drives the column count) */}
+      <div ref={gridRef} className="min-w-0">
+        {showSkeleton ? (
+          viewMode === "grid" ? (
+            <div className="grid gap-4" style={gridStyle} aria-busy="true">
+              {Array.from({ length: Math.max(columns, 1) * (columns > 2 ? 1 : 2) }).map((_, i) => (
+                <div
+                  key={i}
+                  className="flex min-h-[188px] flex-col rounded-[8px] border border-[#E5E7EB] bg-white p-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <Skeleton className="h-10 w-10 shrink-0 rounded-[6px]" />
+                      <div className="space-y-1.5 pt-0.5">
+                        <Skeleton className="h-4 w-36" />
+                        <Skeleton className="h-3 w-20" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                  </div>
+                  <Skeleton className="mt-4 h-4 w-48" />
+                  <Skeleton className="mt-2.5 h-5 w-44" />
+                  <div className="mt-auto flex justify-end border-t border-[#F1F5F9] pt-3">
+                    <Skeleton className="h-4 w-24" />
                   </div>
                 </div>
-                <Skeleton className="h-5 w-14 rounded-full" />
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white" aria-busy="true">
+              <div className="h-[42px] border-b border-[#E5E7EB] bg-[#F8FAFC]" />
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex h-[60px] items-center gap-3 border-b border-[#F1F5F9] px-4 last:border-b-0">
+                  <Skeleton className="h-8 w-8 rounded-[6px]" />
+                  <Skeleton className="h-4 w-48" />
+                  <Skeleton className="ml-auto h-4 w-24" />
+                </div>
+              ))}
+            </div>
+          )
+        ) : error ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-10 text-center"
+          >
+            <p className="text-sm text-destructive">{error}</p>
+            <Button variant="outline" size="sm" onClick={reload}>
+              Try again
+            </Button>
+          </div>
+        ) : visibleRows.length === 0 ? (
+          <div className="flex min-h-[200px] flex-col items-center justify-center rounded-[8px] border border-dashed border-[#E2E8F0] bg-white px-6 py-8 text-center">
+            <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
+              <BookOpen className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
+            </span>
+            <p className="text-[15px] font-semibold text-[#142B49]">
+              {hasCourseFilters ? "No matching courses" : "No courses assigned"}
+            </p>
+            <p className="mt-1 max-w-md text-[13px] font-normal text-[#64748B]">
+              {hasCourseFilters
+                ? "Try adjusting your search or clearing the active filters."
+                : "Courses appear here when one of your batches is assigned for this institution."}
+            </p>
+            {hasCourseFilters && (
+              <div className="mt-4">
+                <Button variant="outline" size="sm" onClick={clearCourseFilters}>
+                  Clear filters
+                </Button>
               </div>
-              <Skeleton className="h-4 w-48" />
-              <Skeleton className="h-5 w-44" />
-            </div>
-          ))}
-        </div>
-      ) : error ? (
-        <div
-          role="alert"
-          className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-10 text-center"
-        >
-          <p className="text-sm text-destructive">{error}</p>
-          <Button variant="outline" size="sm" onClick={reload}>
-            Try again
-          </Button>
-        </div>
-      ) : visibleRows.length === 0 ? (
-        <div className="flex min-h-[200px] flex-col items-center justify-center rounded-[8px] border border-dashed border-[#E2E8F0] bg-white px-6 py-8 text-center">
-          <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[8px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
-            <BookOpen className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
-          </span>
-          <p className="text-[15px] font-semibold text-[#142B49]">
-            {hasCourseFilters ? "No matching courses" : "No courses assigned"}
-          </p>
-          <p className="mt-1 max-w-md text-[13px] font-normal text-[#64748B]">
-            {hasCourseFilters
-              ? "Try adjusting your search or clearing the active filters."
-              : "Courses appear here when one of your batches is assigned for this institution."}
-          </p>
-          {hasCourseFilters && (
-            <div className="mt-4">
-              <Button variant="outline" size="sm" onClick={clearCourseFilters}>
-                Clear filters
-              </Button>
-            </div>
-          )}
-        </div>
-      ) : viewMode === "grid" ? (
-        <div className={courseGridClass}>
-          {pagedRows.map((row, index) => {
-            const id = String(row.id);
-            const name = String(row.name ?? "Untitled Course");
-            const code = String(row.code ?? "");
-            const status = String(row.status ?? "ACTIVE").toUpperCase();
-            const moduleCount = Number(row.moduleCount ?? 0);
-            const batchCount = Number(row.batchCount ?? 0);
-            const instName = String(row.institutionName ?? selectedInstitutionName ?? "");
-            const cover = courseVisual(name, index);
-            const Icon = cover.Icon;
+            )}
+          </div>
+        ) : viewMode === "grid" ? (
+          <div key="grid" className={`grid items-stretch gap-4 ${styles.viewSwap}`} style={gridStyle}>
+            {pagedRows.map((row, index) => {
+              const id = String(row.id);
+              const name = String(row.name ?? "Untitled Course");
+              const code = String(row.code ?? "");
+              const status = String(row.status ?? "ACTIVE").toUpperCase();
+              const moduleCount = Number(row.moduleCount ?? 0);
+              const batchCount = Number(row.batchCount ?? 0);
+              const instName = String(row.institutionName ?? selectedInstitutionName ?? "");
+              const cover = courseVisual(name, index);
+              const Icon = cover.Icon;
 
-            return (
-              <article
-                key={id}
-                style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
-                className={`${styles.cardEnter} group relative flex h-full w-full min-w-0 flex-col justify-between rounded-[8px] border border-[#E5E7EB] bg-white p-4 transition-colors duration-150 hover:border-[#DE896A]/55 hover:bg-[#FDF8F6]/30 motion-reduce:transition-none`}
-              >
-                <div className="space-y-3">
-                  {/* Compact Header: Icon + Name/Code + Status */}
+              return (
+                <article
+                  key={id}
+                  style={animateIntro ? { animationDelay: `${Math.min(index, 8) * 50}ms` } : undefined}
+                  className={cn(
+                    "group relative flex h-full min-w-0 flex-col rounded-[8px] border border-[#E5E7EB] bg-white p-4 shadow-none",
+                    "transition-[transform,box-shadow,border-color] duration-150 ease-out",
+                    "hover:-translate-y-0.5 hover:border-[#DE896A]/55 hover:shadow-[0_4px_14px_rgba(20,43,73,0.07)]",
+                    "active:translate-y-0 active:shadow-none",
+                    "focus-within:border-[#DE896A] focus-within:ring-2 focus-within:ring-[#DE896A]/25",
+                    "motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+                    animateIntro && styles.cardEnter
+                  )}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-1 items-start gap-3">
                       <span
                         aria-hidden="true"
                         className={cn(
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border",
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border",
                           cover.iconBoxClass
                         )}
                       >
-                        <Icon className="h-[18px] w-[18px] stroke-[1.75]" />
+                        <Icon className="h-5 w-5 stroke-[1.75]" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <h3 className="line-clamp-2 break-words text-[15.5px] font-semibold leading-[21px] text-[#142B49] group-hover:text-[#8C4438]">
+                        <h3 className="line-clamp-2 min-h-[42px] break-words text-[16px] font-semibold leading-[21px] text-[#142B49] transition-colors duration-150 group-hover:text-[#8C4438]">
                           <Link
                             href={courseHref(id)}
-                            className="after:absolute after:inset-0 focus:outline-none focus-visible:underline"
+                            className="after:absolute after:inset-0 after:rounded-[8px] focus:outline-none"
                           >
                             {name}
                           </Link>
@@ -761,159 +801,151 @@ export function CoursesPage() {
                         )}
                       </div>
                     </div>
-
-                    <div className="relative z-10 shrink-0">
+                    <div className="shrink-0">
                       <StatusBadge status={status} showDot />
                     </div>
                   </div>
 
-                  {/* Institution */}
-                  {instName && (
-                    <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-[#475569]">
-                      <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
-                      <span className="truncate font-medium" title={instName}>
-                        {instName}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Compact Metadata Row */}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-[#475569]">
-                    <Badge
-                      tone="neutral"
-                      className="h-[22px] rounded-[6px] px-2 text-[11.5px] font-medium"
-                    >
-                      {formatDelivery(row.deliveryMode)}
-                    </Badge>
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Layers className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
-                      <span>
-                        {moduleCount} {moduleCount === 1 ? "module" : "modules"}
-                      </span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 tabular-nums">
-                      <Users className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
-                      <span>
-                        {batchCount} {batchCount === 1 ? "batch" : "batches"}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Footer Action */}
-                <div className="mt-3.5 flex items-center justify-end border-t border-[#F1F5F9] pt-2.5">
-                  <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#8C4438] group-hover:text-[#3F1C16]">
-                    <span>View course</span>
-                    <ArrowRight
-                      className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transform-none"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        /* List View */
-        <div className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] border-collapse">
-              <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC]">
-                <tr className="h-[42px]">
-                  <th scope="col" className="whitespace-nowrap px-4 text-left text-[13px] font-medium text-[#64748B]">
-                    Course
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 text-left text-[13px] font-medium text-[#64748B]">
-                    Institution
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 text-left text-[13px] font-medium text-[#64748B]">
-                    Delivery
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]">
-                    Modules
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]">
-                    Batches
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-3 text-left text-[13px] font-medium text-[#64748B]">
-                    Status
-                  </th>
-                  <th scope="col" className="whitespace-nowrap px-4 text-right text-[13px] font-medium text-[#64748B]">
-                    Action
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F5F9]">
-                {pagedRows.map((row, index) => {
-                  const id = String(row.id);
-                  const name = String(row.name ?? "Untitled Course");
-                  const code = String(row.code ?? "");
-                  const status = String(row.status ?? "ACTIVE").toUpperCase();
-                  const instName = String(row.institutionName ?? selectedInstitutionName ?? "—");
-                  const cover = courseVisual(name, index);
-                  const Icon = cover.Icon;
-
-                  return (
-                    <tr
-                      key={id}
-                      className="transition-colors duration-150 hover:bg-[#FDF8F6] motion-reduce:transition-none"
-                    >
-                      <td className="px-4 py-3 align-middle">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <span
-                            aria-hidden="true"
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border ${cover.iconBoxClass}`}
-                          >
-                            <Icon className="h-4 w-4 stroke-[1.75]" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-[13.5px] font-semibold text-[#142B49]">{name}</p>
-                            {code && (
-                              <p className="truncate text-[12px] text-[#64748B] tabular-nums">{code}</p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 align-middle">
-                        <span className="block max-w-[220px] truncate text-[13px] text-[#475569]" title={instName}>
+                  <div className="mt-3 space-y-2.5">
+                    {instName && (
+                      <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-[#475569]">
+                        <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
+                        <span className="truncate font-medium" title={instName}>
                           {instName}
                         </span>
-                      </td>
-                      <td className="px-3 py-3 align-middle">
-                        <Badge tone="neutral" className="h-[22px] rounded-[6px] px-2 text-[11.5px] font-medium">
-                          {formatDelivery(row.deliveryMode)}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-3 text-center align-middle text-[13px] font-medium text-[#142B49] tabular-nums">
-                        {Number(row.moduleCount ?? 0)}
-                      </td>
-                      <td className="px-3 py-3 text-center align-middle text-[13px] font-medium text-[#142B49] tabular-nums">
-                        {Number(row.batchCount ?? 0)}
-                      </td>
-                      <td className="px-3 py-3 align-middle">
-                        <StatusBadge status={status} showDot />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right align-middle">
-                        <Link
-                          href={courseHref(id)}
-                          className="group/link inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:bg-[#FDF3F0] hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-                        >
-                          <span>View course</span>
-                          <ArrowRight
-                            className="h-3.5 w-3.5 transition-transform duration-150 group-hover/link:translate-x-0.5 motion-reduce:transform-none"
-                            aria-hidden="true"
-                          />
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-[#475569]">
+                      <Badge
+                        tone="neutral"
+                        className="h-[22px] rounded-[6px] px-2 text-[12px] font-medium"
+                      >
+                        {formatDelivery(row.deliveryMode)}
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Layers className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                        {moduleCount} {moduleCount === 1 ? "module" : "modules"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Users className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
+                        {batchCount} {batchCount === 1 ? "batch" : "batches"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-auto flex items-center justify-end border-t border-[#F1F5F9] pt-3">
+                    <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#8C4438] transition-colors duration-150 group-hover:text-[#3F1C16]">
+                      View course
+                      <ArrowRight
+                        className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover:translate-x-0.5 motion-reduce:transform-none"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
           </div>
-        </div>
-      )}
+        ) : (
+          <div key="list" className={`w-full overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white ${styles.viewSwap}`}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[740px] border-collapse">
+                <thead className="border-b border-[#E5E7EB] bg-[#F8FAFC]">
+                  <tr className="h-[42px]">
+                    <th scope="col" className="whitespace-nowrap px-4 text-left text-[13px] font-medium text-[#64748B]">
+                      Course
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-3 text-left text-[13px] font-medium text-[#64748B]">
+                      Institution
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-3 text-left text-[13px] font-medium text-[#64748B]">
+                      Delivery
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]">
+                      Modules
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-3 text-center text-[13px] font-medium text-[#64748B]">
+                      Batches
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-3 text-left text-[13px] font-medium text-[#64748B]">
+                      Status
+                    </th>
+                    <th scope="col" className="whitespace-nowrap px-4 text-right text-[13px] font-medium text-[#64748B]">
+                      Action
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]">
+                  {pagedRows.map((row, index) => {
+                    const id = String(row.id);
+                    const name = String(row.name ?? "Untitled Course");
+                    const code = String(row.code ?? "");
+                    const status = String(row.status ?? "ACTIVE").toUpperCase();
+                    const instName = String(row.institutionName ?? selectedInstitutionName ?? "—");
+                    const cover = courseVisual(name, index);
+                    const Icon = cover.Icon;
+
+                    return (
+                      <tr
+                        key={id}
+                        className="transition-colors duration-150 hover:bg-[#FDF8F6] motion-reduce:transition-none"
+                      >
+                        <td className="px-4 py-3 align-middle">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border ${cover.iconBoxClass}`}
+                            >
+                              <Icon className="h-4 w-4 stroke-[1.75]" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-[14px] font-semibold text-[#142B49]">{name}</p>
+                              {code && (
+                                <p className="truncate text-[12px] text-[#64748B] tabular-nums">{code}</p>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 align-middle">
+                          <span className="block max-w-[220px] truncate text-[13px] text-[#475569]" title={instName}>
+                            {instName}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 align-middle">
+                          <Badge tone="neutral" className="h-[22px] rounded-[6px] px-2 text-[12px] font-medium">
+                            {formatDelivery(row.deliveryMode)}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-3 text-center align-middle text-[13px] font-medium text-[#142B49] tabular-nums">
+                          {Number(row.moduleCount ?? 0)}
+                        </td>
+                        <td className="px-3 py-3 text-center align-middle text-[13px] font-medium text-[#142B49] tabular-nums">
+                          {Number(row.batchCount ?? 0)}
+                        </td>
+                        <td className="px-3 py-3 align-middle">
+                          <StatusBadge status={status} showDot />
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right align-middle">
+                          <Link
+                            href={courseHref(id)}
+                            className="group/link inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:bg-[#FDF3F0] hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                          >
+                            View course
+                            <ArrowRight
+                              className="h-3.5 w-3.5 transition-transform duration-150 group-hover/link:translate-x-0.5 motion-reduce:transform-none"
+                              aria-hidden="true"
+                            />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Pagination */}
       {!error && totalPages > 1 && (

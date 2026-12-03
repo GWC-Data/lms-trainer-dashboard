@@ -6,26 +6,25 @@ import {
   useMemo,
   useRef,
   useState,
-  type DragEvent,
   type FormEvent,
+  type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
-  BookOpen,
-  Building2,
   File as FileIcon,
   FileText,
   Image as ImageIcon,
-  Layers,
   Link2,
   Lock,
   Presentation,
   RefreshCw,
-  Trash2,
   UploadCloud,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AttachmentField, FileInfoRow } from "@/components/forms/AttachmentField";
+import { FormCard } from "@/components/forms/FormCard";
+import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/Button";
 import { formatFileSize } from "@/components/ui/FileDropzone";
 import { Input } from "@/components/ui/Input";
@@ -37,15 +36,11 @@ import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchCancelled } from "@/lib/batchStatus";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
-import {
-  BatchSelectionList,
-  InstitutionMultiSelect,
-  ModuleChoice,
-  type PanelInstitution,
-} from "./BatchAssignmentPanel";
-import styles from "./MaterialForm.module.css";
+import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
+import { ModuleChoice, type PanelInstitution } from "./BatchAssignmentPanel";
 
 type ResourceSource = "UPLOAD" | "LINK";
 
@@ -121,39 +116,6 @@ const isCanceledRequest = (cause: unknown): boolean => {
   return err.name === "CanceledError" || err.name === "AbortError" || err.code === "ERR_CANCELED";
 };
 
-function FormField({
-  id,
-  label,
-  required,
-  optional,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  required?: boolean;
-  optional?: boolean;
-  error?: string;
-  children: (props: { id: string; describedBy?: string; invalid: boolean }) => React.ReactNode;
-}) {
-  const describedBy = error ? `${id}-error` : undefined;
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <label htmlFor={id} className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
-        {label}
-        {required && <span className="text-[#DE896A]"> *</span>}
-        {optional && <span className="ml-1.5 text-[11.5px] font-normal text-[#64748B]">(optional)</span>}
-      </label>
-      {children({ id, describedBy, invalid: Boolean(error) })}
-      {error && (
-        <p id={`${id}-error`} role="alert" className="text-[12px] font-medium leading-4 text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 export interface MaterialLockedContext {
   courseId: string;
   courseName: string;
@@ -183,6 +145,18 @@ export interface MaterialFormProps {
 }
 
 const FORM_ID = "material-form";
+
+const storedFileTypeLabel = (row: Row | null): string | null => {
+  const mime = String(row?.mimeType ?? "").toLowerCase();
+  const name = String(row?.fileName ?? "").toLowerCase();
+  if (mime === "application/pdf" || name.endsWith(".pdf")) return "PDF";
+  if (mime.includes("wordprocessingml") || name.endsWith(".docx")) return "DOCX";
+  if (mime === "application/msword" || name.endsWith(".doc")) return "DOC";
+  if (mime.includes("presentationml") || name.endsWith(".pptx")) return "PPTX";
+  if (mime.startsWith("image/")) return "Image";
+  const ext = /\.([a-z0-9]+)$/i.exec(name);
+  return ext ? ext[1].toUpperCase() : null;
+};
 
 const initialValues = (row: Row | null, lockedContext: MaterialLockedContext | undefined): Values =>
   row
@@ -215,20 +189,19 @@ export default function MaterialForm({
   lockedContext,
 }: MaterialFormProps) {
   const editing = Boolean(row);
+  const [formRef, formWidth] = useElementWidth<HTMLFormElement>();
   const user = useAppSelector((state) => state.auth.user);
   const canReadModules = user?.permissions?.includes("module:read") ?? false;
 
   const [initial] = useState<Values>(() => initialValues(row, lockedContext));
   const [values, setValues] = useState<Values>(initial);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
   const submittingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const institutionPresetRef = useRef(false);
 
   const [batches, setBatches] = useState<Row[]>([]);
@@ -305,7 +278,6 @@ export default function MaterialForm({
   const [failures, setFailures] = useState<Record<string, string>>({});
   const [sharedModuleId, setSharedModuleId] = useState("");
   const [batchModuleIds, setBatchModuleIds] = useState<Record<string, string>>({});
-  const [scopeEdited, setScopeEdited] = useState(false);
 
   // Pre-seed initial institution from query param if present without restricting multi-institution choice.
   useEffect(() => {
@@ -449,6 +421,20 @@ export default function MaterialForm({
     targetIds.length,
   ]);
 
+  // Dirty means "differs from what the form shows untouched": a locked or single course, a sole institution and a
+  // sole batch are defaults, and putting any field back to its default makes the form clean again.
+  const allCourseBatchIds = useMemo(() => courseInstitutions.flatMap((i) => i.batches.map((b) => b.id)), [courseInstitutions]);
+  const defaultCourse = lockedContext?.courseId ?? (courseOptions.length === 1 ? courseOptions[0].id : "");
+  const defaultInstitutions =
+    courseInstitutions.length === 1
+      ? [courseInstitutions[0].id]
+      : institutionId && courseInstitutions.some((i) => i.id === institutionId)
+        ? [institutionId]
+        : [];
+  const defaultBatches = allCourseBatchIds.length === 1 ? allCourseBatchIds : [];
+  const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
+  const currentBatches = selectedIds.filter((id) => allCourseBatchIds.includes(id));
+
   const dirty = editing
     ? values.title !== initial.title ||
       values.description !== initial.description ||
@@ -462,7 +448,10 @@ export default function MaterialForm({
       values.source !== initial.source ||
       sharedModuleId !== "" ||
       Object.values(batchModuleIds).some(Boolean) ||
-      scopeEdited;
+      activeCourseId !== defaultCourse ||
+      !sameSet(activeInstitutionIds, defaultInstitutions) ||
+      !sameSet(currentBatches, defaultBatches) ||
+      added.length > 0;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -474,7 +463,6 @@ export default function MaterialForm({
   };
 
   const handleCourseChange = (nextCourseId: string) => {
-    setScopeEdited(true);
     setValues((prev) => ({ ...prev, courseId: nextCourseId, courseModuleId: "" }));
     setSelectedInstitutionIds([]);
     setSelectedIds([]);
@@ -493,7 +481,6 @@ export default function MaterialForm({
   };
 
   const handleInstitutionsChange = (nextInstIds: string[]) => {
-    setScopeEdited(true);
     setSelectedInstitutionIds(nextInstIds);
     const nextInstSet = new Set(nextInstIds);
     const allowedBatches = new Set(
@@ -520,7 +507,6 @@ export default function MaterialForm({
   const clearBatchErrors = () => setErrors((prev) => ({ ...prev, batchId: undefined, form: undefined }));
 
   const toggleBatch = (batchId: string, next: boolean) => {
-    setScopeEdited(true);
     setSelectedIds((prev) =>
       lockedContext ? (next ? [batchId] : []) : next ? (prev.includes(batchId) ? prev : [...prev, batchId]) : prev.filter((id) => id !== batchId)
     );
@@ -528,10 +514,15 @@ export default function MaterialForm({
   };
 
   const toggleInstitution = (instId: string, next: boolean) => {
-    setScopeEdited(true);
     const ids = (courseInstitutions.find((i) => i.id === instId)?.batches ?? [])
       .map((b) => b.id)
       .filter((id) => !added.includes(id));
+    setSelectedIds((prev) => (next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))));
+    clearBatchErrors();
+  };
+
+  const toggleAllBatches = (next: boolean) => {
+    const ids = visibleBatchIds.filter((id) => !added.includes(id));
     setSelectedIds((prev) => (next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))));
     clearBatchErrors();
   };
@@ -568,13 +559,6 @@ export default function MaterialForm({
       return suggested.length >= 2 ? { ...prev, title: suggested.slice(0, 200) } : prev;
     });
   }, []);
-
-  const onDropFile = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setIsDragOver(false);
-    if (saving) return;
-    handleFileCandidate(event.dataTransfer.files?.[0] ?? null);
-  };
 
   const validate = (): Errors => {
     const next: Errors = {};
@@ -761,13 +745,19 @@ export default function MaterialForm({
   };
 
   const SelectedFileIcon = selectedFile ? iconForFile(selectedFile) : FileText;
-  const btn = "h-9 max-sm:min-h-11 max-sm:flex-1 rounded-[6px] px-4 text-[13px] font-medium";
+  const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce:active:translate-y-0";
   const actions = (
     <>
       <Button type="button" variant="outline" onClick={handleCancel} disabled={saving && (editing || values.source !== "UPLOAD")} className={btn}>
         Cancel
       </Button>
-      <Button type="submit" form={FORM_ID} isLoading={saving} disabled={saving || !isFormValid} className={btn}>
+      <Button
+        type="submit"
+        form={FORM_ID}
+        isLoading={saving}
+        disabled={saving || !isFormValid || (editing && !dirty)}
+        className={cn(btn, "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100")}
+      >
         {editing
           ? "Save changes"
           : saving && values.source === "UPLOAD"
@@ -779,9 +769,448 @@ export default function MaterialForm({
     </>
   );
 
+  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
+  const twoColumn = formWidth >= 960; // Resource details (60) | Academic scope (40)
+  const fieldText = "text-[14px]";
+
+  const linkField = (label: string, optionalLink: boolean) => (
+    <FormField id="m-url" label={label} required={!optionalLink} optional={optionalLink} error={errors.externalUrl}>
+      {(p) => (
+        <div className="relative">
+          <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
+          <Input
+            id={p.id}
+            type="url"
+            inputMode="url"
+            disabled={saving}
+            aria-describedby={p.describedBy}
+            aria-invalid={p.invalid}
+            error={p.invalid}
+            placeholder="https://drive.google.com/... or https://..."
+            className={cn(fieldText, "min-w-0 truncate pl-9")}
+            value={values.externalUrl}
+            onChange={(e) => setField("externalUrl")(e.target.value)}
+          />
+        </div>
+      )}
+    </FormField>
+  );
+
+  const selectSource = (value: ResourceSource) => {
+    if (saving || values.source === value) return;
+    setValues((prev) => ({ ...prev, source: value }));
+    setErrors((prev) => ({
+      ...prev,
+      ...(value === "UPLOAD" ? { externalUrl: undefined } : { file: undefined }),
+      form: undefined,
+    }));
+  };
+
+  // Radiogroup keyboard model: arrows move the selection (and focus) between the two options.
+  const onSourceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const next: ResourceSource = values.source === "UPLOAD" ? "LINK" : "UPLOAD";
+    selectSource(next);
+    const radios = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    radios[next === "UPLOAD" ? 0 : 1]?.focus();
+  };
+
+  const sourceOption = (value: ResourceSource, title: string, hint: string, Icon: typeof UploadCloud) => {
+    const active = values.source === value;
+    return (
+      <button
+        type="button"
+        role="radio"
+        aria-checked={active}
+        tabIndex={active ? 0 : -1}
+        disabled={saving}
+        onClick={() => selectSource(value)}
+        className={cn(
+          "group flex min-w-0 items-center gap-3 rounded-[6px] border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-11 motion-reduce:transition-none",
+          active
+            ? "border-[#DE896A] bg-[#FDF8F6] shadow-[0_0_0_1px_#DE896A]"
+            : "border-[#E5E7EB] bg-white hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
+        )}
+      >
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] transition-colors duration-150 motion-reduce:transition-none",
+            active ? "bg-[#DE896A] text-white" : "bg-[#F1F5F9] text-[#64748B] group-hover:bg-[#E2E8F0]"
+          )}
+          aria-hidden="true"
+        >
+          <Icon className="h-[18px] w-[18px] stroke-[1.75]" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-medium leading-5 text-[#141413]">{title}</span>
+          <span className="block truncate text-[12px] leading-4 text-[#64748B]">{hint}</span>
+        </span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 motion-reduce:transition-none",
+            active ? "border-[#DE896A] bg-[#DE896A]" : "border-[#CBD5E1] bg-white"
+          )}
+        >
+          <span className={cn("h-1.5 w-1.5 rounded-full bg-white transition-opacity duration-150", active ? "opacity-100" : "opacity-0")} />
+        </span>
+      </button>
+    );
+  };
+
+  const descriptionField = (
+    <FormField id="m-desc" label="Description" optional error={errors.description}>
+      {(p) => (
+        <Textarea
+          id={p.id}
+          aria-describedby={p.describedBy}
+          aria-invalid={p.invalid}
+          error={p.invalid}
+          rows={3}
+          maxLength={2000}
+          disabled={saving}
+          placeholder="Optional summary or notes for trainees"
+          value={values.description}
+          onChange={(e) => setField("description")(e.target.value)}
+          className="h-[92px] min-h-[88px] leading-5"
+        />
+      )}
+    </FormField>
+  );
+
+  const resourceCard = (
+    <FormCard id="m-sec-details" title="Resource details">
+      <FormField id="m-title" label="Material title" required error={errors.title}>
+        {(p) => (
+          <Input
+            id={p.id}
+            aria-describedby={p.describedBy}
+            aria-invalid={p.invalid}
+            error={p.invalid}
+            maxLength={200}
+            disabled={saving}
+            placeholder="e.g. Week 2 study guide"
+            value={values.title}
+            onChange={(e) => setField("title")(e.target.value)}
+            className={fieldText}
+          />
+        )}
+      </FormField>
+
+      {!editing && (
+        <div className="space-y-1.5">
+          <span id="m-source-label" className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
+            Resource source <span className="text-[#DE896A]">*</span>
+          </span>
+          <div role="radiogroup" aria-labelledby="m-source-label" onKeyDown={onSourceKeyDown} className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2">
+            {sourceOption("UPLOAD", "Upload file", "From your device", UploadCloud)}
+            {sourceOption("LINK", "External link", "Website, Drive or SharePoint", Link2)}
+          </div>
+        </div>
+      )}
+
+      <div key={editing ? "edit" : values.source} className="form-reveal space-y-4">
+      {!editing && values.source === "UPLOAD" ? (
+        <AttachmentField
+          id="m-file"
+          label="Document file"
+          required
+          file={selectedFile}
+          fileIcon={SelectedFileIcon}
+          onFile={handleFileCandidate}
+          onRemove={() => {
+            setSelectedFile(null);
+            setErrors((prev) => ({ ...prev, file: undefined }));
+          }}
+          saving={saving}
+          uploadProgress={uploadProgress}
+          error={errors.file}
+          accept={ACCEPTED_EXTENSIONS}
+          supportedText={`PDF, Word, PowerPoint, Text or Images · Max ${formatFileSize(MAX_FILE_BYTES)}`}
+          savingLabel="Saving material…"
+        />
+      ) : editing && hasStoredFile ? (
+        <>
+          <div className="space-y-1.5">
+            <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">Attachment</span>
+            <div className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+              <FileInfoRow
+                name={String(row?.fileName ?? "Attached file")}
+                detail={[
+                  storedFileTypeLabel(row),
+                  typeof row?.sizeBytes === "number" && row.sizeBytes > 0 ? formatFileSize(row.sizeBytes) : null,
+                  "Stored file",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                icon={FileText}
+              />
+            </div>
+          </div>
+          {linkField("External link", true)}
+        </>
+      ) : (
+        linkField(editing ? "External link" : "Resource URL", false)
+      )}
+      </div>
+
+      {descriptionField}
+    </FormCard>
+  );
+
+  const courseRow = (name: string) => (
+    <div className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+      <p className="text-[12px] font-medium leading-4 text-[#64748B]">Course</p>
+      <p className="mt-0.5 break-words text-[14px] font-medium leading-5 text-[#141413]">{name}</p>
+    </div>
+  );
+
+  const editScope = (
+    <>
+      <div className="space-y-3">
+        <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
+          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Academic scope is fixed after creation</span>
+        </p>
+        <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
+          {[
+            ["Institution", row?.institutionName ? String(row.institutionName) : undefined],
+            ["Course", String(row?.courseName ?? "—")],
+            ["Batch", row?.batchId ? String(row?.batchName ?? "—") : "All batches"],
+          ].map(([label, value]) =>
+            value ? (
+              <div key={label} className="flex items-start gap-3 py-2.5">
+                <dt className="w-[72px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">{label}</dt>
+                <dd className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">{value}</dd>
+              </div>
+            ) : null
+          )}
+        </dl>
+      </div>
+      <div className="border-t border-[#F1F5F9]" aria-hidden="true" />
+
+      {canReadModules && (
+        <FormField id="m-module" label="Module" optional error={errors.courseModuleId}>
+          {(p) => {
+            const sharedEdit = modules
+              .filter((m) => !m.batchId)
+              .map((m): DropdownOption => ({ value: String(m.id), label: moduleLabel(m), group: "Shared curriculum" }));
+            const batchEdit = modules
+              .filter((m) => Boolean(m.batchId))
+              .map((m): DropdownOption => ({
+                value: String(m.id),
+                label: moduleLabel(m),
+                group: row?.batchName ? `${String(row.batchName)} modules` : "Batch-specific modules",
+              }));
+            return (
+              <DropdownSelect
+                id={p.id}
+                describedBy={p.describedBy}
+                invalid={p.invalid}
+                disabled={saving || loadingModules || modules.length === 0}
+                value={values.courseModuleId}
+                onValueChange={setField("courseModuleId")}
+                placeholder={loadingModules ? "Loading modules..." : "No module"}
+                className={fieldText}
+                options={[{ value: "", label: loadingModules ? "Loading modules..." : "No module" }, ...sharedEdit, ...batchEdit]}
+              />
+            );
+          }}
+        </FormField>
+      )}
+
+      <FormField id="m-status" label="Status">
+        {(p) => (
+          <DropdownSelect
+            id={p.id}
+            describedBy={p.describedBy}
+            invalid={p.invalid}
+            disabled={saving}
+            value={values.status}
+            onValueChange={setField("status")}
+            className={fieldText}
+            options={[
+              { value: "ACTIVE", label: "Active" },
+              { value: "INACTIVE", label: "Inactive" },
+              { value: "ARCHIVED", label: "Archived" },
+            ]}
+          />
+        )}
+      </FormField>
+    </>
+  );
+
+  const createScope =
+    scopeState === "loading" ? (
+      <div className="space-y-4" role="status" aria-label="Loading academic scope">
+        <Skeleton className="h-5 w-2/3 rounded-[6px]" />
+        <Skeleton className="h-24 w-full rounded-[6px]" />
+        <Skeleton className="h-24 w-full rounded-[6px]" />
+      </div>
+    ) : (
+      <>
+        {lockedContext ? (
+          courseRow(lockedContext.courseName)
+        ) : courseOptions.length === 1 ? (
+          courseRow(courseOptions[0].name)
+        ) : (
+          <FormField id="m-course" label="Course" required error={errors.courseId}>
+            {(p) => (
+              <DropdownSelect
+                id={p.id}
+                describedBy={p.describedBy}
+                invalid={p.invalid}
+                disabled={saving || scopeState !== "ready"}
+                value={activeCourseId}
+                onValueChange={handleCourseChange}
+                placeholder={scopeState === "empty" ? "No courses assigned" : "Select a course"}
+                className={fieldText}
+                options={[
+                  { value: "", label: scopeState === "empty" ? "No courses assigned" : "Select a course" },
+                  ...courseOptions.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            )}
+          </FormField>
+        )}
+
+        {!activeCourseId && scopeState === "ready" ? (
+          <p className="rounded-[6px] border border-dashed border-[#CBD5E1] px-3 py-3 text-[13px] text-[#64748B]">
+            Select a course above to choose institutions and batches.
+          </p>
+        ) : activeCourseId && courseInstitutions.length === 0 ? (
+          <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
+            No eligible batches for this course.
+          </p>
+        ) : activeCourseId ? (
+          <>
+            <div className="min-w-0 space-y-1.5">
+              <InstitutionPanel
+                institutions={courseInstitutions}
+                selectedIds={activeInstitutionIds}
+                locked={courseInstitutions.length === 1}
+                disabled={saving}
+                invalid={Boolean(errors.institutionIds)}
+                onChange={handleInstitutionsChange}
+              />
+              {errors.institutionIds && (
+                <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
+                  {errors.institutionIds}
+                </p>
+              )}
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <BatchPanel
+                institutions={visibleInstitutions}
+                selected={new Set(targetIds)}
+                added={new Set(added)}
+                failures={failures}
+                single={Boolean(lockedContext)}
+                disabled={saving}
+                invalid={Boolean(errors.batchId)}
+                onToggleBatch={toggleBatch}
+                onToggleInstitution={toggleInstitution}
+                onToggleAll={toggleAllBatches}
+              />
+              {errors.batchId && (
+                <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
+                  {errors.batchId}
+                </p>
+              )}
+            </div>
+          </>
+        ) : null}
+
+        {/* Module: one grouped dropdown for a single batch; shared module + optional overrides for several */}
+        {lockedContext ? (
+          <ModuleChoice
+            loading={false}
+            sharedOptions={[]}
+            sharedValue=""
+            onShared={() => undefined}
+            batchRows={[]}
+            onBatchModule={() => undefined}
+            lockedLabel={
+              lockedContext.moduleSequence != null
+                ? `${lockedContext.moduleSequence}. ${lockedContext.moduleTitle}`
+                : lockedContext.moduleTitle
+            }
+          />
+        ) : canReadModules && targetIds.length === 1 ? (
+          (() => {
+            const onlyBatchId = targetIds[0];
+            const onlyBatchName =
+              courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === onlyBatchId)?.name ?? "Batch";
+            const singleShared: DropdownOption[] = sharedModules.map((m) => ({
+              value: String(m.id),
+              label: moduleLabel(m),
+              group: "Shared curriculum",
+            }));
+            const singleOwn: DropdownOption[] = specificModules(onlyBatchId).map((m) => ({
+              value: String(m.id),
+              label: moduleLabel(m),
+              group: `${onlyBatchName} modules`,
+            }));
+            return (
+              <ModuleChoice
+                loading={loadingModules}
+                disabled={saving}
+                singleBatch={{
+                  options: [...singleShared, ...singleOwn],
+                  value: moduleFor(onlyBatchId),
+                  onChange: (val) => {
+                    if (!val) {
+                      setSharedModuleId("");
+                      setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: "" }));
+                    } else if (specificModules(onlyBatchId).some((m) => String(m.id) === val)) {
+                      setSharedModuleId("");
+                      setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: val }));
+                    } else {
+                      setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: "" }));
+                      setSharedModuleId(val);
+                    }
+                  },
+                }}
+                sharedOptions={[]}
+                sharedValue=""
+                onShared={() => undefined}
+                batchRows={[]}
+                onBatchModule={() => undefined}
+              />
+            );
+          })()
+        ) : canReadModules && targetIds.length > 1 ? (
+          <ModuleChoice
+            loading={loadingModules}
+            disabled={saving}
+            sharedOptions={sharedModules.map((m) => ({ value: String(m.id), label: moduleLabel(m) }))}
+            sharedValue={sharedChoice}
+            onShared={(v) => setSharedModuleId(v)}
+            batchRows={targetIds.flatMap((id) => {
+              const options = specificModules(id).map((m) => ({ value: String(m.id), label: moduleLabel(m) }));
+              if (options.length === 0) return [];
+              const batchName = courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === id)?.name ?? "Batch";
+              return [{ batchId: id, batchName, options, value: batchModuleIds[id] ?? "" }];
+            })}
+            onBatchModule={(id, v) => setBatchModuleIds((prev) => ({ ...prev, [id]: v }))}
+          />
+        ) : null}
+
+        {scopeState === "ready" && activeCourseId && (
+          <p className="rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[13px] font-medium tabular-nums text-[#142B49]" aria-live="polite">
+            {activeInstitutionIds.length} {activeInstitutionIds.length === 1 ? "institution" : "institutions"} ·{" "}
+            {targetIds.length} {targetIds.length === 1 ? "batch" : "batches"} selected
+          </p>
+        )}
+      </>
+    );
+
   return (
     <>
-      <form id={FORM_ID} onSubmit={submit} noValidate className="min-w-0 space-y-3">
+      <form ref={formRef} id={FORM_ID} onSubmit={submit} noValidate className="min-w-0 space-y-4">
         {errors.form && (
           <div role="alert" className="rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
             {errors.form}
@@ -797,13 +1226,7 @@ export default function MaterialForm({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{optionsError}</span>
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setOptionsTick((n) => n + 1)}
-              className="h-8 shrink-0 gap-1 rounded-[6px] px-2.5 text-[12px]"
-            >
+            <Button type="button" variant="outline" size="sm" onClick={() => setOptionsTick((n) => n + 1)} className="shrink-0 gap-1">
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Try again
             </Button>
@@ -816,636 +1239,12 @@ export default function MaterialForm({
           </div>
         )}
 
-        {/* 65:35 two-column layout (matches Add Module) */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start">
-          {/* Left card (55%): Resource details */}
-          <section
-            aria-labelledby="m-sec-details"
-            className="min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white"
-          >
-            <div className="flex items-center gap-2 border-b border-[#E5E7EB] px-4 py-3">
-              <FileText className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-              <h2 id="m-sec-details" className="text-[15px] font-semibold leading-5 text-[#142B49]">
-                Resource details
-              </h2>
-            </div>
-            <div className="space-y-3.5 p-4">
-
-            <FormField id="m-title" label="Material title" required error={errors.title}>
-              {(p) => (
-                <Input
-                  id={p.id}
-                  aria-describedby={p.describedBy}
-                  aria-invalid={p.invalid}
-                  error={p.invalid}
-                  maxLength={200}
-                  disabled={saving}
-                  placeholder="e.g. Week 2 study guide"
-                  value={values.title}
-                  onChange={(e) => setField("title")(e.target.value)}
-                  className="h-9 max-sm:min-h-11 rounded-[6px] text-[14px] text-[#142B49] max-sm:text-base"
-                />
-              )}
-            </FormField>
-
-            {!editing && (
-              <div className="space-y-1.5">
-                <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
-                  Resource source <span className="text-[#DE896A]">*</span>
-                </span>
-                <div role="radiogroup" aria-label="Resource source" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={values.source === "UPLOAD"}
-                    disabled={saving}
-                    onClick={() => {
-                      setValues((prev) => ({ ...prev, source: "UPLOAD" }));
-                      setErrors((prev) => ({ ...prev, externalUrl: undefined, form: undefined }));
-                    }}
-                    className={cn(
-                      "flex h-full items-center gap-2.5 rounded-[6px] border px-3 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                      values.source === "UPLOAD"
-                        ? "border-[#DE896A] bg-[#FDF8F6]"
-                        : "border-[#E5E7EB] bg-white hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150",
-                        values.source === "UPLOAD"
-                          ? "border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
-                          : "border-[#E5E7EB] bg-[#F8FAFC] text-[#64748B]"
-                      )}
-                      aria-hidden="true"
-                    >
-                      <UploadCloud className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-semibold leading-[18px] text-[#142B49]">
-                        Upload file
-                      </span>
-                      <span className="block text-[12px] leading-4 text-[#64748B]">
-                        From your device
-                      </span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={values.source === "LINK"}
-                    disabled={saving}
-                    onClick={() => {
-                      setValues((prev) => ({ ...prev, source: "LINK" }));
-                      setErrors((prev) => ({ ...prev, file: undefined, form: undefined }));
-                    }}
-                    className={cn(
-                      "flex h-full items-center gap-2.5 rounded-[6px] border px-3 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                      values.source === "LINK"
-                        ? "border-[#DE896A] bg-[#FDF8F6]"
-                        : "border-[#E5E7EB] bg-white hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150",
-                        values.source === "LINK"
-                          ? "border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
-                          : "border-[#E5E7EB] bg-[#F8FAFC] text-[#64748B]"
-                      )}
-                      aria-hidden="true"
-                    >
-                      <Link2 className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-semibold leading-[18px] text-[#142B49]">
-                        External link
-                      </span>
-                      <span className="block text-[12px] leading-4 text-[#64748B]">
-                        Website, Drive or SharePoint
-                      </span>
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {!editing && values.source === "UPLOAD" ? (
-              <div key="upload-source" className={cn(styles.fieldEnter, "space-y-1.5")}>
-                <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
-                  Document file <span className="text-[#DE896A]">*</span>
-                </span>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={ACCEPTED_EXTENSIONS.join(",")}
-                  disabled={saving}
-                  className="hidden"
-                  onChange={(e) => {
-                    handleFileCandidate(e.target.files?.[0] ?? null);
-                    e.target.value = "";
-                  }}
-                />
-
-                {!selectedFile ? (
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (!saving) setIsDragOver(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      setIsDragOver(false);
-                    }}
-                    onDrop={onDropFile}
-                    onClick={() => {
-                      if (!saving) fileInputRef.current?.click();
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if ((e.key === "Enter" || e.key === " ") && !saving) {
-                        e.preventDefault();
-                        fileInputRef.current?.click();
-                      }
-                    }}
-                    className={cn(
-                      "flex min-h-[92px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[6px] border border-dashed px-4 py-3 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                      isDragOver
-                        ? "border-[#DE896A] bg-[#FDF3F0]"
-                        : errors.file
-                          ? "border-red-300 bg-red-50/40"
-                          : "border-[#CBD5E1] bg-[#F8FAFC] hover:border-[#94A3B8] hover:bg-[#F1F5F9]/60"
-                    )}
-                  >
-                    <UploadCloud
-                      className={cn("h-[18px] w-[18px]", isDragOver ? "text-[#DE896A]" : "text-[#64748B]")}
-                      aria-hidden="true"
-                    />
-                    <p className="text-[13px] font-medium leading-[18px] text-[#142B49]">
-                      Drag and drop your file here, or{" "}
-                      <span
-                        className={cn(
-                          "font-semibold underline underline-offset-2",
-                          isDragOver ? "text-[#8C4438]" : "text-[#DE896A]"
-                        )}
-                      >
-                        browse
-                      </span>
-                    </p>
-                    <p className="text-[12px] leading-4 text-[#64748B]">
-                      PDF, Word, PowerPoint, text or image · Max {formatFileSize(MAX_FILE_BYTES)}
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    className={cn(
-                      styles.fieldEnter,
-                      "space-y-3 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3"
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <span
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
-                          aria-hidden="true"
-                        >
-                          <SelectedFileIcon className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]" title={selectedFile.name}>
-                            {selectedFile.name}
-                          </p>
-                          <p className="text-[12px] leading-4 tabular-nums text-[#64748B]">
-                            {formatFileSize(selectedFile.size)}
-                          </p>
-                        </div>
-                      </div>
-
-                      {!saving && (
-                        <div className="flex shrink-0 items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="h-8 gap-1 rounded-[6px] bg-white px-2.5 text-[12px]"
-                          >
-                            <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                            Replace
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setSelectedFile(null);
-                              setErrors((prev) => ({ ...prev, file: undefined }));
-                            }}
-                            aria-label="Remove selected file"
-                            className="h-8 w-8 rounded-[6px] text-[#64748B] hover:bg-red-50 hover:text-red-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-
-                    {saving && (
-                      <div className="space-y-1.5" role="status" aria-live="polite">
-                        <div className="flex items-center justify-between text-[12px] text-[#64748B]">
-                          <span>{uploadProgress < 100 ? "Uploading file…" : "Saving material…"}</span>
-                          <span className="font-medium tabular-nums text-[#142B49]">{uploadProgress}%</span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
-                          <div
-                            className="h-full rounded-full bg-[#DE896A] transition-[width] duration-150 motion-reduce:transition-none"
-                            style={{ width: `${uploadProgress}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {errors.file && (
-                  <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
-                    {errors.file}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div key="link-source" className={cn(styles.fieldEnter, "space-y-3")}>
-                {editing && hasStoredFile && (
-                  <div className="flex items-center gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
-                      <FileText className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]" title={String(row?.fileName ?? "Attached file")}>
-                        {String(row?.fileName ?? "Attached file")}
-                      </p>
-                      <p className="text-[12px] leading-4 text-[#64748B] tabular-nums">
-                        {typeof row?.sizeBytes === "number" && row.sizeBytes > 0
-                          ? `${formatFileSize(row.sizeBytes)} · Stored file`
-                          : "Stored file"}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                <FormField
-                  id="m-url"
-                  label={editing && hasStoredFile ? "External link (optional)" : "Resource URL"}
-                  required={!hasStoredFile}
-                  error={errors.externalUrl}
-                >
-                  {(p) => (
-                    <div className="relative">
-                      <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
-                      <Input
-                        id={p.id}
-                        type="url"
-                        inputMode="url"
-                        disabled={saving}
-                        aria-describedby={p.describedBy}
-                        aria-invalid={p.invalid}
-                        error={p.invalid}
-                        placeholder="https://drive.google.com/... or https://..."
-                        className="h-9 max-sm:min-h-11 rounded-[6px] pl-9 text-[14px] text-[#142B49] max-sm:text-base"
-                        value={values.externalUrl}
-                        onChange={(e) => setField("externalUrl")(e.target.value)}
-                      />
-                    </div>
-                  )}
-                </FormField>
-              </div>
-            )}
-
-            <FormField id="m-desc" label="Description" optional error={errors.description}>
-              {(p) => (
-                <Textarea
-                  id={p.id}
-                  aria-describedby={p.describedBy}
-                  aria-invalid={p.invalid}
-                  error={p.invalid}
-                  rows={3}
-                  maxLength={2000}
-                  disabled={saving}
-                  placeholder="Optional summary or notes for trainees"
-                  value={values.description}
-                  onChange={(e) => setField("description")(e.target.value)}
-                  className="h-20 min-h-[80px] resize-y rounded-[6px] text-[14px] leading-[20px] text-[#142B49] max-sm:text-base"
-                />
-              )}
-            </FormField>
-            </div>
-          </section>
-
-          {/* Right card (35%): Academic scope (Course -> Institutions -> Batches -> Module) */}
-          <aside
-            aria-labelledby="m-sec-scope"
-            className="min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white"
-          >
-            <div className="flex items-center gap-2 border-b border-[#E5E7EB] px-4 py-3">
-              <Layers className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-              <h2 id="m-sec-scope" className="text-[15px] font-semibold leading-5 text-[#142B49]">
-                Academic scope
-              </h2>
-            </div>
-            <div className="space-y-3.5 p-4">
-
-            {editing ? (
-              <>
-                <div className="space-y-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5">
-                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#64748B]">
-                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>Fixed after creation</span>
-                  </div>
-                  <dl className="space-y-1.5 text-[13px]">
-                    {[
-                      ["Institution", row?.institutionName ? String(row.institutionName) : undefined],
-                      ["Course", String(row?.courseName ?? "—")],
-                      ["Batch", row?.batchId ? String(row?.batchName ?? "—") : "All batches"],
-                    ].map(([label, value]) =>
-                      value ? (
-                        <div key={label} className="flex items-baseline justify-between gap-3">
-                          <dt className="shrink-0 text-[12px] text-[#64748B]">{label}</dt>
-                          <dd className="min-w-0 break-words text-right font-medium text-[#142B49]">{value}</dd>
-                        </div>
-                      ) : null
-                    )}
-                  </dl>
-                </div>
-
-                {canReadModules && (
-                  <FormField id="m-module" label="Module (optional)" error={errors.courseModuleId}>
-                    {(p) => {
-                      const sharedEdit = modules
-                        .filter((m) => !m.batchId)
-                        .map((m): DropdownOption => ({
-                          value: String(m.id),
-                          label: moduleLabel(m),
-                          group: "Shared curriculum",
-                        }));
-                      const batchEdit = modules
-                        .filter((m) => Boolean(m.batchId))
-                        .map((m): DropdownOption => ({
-                          value: String(m.id),
-                          label: moduleLabel(m),
-                          group: row?.batchName ? `${String(row.batchName)} modules` : "Batch-specific modules",
-                        }));
-                      return (
-                        <DropdownSelect
-                          id={p.id}
-                          describedBy={p.describedBy}
-                          invalid={p.invalid}
-                          disabled={saving || loadingModules || modules.length === 0}
-                          value={values.courseModuleId}
-                          onValueChange={setField("courseModuleId")}
-                          placeholder={loadingModules ? "Loading modules..." : "No module"}
-                          className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[14px] max-sm:text-base"
-                          options={[
-                            { value: "", label: loadingModules ? "Loading modules..." : "No module" },
-                            ...sharedEdit,
-                            ...batchEdit,
-                          ]}
-                        />
-                      );
-                    }}
-                  </FormField>
-                )}
-
-                <FormField id="m-status" label="Status">
-                  {(p) => (
-                    <DropdownSelect
-                      id={p.id}
-                      describedBy={p.describedBy}
-                      invalid={p.invalid}
-                      disabled={saving}
-                      value={values.status}
-                      onValueChange={setField("status")}
-                      className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[14px] max-sm:text-base"
-                      options={[
-                        { value: "ACTIVE", label: "Active" },
-                        { value: "INACTIVE", label: "Inactive" },
-                        { value: "ARCHIVED", label: "Archived" },
-                      ]}
-                    />
-                  )}
-                </FormField>
-              </>
-            ) : scopeState === "loading" ? (
-              <div className="space-y-3" role="status" aria-label="Loading academic scope">
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-20 w-full rounded-[6px]" />
-              </div>
-            ) : (
-              <>
-                {/* Step 1: Course */}
-                {lockedContext ? (
-                  <div className="space-y-1.5">
-                    <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">Course</span>
-                    <div className="flex items-start gap-2 py-0.5 text-[14px] leading-snug text-[#142B49]">
-                      <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                      <span className="min-w-0 break-words font-medium">{lockedContext.courseName}</span>
-                    </div>
-                  </div>
-                ) : (
-                  <FormField id="m-course" label="Course" required error={errors.courseId}>
-                    {(p) =>
-                      courseOptions.length === 1 ? (
-                        <div
-                          id={p.id}
-                          className="flex items-start gap-2 py-0.5 text-[14px] leading-snug text-[#142B49]"
-                        >
-                          <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                          <span className="min-w-0 break-words font-medium">{courseOptions[0].name}</span>
-                        </div>
-                      ) : (
-                        <DropdownSelect
-                          id={p.id}
-                          describedBy={p.describedBy}
-                          invalid={p.invalid}
-                          disabled={saving || scopeState !== "ready"}
-                          value={activeCourseId}
-                          onValueChange={handleCourseChange}
-                          placeholder={scopeState === "empty" ? "No courses assigned" : "Select a course"}
-                          className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[14px] max-sm:text-base"
-                          options={[
-                            { value: "", label: scopeState === "empty" ? "No courses assigned" : "Select a course" },
-                            ...courseOptions.map((c) => ({ value: c.id, label: c.name })),
-                          ]}
-                        />
-                      )
-                    }
-                  </FormField>
-                )}
-
-                {/* Step 2: Institutions (dedicated field below Course; auto-selected when only one) */}
-                {activeCourseId && courseInstitutions.length > 0 && (
-                  <FormField id="m-institutions" label="Institutions" required error={errors.institutionIds}>
-                    {(p) =>
-                      courseInstitutions.length === 1 ? (
-                        <div
-                          id={p.id}
-                          className="flex items-start gap-2 py-0.5 text-[14px] leading-snug text-[#142B49]"
-                        >
-                          <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                          <span className="min-w-0 break-words font-medium">{courseInstitutions[0].name}</span>
-                        </div>
-                      ) : (
-                        <InstitutionMultiSelect
-                          id={p.id}
-                          describedBy={p.describedBy}
-                          invalid={p.invalid}
-                          disabled={saving}
-                          institutions={courseInstitutions}
-                          selectedIds={new Set(activeInstitutionIds)}
-                          onChange={handleInstitutionsChange}
-                        />
-                      )
-                    }
-                  </FormField>
-                )}
-
-                {/* Step 3: Batches (grouped by institution only when multiple institutions selected) */}
-                {activeCourseId && (
-                  <div className="space-y-1.5">
-                    <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
-                      Batches <span className="text-[#DE896A]">*</span>
-                    </span>
-                    {courseInstitutions.length === 0 ? (
-                      <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[12px] text-[#64748B]">
-                        No eligible batches for this course.
-                      </p>
-                    ) : visibleInstitutions.length === 0 ? (
-                      <p className="rounded-[6px] border border-dashed border-[#CBD5E1] px-3 py-2.5 text-[12px] text-[#64748B]">
-                        Select one or more institutions above to view eligible batches.
-                      </p>
-                    ) : (
-                      <BatchSelectionList
-                        institutions={visibleInstitutions}
-                        selected={new Set(targetIds)}
-                        added={new Set(added)}
-                        failures={failures}
-                        single={Boolean(lockedContext)}
-                        disabled={saving}
-                        hideSingleInstitutionHeader
-                        hideFooterSummary
-                        scrollAreaClassName="max-h-[240px] [scrollbar-gutter:auto]"
-                        onToggleBatch={toggleBatch}
-                        onToggleInstitution={toggleInstitution}
-                      />
-                    )}
-                    {errors.batchId && (
-                      <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
-                        {errors.batchId}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {!activeCourseId && scopeState === "ready" && (
-                  <p className="rounded-[6px] border border-dashed border-[#CBD5E1] px-3 py-2.5 text-[12px] text-[#64748B]">
-                    Select a course above to choose institutions and batches.
-                  </p>
-                )}
-
-                {/* Step 4: Module (single grouped dropdown for 1 batch; shared + optional overrides for multiple) */}
-                {lockedContext ? (
-                  <ModuleChoice
-                    loading={false}
-                    sharedOptions={[]}
-                    sharedValue=""
-                    onShared={() => undefined}
-                    batchRows={[]}
-                    onBatchModule={() => undefined}
-                    lockedLabel={
-                      lockedContext.moduleSequence != null
-                        ? `${lockedContext.moduleSequence}. ${lockedContext.moduleTitle}`
-                        : lockedContext.moduleTitle
-                    }
-                  />
-                ) : canReadModules && targetIds.length === 1 ? (
-                  (() => {
-                    const onlyBatchId = targetIds[0];
-                    const onlyBatchName =
-                      courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === onlyBatchId)?.name ?? "Batch";
-                    const singleShared: DropdownOption[] = sharedModules.map((m) => ({
-                      value: String(m.id),
-                      label: moduleLabel(m),
-                      group: "Shared curriculum",
-                    }));
-                    const singleOwn: DropdownOption[] = specificModules(onlyBatchId).map((m) => ({
-                      value: String(m.id),
-                      label: moduleLabel(m),
-                      group: `${onlyBatchName} modules`,
-                    }));
-                    return (
-                      <ModuleChoice
-                        loading={loadingModules}
-                        disabled={saving}
-                        singleBatch={{
-                          options: [...singleShared, ...singleOwn],
-                          value: moduleFor(onlyBatchId),
-                          onChange: (val) => {
-                            if (!val) {
-                              setSharedModuleId("");
-                              setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: "" }));
-                            } else if (specificModules(onlyBatchId).some((m) => String(m.id) === val)) {
-                              setSharedModuleId("");
-                              setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: val }));
-                            } else {
-                              setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: "" }));
-                              setSharedModuleId(val);
-                            }
-                          },
-                        }}
-                        sharedOptions={[]}
-                        sharedValue=""
-                        onShared={() => undefined}
-                        batchRows={[]}
-                        onBatchModule={() => undefined}
-                      />
-                    );
-                  })()
-                ) : canReadModules && targetIds.length > 1 ? (
-                  <ModuleChoice
-                    loading={loadingModules}
-                    disabled={saving}
-                    sharedOptions={sharedModules.map((m) => ({ value: String(m.id), label: moduleLabel(m) }))}
-                    sharedValue={sharedChoice}
-                    onShared={(v) => setSharedModuleId(v)}
-                    batchRows={targetIds.flatMap((id) => {
-                      const options = specificModules(id).map((m) => ({ value: String(m.id), label: moduleLabel(m) }));
-                      if (options.length === 0) return [];
-                      const batchName = courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === id)?.name ?? "Batch";
-                      return [{ batchId: id, batchName, options, value: batchModuleIds[id] ?? "" }];
-                    })}
-                    onBatchModule={(id, v) => setBatchModuleIds((prev) => ({ ...prev, [id]: v }))}
-                  />
-                ) : null}
-              </>
-            )}
-            </div>
-            {!editing && scopeState === "ready" && activeCourseId && (
-              <div className="border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5">
-                <p className="text-[12.5px] font-medium tabular-nums text-[#0F172A]" aria-live="polite">
-                  {targetIds.length === 0
-                    ? "No batches selected"
-                    : `${visibleInstitutions.filter((i) => i.batches.some((b) => targetIds.includes(b.id))).length} ${
-                        visibleInstitutions.filter((i) => i.batches.some((b) => targetIds.includes(b.id))).length === 1
-                          ? "institution"
-                          : "institutions"
-                      } · ${targetIds.length} ${targetIds.length === 1 ? "batch" : "batches"} selected`}
-                </p>
-              </div>
-            )}
-          </aside>
+        {/* Same 60:40 layout for Add and Edit; cards keep their natural height. */}
+        <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1")}>
+          {resourceCard}
+          <FormCard id="m-sec-scope" title="Academic scope" className="[animation-delay:70ms]">
+            {editing ? editScope : createScope}
+          </FormCard>
         </div>
 
         {actionsContainer === undefined && <div className="flex flex-wrap justify-end gap-2.5 pt-1">{actions}</div>}

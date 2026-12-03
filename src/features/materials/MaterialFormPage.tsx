@@ -1,17 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/data/StatusBadge";
-import { PageHeader } from "@/components/layouts/PageHeader";
+import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
-import { confirmDiscardChanges, useSweetLinkGuard } from "@/lib/confirmDiscard";
+import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { deduplicatedGet } from "@/services/api/apiClient";
 import MaterialForm from "./MaterialForm";
@@ -44,73 +41,32 @@ function MaterialFormShell({
   actionsRef?: (node: HTMLDivElement | null) => void;
 }) {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-3">
-      {/* Compact sticky header keeps Cancel / Add material reachable while the form scrolls */}
-      <div className="sticky top-0 z-20 -mx-1 bg-[#FDF1EE] px-1 pb-2 pt-1">
-        <PageHeader
-          title={
-            <span className="flex min-w-0 flex-wrap items-center gap-2">
-              <Link
-                href={LIST_PATH}
-                aria-label="Back to materials"
-                title="Back to materials"
-                onClick={(event) => {
-                  event.preventDefault();
-                  onBack();
-                }}
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-white hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              <span className="min-w-0 break-words text-[22px] font-semibold leading-[28px] tracking-[-0.015em] text-[#142B49]">
-                {title}
-              </span>
-              {badge}
-            </span>
-          }
-          subtitle={<span className="text-[13px] leading-5 text-[#64748B]">{subtitle}</span>}
-          action={<div ref={actionsRef} className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap" />}
-        />
-      </div>
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <FormPageHeader
+        backHref={LIST_PATH}
+        backLabel="Back to Learning Materials"
+        title={title}
+        subtitle={subtitle}
+        badge={badge}
+        onBack={onBack}
+        actionsRef={actionsRef}
+      />
       {children}
     </div>
   );
 }
 
+/** Shared SweetAlert2 leave guard; the Materials list restores its filters when leaving through this page's own controls. */
 function useMaterialFormNavigation() {
-  const router = useRouter();
-  const dirtyRef = useRef(false);
-  const leavingRef = useRef(false);
-
-  const onDirtyChange = useCallback((dirty: boolean) => {
-    dirtyRef.current = dirty;
-  }, []);
-
-  useSweetLinkGuard(dirtyRef);
-
-  const leave = useCallback(async () => {
-    if (leavingRef.current) return;
-    if (dirtyRef.current) {
-      leavingRef.current = true;
-      try {
-        const confirmed = await confirmDiscardChanges();
-        if (!confirmed) return;
-      } finally {
-        leavingRef.current = false;
-      }
-    }
-    dirtyRef.current = false;
-    flagListRestore();
-    router.push(LIST_PATH);
-  }, [router]);
-
-  const done = useCallback(() => {
-    dirtyRef.current = false;
-    flagListRestore();
-    router.push(LIST_PATH);
-  }, [router]);
-
-  return { onDirtyChange, leave, done };
+  const { setDirty, leave, leaveClean } = useLeaveGuard();
+  return {
+    onDirtyChange: setDirty,
+    leave: () => leave(LIST_PATH, flagListRestore),
+    done: () => {
+      flagListRestore();
+      leaveClean(LIST_PATH);
+    },
+  };
 }
 
 /** /trainer/content/documents/create */
@@ -171,7 +127,7 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
     };
   }, [materialId, tick]);
 
-  const subtitle = "Update material details, module mapping or status.";
+  const subtitle = "Update the material details, module mapping or status.";
 
   if (loading) {
     return (
@@ -179,7 +135,7 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
         <div
           role="status"
           aria-label="Loading material"
-          className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)] lg:items-start"
+          className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start"
         >
           <Skeleton className="h-[340px] w-full rounded-[8px]" />
           <Skeleton className="h-[280px] w-full rounded-[8px]" />
