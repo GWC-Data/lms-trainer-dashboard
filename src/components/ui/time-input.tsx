@@ -109,7 +109,7 @@ export function TimeInput({
               }
             }}
             className={cn(
-              "inline-flex h-7 cursor-pointer items-center rounded-[4px] px-1 text-[13px] tabular-nums transition-colors duration-100 hover:bg-[#FDF3F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/60 disabled:cursor-not-allowed max-sm:text-base",
+              "inline-flex h-7 cursor-pointer items-center rounded-[4px] px-1 text-[14px] tabular-nums transition-colors duration-100 hover:bg-[#FDF3F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/60 disabled:cursor-not-allowed max-sm:text-base",
               openSeg === seg && "bg-[#FDF3F0] text-[#8C4438]",
               selected ? "text-[#142B49]" : "text-[#64748B]"
             )}

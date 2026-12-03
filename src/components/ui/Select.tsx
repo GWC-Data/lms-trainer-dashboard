@@ -483,7 +483,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
         ["--radix-select-content-available-height" as string]: `${coords.maxHeight}px`,
       }}
       className={cn(
-        "overflow-y-auto overflow-x-hidden rounded-[6px] border border-[#E5E7EB] bg-white p-1 text-[#102747] shadow-md shadow-black/[0.06] [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]",
+        "form-menu overflow-y-auto overflow-x-hidden rounded-[6px] border border-[#E5E7EB] bg-white p-1 text-[#102747] shadow-md shadow-black/[0.06] [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]",
         className
       )}
     >

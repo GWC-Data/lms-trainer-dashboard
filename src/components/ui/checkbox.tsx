@@ -35,7 +35,7 @@ export const Checkbox = React.forwardRef<HTMLButtonElement, CheckboxProps>(
           }
         }}
         className={cn(
-          "peer inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+          "peer inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border transition-[background-color,border-color] duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
           checked || indeterminate
             ? "border-[#DE896A] bg-[#DE896A] text-white"
             : "border-[#CBD5E1] bg-white text-transparent hover:border-[#94A3B8]",
@@ -44,9 +44,9 @@ export const Checkbox = React.forwardRef<HTMLButtonElement, CheckboxProps>(
         {...props}
       >
         {checked ? (
-          <Check className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
+          <Check className="form-pop h-3 w-3 stroke-[2.75]" aria-hidden="true" />
         ) : indeterminate ? (
-          <Minus className="h-3 w-3 stroke-[2.75]" aria-hidden="true" />
+          <Minus className="form-pop h-3 w-3 stroke-[2.75]" aria-hidden="true" />
         ) : null}
       </button>
     );
