@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentType } from "react";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { BookOpen, Calendar, Layers, Users } from "lucide-react";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import {
@@ -23,6 +24,9 @@ interface SummaryMetric {
 }
 
 export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
+  const [rootRef, rootWidth] = useElementWidth<HTMLDivElement>();
+  /** Four-column table rows only when the panel itself is wide enough; otherwise structured stacked records. */
+  const tableRows = rootWidth >= 540;
   const summary: SummaryMetric[] = [
     { label: "Assigned courses", value: branch.totals.courses, icon: BookOpen },
     { label: "Assigned batches", value: branch.totals.batches, icon: Layers },
@@ -37,22 +41,7 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
   const defaultOpenCourses = branch.courses[0]?.id ? [branch.courses[0].id] : [];
 
   return (
-    <section
-      aria-labelledby="teaching-assignments-heading"
-      className={cn(styles.sectionFade, "min-w-0 space-y-3.5")}
-    >
-      <div className="min-w-0">
-        <h3
-          id="teaching-assignments-heading"
-          className="text-[16px] font-semibold leading-[22px] text-[#142B49]"
-        >
-          Teaching assignments
-        </h3>
-        <p className="mt-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
-          Courses and batches currently assigned under the selected institution.
-        </p>
-      </div>
-
+    <div ref={rootRef} className={cn(styles.sectionFade, "min-w-0 space-y-3")}>
       {/* Compact horizontal statistics strip */}
       <dl className="grid w-full grid-cols-3 divide-x divide-[#E5E7EB] rounded-[8px] border border-[#E5E7EB] bg-white">
         {summary.map((item) => {
@@ -67,13 +56,11 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
                 <dt className="text-[12px] font-medium leading-4 text-[#64748B] [overflow-wrap:anywhere]">
                   {item.label}
                 </dt>
-                <dd className="mt-1 text-[20px] font-semibold leading-6 tabular-nums text-[#142B49]">
+                <dd className="mt-0.5 text-[18px] font-semibold leading-6 tabular-nums text-[#142B49]">
                   {item.value}
                 </dd>
               </div>
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#F8FAFC] text-[#8C4438] ring-1 ring-[#EEF0F3]">
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <Icon className="hidden h-4 w-4 shrink-0 text-[#94A3B8] min-[420px]:block" aria-hidden="true" />
             </div>
           );
 
@@ -106,9 +93,7 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
                 <AccordionTrigger className="rounded-none px-4 py-3 hover:bg-[#F8FAFC] hover:text-[#142B49] max-sm:min-h-11">
                   <span className="flex min-w-0 items-center justify-between gap-3 pr-2">
                     <span className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
-                        <BookOpen className="h-4 w-4" aria-hidden="true" />
-                      </span>
+                      <BookOpen className="h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />
                       <span className="break-words text-[14px] font-semibold leading-5 text-[#142B49]">
                         {course.name}
                       </span>
@@ -122,42 +107,71 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
                 <AccordionContent className="border-t border-[#E5E7EB] pb-0 pt-0">
                   {batchCount > 0 ? (
                     <div role="table" aria-label={`Batches in ${course.name}`} className="min-w-0">
-                      <div
-                        role="row"
-                        className="hidden grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] gap-3 border-b border-[#F1F5F9] bg-[#F8FAFC] px-4 py-2 text-[13px] font-medium text-[#64748B] sm:grid"
-                      >
-                        <span role="columnheader">Batch</span>
-                        <span role="columnheader">Enrolled</span>
-                        <span role="columnheader">Duration</span>
-                        <span role="columnheader">Status</span>
-                      </div>
+                      {tableRows && (
+                        <div
+                          role="row"
+                          className="grid grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] gap-3 border-b border-[#F1F5F9] bg-[#F8FAFC] px-4 py-2 text-[12px] font-medium text-[#64748B]"
+                        >
+                          <span role="columnheader">Batch</span>
+                          <span role="columnheader">Enrolled</span>
+                          <span role="columnheader">Duration</span>
+                          <span role="columnheader">Status</span>
+                        </div>
+                      )}
                       <div className="divide-y divide-[#F1F5F9]">
                         {course.batches.map((batch) => {
                           const start = formatDateOnly(batch.startDate) || batch.startDate;
                           const end = formatDateOnly(batch.endDate) || batch.endDate;
                           const dateRange = start && end ? `${start} – ${end}` : start || end || "—";
+                          const nameCell = (
+                            <span role="cell" className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]">
+                              {batch.name}
+                            </span>
+                          );
+                          const enrolledCell = (
+                            <span role="cell" className="inline-flex items-center gap-1.5 text-[13px] tabular-nums text-[#142B49]">
+                              <Users className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                              <span>{batch.enrolled}</span>
+                              {!tableRows && <span className="text-[#64748B]">enrolled</span>}
+                            </span>
+                          );
+                          const durationCell = (
+                            <span role="cell" className="inline-flex min-w-0 items-start gap-1.5 text-[13px] tabular-nums text-[#64748B]">
+                              <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                              <span className="min-w-0 break-words">{dateRange}</span>
+                            </span>
+                          );
+                          const statusCell = (
+                            <span role="cell" className="shrink-0">
+                              <StatusBadge status={batch.status} showDot />
+                            </span>
+                          );
 
-                          return (
+                          return tableRows ? (
                             <div
                               key={batch.id}
                               role="row"
-                              className="grid grid-cols-1 gap-x-3 gap-y-1.5 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none sm:grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] sm:items-center"
+                              className="grid grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none"
                             >
-                              <span role="cell" className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]">
-                                {batch.name}
-                              </span>
-                              <span role="cell" className="inline-flex items-center gap-1.5 text-[13px] tabular-nums text-[#142B49]">
-                                <Users className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                                <span>{batch.enrolled}</span>
-                                <span className="text-[#64748B] sm:hidden">enrolled</span>
-                              </span>
-                              <span role="cell" className="inline-flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums text-[#64748B]">
-                                <Calendar className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                                <span className="min-w-0 break-words">{dateRange}</span>
-                              </span>
-                              <span role="cell">
-                                <StatusBadge status={batch.status} showDot />
-                              </span>
+                              {nameCell}
+                              {enrolledCell}
+                              {durationCell}
+                              {statusCell}
+                            </div>
+                          ) : (
+                            <div
+                              key={batch.id}
+                              role="row"
+                              className="space-y-1.5 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                {nameCell}
+                                {statusCell}
+                              </div>
+                              <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+                                {enrolledCell}
+                                {durationCell}
+                              </div>
                             </div>
                           );
                         })}
@@ -178,6 +192,6 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
           No teaching assignments recorded for this institution.
         </p>
       )}
-    </section>
+    </div>
   );
 }

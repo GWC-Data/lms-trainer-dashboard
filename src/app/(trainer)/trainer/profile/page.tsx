@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useState, type ComponentType } from "react";
-import { Building2, Lock, Mail, Monitor, Network, User, UserCog } from "lucide-react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight, KeyRound, Lock, Monitor, Network, User, UserCog } from "lucide-react";
+import { toast } from "sonner";
 import { useAppSelector } from "@/store/hooks";
 import { Avatar, getInitials } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
@@ -16,46 +20,73 @@ import {
 import { MyHierarchy } from "@/components/account/MyHierarchy";
 
 type SettingsTab = "profile" | "hierarchy" | "sessions";
-type IconType = ComponentType<{ className?: string }>;
 
-const NAV: Array<{ id: SettingsTab; label: string; hint: string; icon: IconType }> = [
-  { id: "profile", label: "Profile", hint: "Identity and password", icon: User },
-  { id: "hierarchy", label: "Hierarchy", hint: "Where you sit", icon: Network },
-  { id: "sessions", label: "Sessions", hint: "Signed-in devices", icon: Monitor },
+const TABS: Array<{ id: SettingsTab; label: string; icon: typeof User }> = [
+  { id: "profile", label: "Profile", icon: User },
+  { id: "hierarchy", label: "Hierarchy", icon: Network },
+  { id: "sessions", label: "Sessions", icon: Monitor },
 ];
 
-/** Content width (main area after the sidebar) from which the settings navigation moves to a side rail. */
-const SIDE_NAV_FROM = 840;
-const ITEM_H = 56;
-const ITEM_GAP = 4;
+/** Below this main-content width a settings action row stacks: the button moves under its description. */
+const ACTION_ROW_STACK_BELOW = 560;
 
-/** Decorative cover: lightweight SVG flowing lines on a quiet brand-tinted band. */
-function CoverArt() {
+const CARD = "min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white";
+
+function InfoField({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-[#FFF7F4]">
-      <svg viewBox="0 0 800 96" preserveAspectRatio="none" className="h-full w-full">
-        <defs>
-          <pattern id="cover-dots" width="14" height="14" patternUnits="userSpaceOnUse">
-            <circle cx="1" cy="1" r="1" fill="#DE896A" fillOpacity="0.18" />
-          </pattern>
-        </defs>
-        <rect width="800" height="96" fill="url(#cover-dots)" />
-        <path d="M0 72 C 110 18, 230 112, 380 56 S 640 6, 800 52" fill="none" stroke="#DE896A" strokeOpacity="0.38" strokeWidth="1.25" />
-        <path d="M0 84 C 130 40, 260 110, 410 70 S 660 24, 800 70" fill="none" stroke="#DE896A" strokeOpacity="0.24" strokeWidth="1.25" />
-        <path d="M0 58 C 90 8, 250 96, 360 40 S 620 -4, 800 34" fill="none" stroke="#8C4438" strokeOpacity="0.14" strokeWidth="1" />
-      </svg>
+    <div className="min-w-0">
+      <dt className="text-[12px] font-medium leading-4 text-[#64748B]">{label}</dt>
+      <dd className="mt-1 break-words text-[14px] font-normal leading-5 text-[#142B49] [overflow-wrap:anywhere]">
+        {children}
+      </dd>
     </div>
   );
 }
 
-function InfoRow({ icon: Icon, label, children }: { icon: IconType; label: string; children: React.ReactNode }) {
+/** Icon, title, supporting text and the action. On narrow panels the action drops below the text. */
+function ActionRow({
+  icon: Icon,
+  title,
+  description,
+  actionLabel,
+  onAction,
+  stacked,
+  trailingChevron,
+  haspopup,
+}: {
+  icon: typeof User;
+  title: string;
+  description: string;
+  actionLabel: string;
+  onAction: () => void;
+  stacked: boolean;
+  trailingChevron?: boolean;
+  haspopup?: boolean;
+}) {
   return (
-    <div className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 py-3 sm:grid-cols-[20px_168px_minmax(0,1fr)]">
-      <Icon className="mt-0.5 h-4 w-4 text-[#64748B]" aria-hidden="true" />
-      <dt className="text-[13px] font-medium leading-5 text-[#64748B] max-sm:col-start-2">{label}</dt>
-      <dd className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere] max-sm:col-start-2">
-        {children}
-      </dd>
+    <div className={cn("flex gap-3 py-3.5 first:pt-0 last:pb-0", stacked ? "flex-col" : "items-center gap-4")}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#F8FAFC] text-[#475569] ring-1 ring-[#E5E7EB]">
+          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-[14px] font-medium leading-5 text-[#142B49]">{title}</p>
+          <p className="text-[13px] leading-5 text-[#64748B]">{description}</p>
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onAction}
+        aria-haspopup={haspopup ? "dialog" : undefined}
+        className={cn(
+          "h-9 shrink-0 gap-1 rounded-[6px] px-3.5 text-[13px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px",
+          stacked && "min-h-11 w-full sm:min-h-9 sm:w-auto sm:self-start"
+        )}
+      >
+        {actionLabel}
+        {trailingChevron && <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+      </Button>
     </div>
   );
 }
@@ -65,7 +96,33 @@ export default function TrainerProfilePage() {
   const [tab, setTab] = useState<SettingsTab>("profile");
   const { sessions, limit, loading, error, reload } = useAccountSessions();
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
-  const sideNav = width >= SIDE_NAV_FROM;
+  const stacked = width < ACTION_ROW_STACK_BELOW;
+
+  // Password dialog. The form reports whether it holds typed values / is submitting so that closing it is safe.
+  const [pwOpen, setPwOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const pwStateRef = useRef({ dirty: false, saving: false });
+  const onPwState = useCallback((next: { dirty: boolean; saving: boolean }) => {
+    pwStateRef.current = next;
+  }, []);
+  const requestClosePassword = useCallback(() => {
+    const { dirty, saving } = pwStateRef.current;
+    if (saving) return; // never close (and risk a duplicate submit) mid-request
+    if (dirty) setDiscardOpen(true);
+    else setPwOpen(false);
+  }, []);
+
+  // Animated active underline: measured from the active trigger so it works for any label width.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  const measure = useCallback(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[data-state="active"]');
+    if (active) setBar({ left: active.offsetLeft, width: active.offsetWidth });
+  }, []);
+  useLayoutEffect(measure, [tab, width, measure]);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>('[data-state="active"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab]);
 
   const fullName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
@@ -74,136 +131,127 @@ export default function TrainerProfilePage() {
     "Trainer";
   const email = user?.email || "—";
   const role = user?.role || "TRAINER";
-  const institutions =
-    user?.institutions?.map((item) => item.name).join(", ") ||
-    user?.organizations?.map((item) => item.name).join(", ") ||
-    "No institution assigned";
+  const institutionNames = (
+    user?.institutions?.length ? user.institutions : user?.organizations ?? []
+  ).map((item) => item.name);
   const photoSrc = (user as { profilePhotoPath?: string } | null | undefined)?.profilePhotoPath;
-
-  const profileRows = [
-    { label: "Full name", value: fullName, icon: User },
-    { label: "Email address", value: email, icon: Mail },
-    { label: "Assigned role", value: role, icon: UserCog },
-    { label: "Assigned institution", value: institutions, icon: Building2 },
-  ];
-
-  const activeIndex = Math.max(0, NAV.findIndex((n) => n.id === tab));
+  const avatarSrc = typeof photoSrc === "string" && photoSrc ? photoSrc : undefined;
 
   return (
-    <div ref={rootRef} className="flex min-w-0 flex-col gap-3 sm:gap-4">
-      <h1 className="page-title sr-only">Account Settings</h1>
+    <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4">
+      {/* One page container: heading, navigation and every tab share this width and alignment */}
+      <header className="form-enter">
+        <h1 className="text-[24px] font-semibold leading-8 text-[#142B49]">Account Settings</h1>
+        <p className="mt-0.5 text-[14px] leading-5 text-[#64748B]">
+          Manage your profile, organisation context and sign-in security.
+        </p>
+      </header>
 
-      {/* Account cover + identity */}
-      <section aria-label="Account overview" className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-        <div className="relative h-16 sm:h-20">
-          <CoverArt />
-        </div>
-        <div className="flex flex-col gap-3 px-4 pb-4 sm:flex-row sm:items-end sm:gap-4 sm:px-5">
-          <Avatar
-            initials={getInitials(fullName)}
-            src={typeof photoSrc === "string" && photoSrc ? photoSrc : undefined}
-            className="-mt-8 h-16 w-16 shrink-0 bg-[#FDF3F0] text-[20px] font-semibold text-[#8C4438] ring-4 ring-white sm:-mt-10 sm:h-20 sm:w-20 sm:text-[24px]"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-[12px] font-medium uppercase leading-4 tracking-[0.06em] text-[#8C4438]">Account settings</p>
-            <h2 className="break-words text-[22px] font-semibold leading-8 tracking-tight text-[#142B49] [overflow-wrap:anywhere] sm:text-[24px]">
-              {fullName}
-            </h2>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-[#64748B]">
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 break-all">{email}</span>
-              </span>
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 break-words">{institutions}</span>
-              </span>
-            </p>
-          </div>
-          <span className="inline-flex h-6 w-fit shrink-0 items-center rounded-[6px] bg-[#FDF3F0] px-2.5 text-[12px] font-medium text-[#8C4438] sm:mb-1">
-            {role}
-          </span>
-        </div>
-      </section>
-
-      <Tabs
-        value={tab}
-        onValueChange={(next) => setTab(next as SettingsTab)}
-        orientation={sideNav ? "vertical" : "horizontal"}
-        className={cn("grid min-w-0 items-start gap-3 sm:gap-4", sideNav ? "grid-cols-[232px_minmax(0,1fr)]" : "grid-cols-1")}
-      >
-        {/* Secondary navigation: side rail on wide content, scrollable tab bar otherwise */}
-        <div className="form-enter min-w-0 [animation-delay:50ms]">
-          {sideNav ? (
-            <TabsList
-              aria-label="Account settings sections"
-              className="relative flex-col items-stretch gap-1 overflow-visible rounded-[8px] border border-[#E5E7EB] bg-white p-1.5"
-              style={{ gap: ITEM_GAP }}
+      <Tabs value={tab} onValueChange={(next) => setTab(next as SettingsTab)} className="flex min-w-0 flex-col gap-4">
+        <TabsList
+          ref={listRef}
+          aria-label="Account settings sections"
+          className="relative h-auto gap-1 border-b border-[#D9DEE5] bg-transparent p-0 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
+        >
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="group h-11 gap-2 rounded-none border-0 bg-transparent px-3.5 py-0 text-[14px] font-medium text-[#64748B] shadow-none hover:text-[#142B49] focus-visible:bg-[#FDF3F0]/70 focus-visible:ring-0 data-[state=active]:bg-transparent data-[state=active]:text-[#8C4438]"
             >
-              <span
-                aria-hidden="true"
-                className="absolute left-1.5 right-1.5 top-1.5 rounded-[6px] bg-[#FDF3F0] transition-transform duration-200 ease-out motion-reduce:transition-none"
-                style={{ height: ITEM_H, transform: `translateY(${activeIndex * (ITEM_H + ITEM_GAP)}px)` }}
-              />
-              {NAV.map(({ id, label, hint, icon: Icon }) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="relative z-10 h-14 w-full justify-start gap-3 rounded-[6px] border-0 px-3 py-0 text-left hover:bg-transparent focus-visible:ring-2 focus-visible:ring-[#DE896A]/60 data-[state=active]:text-[#8C4438]"
-                >
-                  <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block text-[14px] font-semibold leading-5">{label}</span>
-                    <span className="block truncate text-[12px] font-normal leading-4 text-[#64748B]">{hint}</span>
-                  </span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          ) : (
-            <TabsList
-              aria-label="Account settings sections"
-              className="gap-1 rounded-[8px] border border-[#E5E7EB] bg-white px-1.5 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]"
-            >
-              {NAV.map(({ id, label, icon: Icon }) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="h-11 flex-1 gap-2 rounded-none px-4 py-0 text-[14px] font-medium hover:bg-transparent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]/60 data-[state=active]:border-[#DE896A] data-[state=active]:text-[#8C4438]"
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="underline-offset-[6px] group-focus-visible:underline">{label}</span>
+            </TabsTrigger>
+          ))}
+          {bar && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-[#DE896A] transition-[transform,width] duration-200 ease-out motion-reduce:transition-none"
+              style={{ width: bar.width, transform: `translateX(${bar.left}px)` }}
+            />
           )}
-        </div>
+        </TabsList>
 
-        <div className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white [animation-delay:90ms]">
-          <TabsContent value="profile" className="tab-fade mt-0 p-4 sm:p-5">
-            <h2 className="text-[16px] font-semibold leading-6 text-[#142B49]">Profile information</h2>
-            <p className="mt-1 flex items-start gap-2 rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[13px] leading-5 text-[#475569]">
-              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Account identity details are managed by your administrator and are read-only.
-            </p>
+        <TabsContent value="profile" className="tab-fade mt-0">
+          <div className={cn(CARD, "divide-y divide-[#E5E7EB]")}>
+            {/* Identity: avatar, name and role in one composition with the administrator notice */}
+            <section
+              aria-label="Account overview"
+              className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-5"
+            >
+              <div className="flex min-w-0 items-center gap-4">
+                <Avatar
+                  initials={getInitials(fullName)}
+                  src={avatarSrc}
+                  className="h-14 w-14 shrink-0 bg-[#FDF3F0] text-[19px] font-semibold text-[#8C4438] sm:h-16 sm:w-16 sm:text-[22px]"
+                />
+                <div className="min-w-0">
+                  <h2 className="break-words text-[20px] font-semibold leading-7 text-[#142B49] [overflow-wrap:anywhere] sm:text-[22px] sm:leading-8">
+                    {fullName}
+                  </h2>
+                  <span className="mt-0.5 inline-flex h-5 items-center gap-1 rounded-[6px] bg-[#FDF3F0] px-2 text-[12px] font-medium text-[#8C4438]">
+                    <UserCog className="h-3.5 w-3.5" aria-hidden="true" />
+                    {role}
+                  </span>
+                </div>
+              </div>
+              <p className="flex items-start gap-1.5 text-[12px] leading-[18px] text-[#64748B] sm:max-w-[280px]">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Account details are managed by your administrator and are read-only.
+              </p>
+            </section>
 
-            <dl className="mt-1 divide-y divide-[#F1F5F9]">
-              {profileRows.map((item) => (
-                <InfoRow key={item.label} icon={item.icon} label={item.label}>
-                  {item.value}
-                </InfoRow>
-              ))}
-            </dl>
+            <section aria-label="Account information" className="p-4 sm:p-5">
+              <dl className="grid gap-x-8 gap-y-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
+                <InfoField label="Email address">{email}</InfoField>
+                <InfoField label={institutionNames.length > 1 ? "Assigned institutions" : "Assigned institution"}>
+                  {institutionNames.length > 1 ? (
+                    <ul className="space-y-0.5">
+                      {institutionNames.map((name) => (
+                        <li key={name}>{name}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    institutionNames[0] ?? "No institution assigned"
+                  )}
+                </InfoField>
+              </dl>
+            </section>
 
-            <div className="mt-4 border-t border-[#E5E7EB] pt-5">
-              <ChangePasswordForm onPasswordUpdated={() => void reload()} />
-            </div>
-          </TabsContent>
+            <section aria-labelledby="security-heading" className="p-4 sm:p-5">
+              <h2 id="security-heading" className="mb-3.5 text-[16px] font-semibold leading-6 text-[#142B49]">
+                Security &amp; access
+              </h2>
+              <div className="divide-y divide-[#F1F5F9]">
+                <ActionRow
+                  icon={KeyRound}
+                  title="Password"
+                  description="Choose a strong password that you do not use anywhere else."
+                  actionLabel="Change password"
+                  onAction={() => setPwOpen(true)}
+                  stacked={stacked}
+                  haspopup
+                />
+                <ActionRow
+                  icon={Monitor}
+                  title="Devices and sessions"
+                  description="See where you are signed in and sign out of devices."
+                  actionLabel="View sessions"
+                  onAction={() => setTab("sessions")}
+                  stacked={stacked}
+                  trailingChevron
+                />
+              </div>
+            </section>
+          </div>
+        </TabsContent>
 
-          <TabsContent value="hierarchy" className="tab-fade mt-0 p-4 sm:p-5">
-            <MyHierarchy trainerName={fullName} />
-          </TabsContent>
+        <TabsContent value="hierarchy" className="tab-fade mt-0">
+          <MyHierarchy trainerName={fullName} photoSrc={avatarSrc} />
+        </TabsContent>
 
-          <TabsContent value="sessions" className="tab-fade mt-0">
+        <TabsContent value="sessions" className="tab-fade mt-0">
+          <div className={cn(CARD, "overflow-hidden")}>
             <ActiveSessionsPanel
               sessions={sessions}
               limit={limit}
@@ -211,9 +259,47 @@ export default function TrainerProfilePage() {
               error={error}
               onRefresh={() => void reload()}
             />
-          </TabsContent>
-        </div>
+          </div>
+        </TabsContent>
       </Tabs>
+
+      {/* Change password: a dialog on desktop, a bottom sheet on phones. Closing it unmounts the form and clears every value. */}
+      <Dialog open={pwOpen} onOpenChange={(next) => (next ? setPwOpen(true) : requestClosePassword())}>
+        <DialogContent
+          className="max-w-[480px] max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none"
+        >
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+            <DialogDescription>Enter your current password, then choose a new one.</DialogDescription>
+          </DialogHeader>
+          <ChangePasswordForm
+            onStateChange={onPwState}
+            onCancel={requestClosePassword}
+            onPasswordUpdated={() => void reload()}
+            onSuccess={(message) => {
+              pwStateRef.current = { dirty: false, saving: false };
+              setPwOpen(false);
+              toast.success(message);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* The shared Radix confirm dialog stacks on the password dialog, so only one focus trap is ever active. */}
+      <ConfirmDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        title="Discard password changes?"
+        description="The values you typed will be cleared and your password will not change."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        variant="destructive"
+        onConfirm={() => {
+          pwStateRef.current = { dirty: false, saving: false };
+          setDiscardOpen(false);
+          setPwOpen(false);
+        }}
+      />
     </div>
   );
 }

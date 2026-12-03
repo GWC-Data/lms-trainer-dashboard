@@ -131,6 +131,13 @@ export function TrainerSidebar() {
     }
   }, [dispatch]);
 
+  // The nav scrolls (hidden scrollbar) on short screens: keep the current page's item visible above the footer.
+  useEffect(() => {
+    asideRef.current
+      ?.querySelector<HTMLElement>('nav [aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [pathname, isCollapsed, isMobileOpen]);
+
   useEffect(() => {
     if (!isMobileOpen) {
       if (lastFocusedRef.current) {
@@ -260,7 +267,7 @@ export function TrainerSidebar() {
         </div>
 
         {/* Navigation items area */}
-        <nav className={cn("min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden px-3 py-1 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]", railMode && "md:space-y-2")}>
+        <nav className={cn("min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden px-3 pb-3 pt-1 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]", railMode && "md:space-y-2")}>
           {NAV_SECTIONS.map((section, idx) => (
             <div key={idx} className={cn(railMode && idx > 0 && "md:border-t md:border-[#F1F5F9] md:pt-2")}>
               {section.label && (!isCollapsed || isMobileOpen) && (
