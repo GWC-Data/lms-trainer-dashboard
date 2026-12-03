@@ -26,11 +26,9 @@
   }
 }
 
-/* Fill the remaining TrainerLayout height on laptop/desktop viewports without clipping or double scrollbars. */
-@media (min-width: 1024px) and (min-height: 580px) {
-  .workspaceShell {
-    height: calc(100dvh - 76px);
-  }
+/* The page (main content) is the scroll container; the viewer grows with its content. */
+.workspaceShell {
+  min-width: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
