@@ -9,14 +9,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
@@ -62,24 +54,24 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
       </div>
 
       {/* Compact horizontal statistics strip */}
-      <dl className="grid w-full grid-cols-1 divide-y divide-[#E5E7EB] rounded-[8px] border border-[#E5E7EB] bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <dl className="grid w-full grid-cols-3 divide-x divide-[#E5E7EB] rounded-[8px] border border-[#E5E7EB] bg-white">
         {summary.map((item) => {
           const Icon = item.icon;
           const cell = (
             <div
               key={item.label}
               tabIndex={item.hint ? 0 : undefined}
-              className="flex items-center justify-between gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]"
+              className="flex items-center justify-between gap-2 px-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]"
             >
               <div className="min-w-0">
-                <dt className="text-[12px] font-medium leading-4 text-[#64748B]">
+                <dt className="text-[12px] font-medium leading-4 text-[#64748B] [overflow-wrap:anywhere]">
                   {item.label}
                 </dt>
                 <dd className="mt-1 text-[20px] font-semibold leading-6 tabular-nums text-[#142B49]">
                   {item.value}
                 </dd>
               </div>
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#F8FAFC] text-[#8C4438] ring-1 ring-[#EEF0F3]">
                 <Icon className="h-4 w-4" aria-hidden="true" />
               </span>
             </div>
@@ -111,7 +103,7 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
                 value={course.id}
                 className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white last:border-b"
               >
-                <AccordionTrigger className="rounded-none px-4 py-3 hover:bg-[#FCFCFD] hover:text-[#142B49]">
+                <AccordionTrigger className="rounded-none px-4 py-3 hover:bg-[#F8FAFC] hover:text-[#142B49] max-sm:min-h-11">
                   <span className="flex min-w-0 items-center justify-between gap-3 pr-2">
                     <span className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
@@ -129,47 +121,48 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
 
                 <AccordionContent className="border-t border-[#E5E7EB] pb-0 pt-0">
                   {batchCount > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="hover:bg-[#F8FAFC]">
-                          <TableHead className="w-[38%]">Batch</TableHead>
-                          <TableHead className="w-[16%]">Enrolled</TableHead>
-                          <TableHead className="w-[28%]">Duration</TableHead>
-                          <TableHead className="w-[18%]">Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
+                    <div role="table" aria-label={`Batches in ${course.name}`} className="min-w-0">
+                      <div
+                        role="row"
+                        className="hidden grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] gap-3 border-b border-[#F1F5F9] bg-[#F8FAFC] px-4 py-2 text-[13px] font-medium text-[#64748B] sm:grid"
+                      >
+                        <span role="columnheader">Batch</span>
+                        <span role="columnheader">Enrolled</span>
+                        <span role="columnheader">Duration</span>
+                        <span role="columnheader">Status</span>
+                      </div>
+                      <div className="divide-y divide-[#F1F5F9]">
                         {course.batches.map((batch) => {
                           const start = formatDateOnly(batch.startDate) || batch.startDate;
                           const end = formatDateOnly(batch.endDate) || batch.endDate;
-                          const dateRange =
-                            start && end ? `${start} – ${end}` : start || end || "—";
+                          const dateRange = start && end ? `${start} – ${end}` : start || end || "—";
 
                           return (
-                            <TableRow key={batch.id}>
-                              <TableCell className="font-medium text-[#142B49]">
+                            <div
+                              key={batch.id}
+                              role="row"
+                              className="grid grid-cols-1 gap-x-3 gap-y-1.5 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none sm:grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] sm:items-center"
+                            >
+                              <span role="cell" className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]">
                                 {batch.name}
-                              </TableCell>
-                              <TableCell className="tabular-nums text-[#142B49]">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Users className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                                  <span>{batch.enrolled}</span>
-                                </span>
-                              </TableCell>
-                              <TableCell className="whitespace-nowrap tabular-nums text-[#64748B]">
-                                <span className="inline-flex items-center gap-1.5">
-                                  <Calendar className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                                  <span>{dateRange}</span>
-                                </span>
-                              </TableCell>
-                              <TableCell>
+                              </span>
+                              <span role="cell" className="inline-flex items-center gap-1.5 text-[13px] tabular-nums text-[#142B49]">
+                                <Users className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                                <span>{batch.enrolled}</span>
+                                <span className="text-[#64748B] sm:hidden">enrolled</span>
+                              </span>
+                              <span role="cell" className="inline-flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums text-[#64748B]">
+                                <Calendar className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                                <span className="min-w-0 break-words">{dateRange}</span>
+                              </span>
+                              <span role="cell">
                                 <StatusBadge status={batch.status} showDot />
-                              </TableCell>
-                            </TableRow>
+                              </span>
+                            </div>
                           );
                         })}
-                      </TableBody>
-                    </Table>
+                      </div>
+                    </div>
                   ) : (
                     <p className="px-4 py-4 text-[12.5px] text-[#64748B]">
                       No batches assigned under this course.

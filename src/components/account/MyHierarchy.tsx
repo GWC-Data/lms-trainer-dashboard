@@ -207,7 +207,7 @@ function NodeCard({ node, index }: { node: PathNode; index: number }) {
       style={delay(index * STEP)}
       className={cn(
         "hx-rise flex w-full flex-col overflow-hidden rounded-[8px] border bg-white",
-        isYou ? "border-[#DE896A] bg-[#FFFCFB]" : "border-[#E5E7EB]"
+        isYou ? "border-[#DE896A] bg-[#FFFCFB] ring-4 ring-[#DE896A]/10" : "border-[#E5E7EB]"
       )}
     >
       <div
@@ -429,7 +429,7 @@ export function MyHierarchy({
           <h2 id="my-hierarchy-title" className="text-[16px] font-semibold leading-[22px] text-[#142B49]">
             My organisational hierarchy
           </h2>
-          <p className="mt-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
+          <p className="mt-0.5 text-[13px] leading-5 text-[#64748B]">
             Reporting path derived from your active batch assignments.
           </p>
         </div>
@@ -442,18 +442,20 @@ export function MyHierarchy({
               onSelect={(id) => setSelected(id)}
             />
           )}
-          {!state.loading && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB]"
-              onClick={() => setTick((n) => n + 1)}
-              aria-label="Refresh hierarchy"
-            >
-              <RefreshCw className="h-4 w-4 text-[#475569]" aria-hidden="true" />
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
+            onClick={() => setTick((n) => n + 1)}
+            disabled={state.loading}
+            aria-label="Refresh hierarchy"
+          >
+            <RefreshCw
+              className={cn("h-4 w-4", state.loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]")}
+              aria-hidden="true"
+            />
+          </Button>
         </div>
       </div>
 
@@ -488,7 +490,8 @@ export function MyHierarchy({
         </div>
       ) : (
         <div key={active.institution.id} className="space-y-5">
-          <div className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-4 sm:p-5">
+          {/* Dotted-grid canvas */}
+          <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 [background-image:radial-gradient(#D5DBE3_1px,transparent_1px)] [background-size:16px_16px] sm:p-5">
             {horizontal ? (
               <ol
                 aria-label={`Organisational path to ${active.institution.name}`}
@@ -506,16 +509,21 @@ export function MyHierarchy({
             ) : (
               <ol
                 aria-label={`Organisational path to ${active.institution.name}`}
-                className="mx-auto flex w-full max-w-[340px] flex-col items-stretch"
+                className="relative ml-2 space-y-3 border-l border-[#CBD5E1] pl-5"
               >
-                {nodes.flatMap((node, index) => {
-                  const item = (
-                    <li key={node.key} className="flex min-w-0">
-                      <NodeCard node={node} index={index} />
-                    </li>
-                  );
-                  return index === 0 ? [item] : [<LinkV key={`l-${node.key}`} index={index - 1} />, item];
-                })}
+                {nodes.map((node, index) => (
+                  <li key={node.key} className="relative flex min-w-0">
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "hx-rise absolute -left-[26px] top-5 h-2.5 w-2.5 rounded-full border-2 bg-white",
+                        node.tone === "you" ? "border-[#DE896A] bg-[#DE896A]" : "border-[#94A3B8]"
+                      )}
+                      style={delay(index * STEP)}
+                    />
+                    <NodeCard node={node} index={index} />
+                  </li>
+                ))}
               </ol>
             )}
           </div>

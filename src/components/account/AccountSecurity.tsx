@@ -3,18 +3,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Circle, Clock, Eye, EyeOff, LogIn, LogOut, Monitor, RefreshCw, ShieldCheck, Smartphone, Tablet } from "lucide-react";
+import { Check, Circle, Clock, Eye, EyeOff, LogIn, LogOut, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
 import { apiClient } from "@/services/api/apiClient";
 import { useAppDispatch } from "@/store/hooks";
 import { clearSession } from "@/store/slices/authSlice";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getApiErrorMessage } from "@/features/workspace/errors";
+import { confirmDestructiveAction } from "@/lib/confirmDiscard";
 import { cn } from "@/lib/utils";
 
 export interface DeviceSession {
@@ -155,13 +154,13 @@ function PasswordInput({
         describedBy={describedBy}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="pr-10"
+        className="h-9 rounded-[6px] pr-11 text-[14px] max-sm:min-h-11 max-sm:text-base"
       />
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-1.5 flex h-7 w-7 items-center justify-center rounded-[5px] text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#102747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] cursor-pointer"
+        className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-[#F1F5F9] hover:text-[#102747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none max-sm:h-10 max-sm:w-10"
       >
         {visible ? (
           <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -239,20 +238,19 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
     }
   };
 
+  const labelCls = "block text-[13px] font-medium leading-4 text-[#142B49]";
+  const errCls = "form-reveal text-[12px] font-medium leading-4 text-destructive";
+
   return (
     <div>
-      <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Change password</h2>
-      <p className="mt-0.5 text-[12.5px] font-normal text-[#64748B]">
+      <h2 className="text-[16px] font-semibold leading-6 text-[#142B49]">Change password</h2>
+      <p className="mt-0.5 text-[13px] leading-5 text-[#64748B]">
         Choose a strong password that you do not use anywhere else.
       </p>
 
-      <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:gap-8">
-      <form onSubmit={changePassword} noValidate className="max-w-[520px] space-y-3.5">
+      <form onSubmit={changePassword} noValidate className="mt-4 max-w-[480px] space-y-4">
         <div className="space-y-1.5">
-          <label
-            htmlFor="current-password"
-            className="block text-[12px] font-medium text-[#142B49]"
-          >
+          <label htmlFor="current-password" className={labelCls}>
             Current password
           </label>
           <PasswordInput
@@ -268,40 +266,68 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
             }}
           />
           {fieldErrors.current && (
-            <p id="current-password-error" role="alert" className="text-[12px] font-medium text-destructive">
+            <p id="current-password-error" role="alert" className={errCls}>
               {fieldErrors.current}
             </p>
           )}
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="new-password" className="block text-[12px] font-medium text-[#142B49]">
-            New password
-          </label>
-          <PasswordInput
-            id="new-password"
-            autoComplete="new-password"
-            placeholder="Enter new password"
-            invalid={Boolean(fieldErrors.next)}
-            describedBy={fieldErrors.next ? "new-password-error" : undefined}
-            value={newPassword}
-            onChange={(val) => {
-              setNewPassword(val);
-              if (fieldErrors.next) setFieldErrors((p) => ({ ...p, next: undefined }));
-            }}
-          />
-          {fieldErrors.next && (
-            <p id="new-password-error" role="alert" className="text-[12px] font-medium text-destructive">
-              {fieldErrors.next}
-            </p>
-          )}
+        <div className="space-y-2">
+          <div className="space-y-1.5">
+            <label htmlFor="new-password" className={labelCls}>
+              New password
+            </label>
+            <PasswordInput
+              id="new-password"
+              autoComplete="new-password"
+              placeholder="Enter new password"
+              invalid={Boolean(fieldErrors.next)}
+              describedBy={fieldErrors.next ? "new-password-error new-password-rules" : "new-password-rules"}
+              value={newPassword}
+              onChange={(val) => {
+                setNewPassword(val);
+                if (fieldErrors.next) setFieldErrors((p) => ({ ...p, next: undefined }));
+              }}
+            />
+            {fieldErrors.next && (
+              <p id="new-password-error" role="alert" className={errCls}>
+                {fieldErrors.next}
+              </p>
+            )}
+          </div>
+
+          {/* Live requirements checklist, directly beneath the field */}
+          <ul id="new-password-rules" aria-label="Password requirements" className="grid grid-cols-1 gap-x-4 gap-y-1.5 min-[420px]:grid-cols-2">
+            {PASSWORD_RULES.map((rule) => {
+              const met = rule.test(newPassword);
+              return (
+                <li
+                  key={rule.label}
+                  className={cn(
+                    "flex items-center gap-2 text-[13px] leading-5 transition-colors duration-150 motion-reduce:transition-none",
+                    met ? "text-emerald-700" : "text-[#64748B]"
+                  )}
+                >
+                  <span
+                    key={met ? "met" : "unmet"}
+                    aria-hidden="true"
+                    className={cn(
+                      "flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                      met ? "form-pop bg-emerald-600 text-white" : "border border-[#CBD5E1] text-transparent"
+                    )}
+                  >
+                    {met ? <Check className="h-3 w-3 stroke-[3]" /> : <Circle className="h-0 w-0" />}
+                  </span>
+                  <span>{rule.label}</span>
+                  <span className="sr-only">{met ? "(met)" : "(not met)"}</span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
         <div className="space-y-1.5">
-          <label
-            htmlFor="confirm-password"
-            className="block text-[12px] font-medium text-[#142B49]"
-          >
+          <label htmlFor="confirm-password" className={labelCls}>
             Confirm new password
           </label>
           <PasswordInput
@@ -317,7 +343,7 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
             }}
           />
           {fieldErrors.confirm && (
-            <p id="confirm-password-error" role="alert" className="text-[12px] font-medium text-destructive">
+            <p id="confirm-password-error" role="alert" className={errCls}>
               {fieldErrors.confirm}
             </p>
           )}
@@ -326,7 +352,7 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
         {statusMessage && (
           <p
             role={statusMessage.tone === "error" ? "alert" : "status"}
-            className={`rounded-[6px] border px-3 py-2 text-[13px] font-medium ${
+            className={`form-reveal rounded-[6px] border px-3 py-2 text-[13px] font-medium ${
               statusMessage.tone === "error"
                 ? "border-red-200 bg-red-50 text-red-700"
                 : "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -337,43 +363,16 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
         )}
 
         <div className="pt-1">
-          <Button type="submit" isLoading={saving} disabled={saving} className="h-9 px-4 text-[13px] font-medium">
+          <Button
+            type="submit"
+            isLoading={saving}
+            disabled={saving}
+            className="h-9 rounded-[6px] px-4 text-[14px] font-medium active:translate-y-px motion-reduce:active:translate-y-0 max-sm:min-h-11 max-sm:w-full"
+          >
             {saving ? "Updating..." : "Update password"}
           </Button>
         </div>
       </form>
-
-      <aside
-        aria-label="Password requirements"
-        className="h-fit rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0]/60 p-4"
-      >
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />
-          <h3 className="text-[13px] font-semibold text-[#142B49]">Password requirements</h3>
-        </div>
-        <ul className="mt-3 space-y-2">
-          {PASSWORD_RULES.map((rule) => {
-            const met = rule.test(newPassword);
-            return (
-              <li
-                key={rule.label}
-                className={`flex items-center gap-2 text-[12.5px] transition-colors duration-150 motion-reduce:transition-none ${
-                  met ? "text-emerald-700" : "text-[#64748B]"
-                }`}
-              >
-                {met ? (
-                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Circle className="h-3.5 w-3.5 shrink-0 text-[#CBD5E1]" aria-hidden="true" />
-                )}
-                <span>{rule.label}</span>
-                <span className="sr-only">{met ? "(met)" : "(not met)"}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
-      </div>
     </div>
   );
 }
@@ -398,8 +397,6 @@ export function ActiveSessionsPanel({
   const wasLoadingRef = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
-  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
-  const [revokeTarget, setRevokeTarget] = useState<DeviceSession | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [refreshCycle, setRefreshCycle] = useState(0);
 
@@ -428,6 +425,12 @@ export function ActiveSessionsPanel({
 
   const signOutEverywhere = async () => {
     if (signingOut) return;
+    const confirmed = await confirmDestructiveAction({
+      title: "Sign out of all devices?",
+      text: "This will end every active session for your account, including this one. You will need to sign in again.",
+      confirmLabel: "Sign out all",
+    });
+    if (!confirmed) return;
     setSigningOut(true);
     setSignOutError("");
     try {
@@ -436,19 +439,24 @@ export function ActiveSessionsPanel({
       if (mountedRef.current) {
         setSignOutError(getApiErrorMessage(cause, "Unable to sign out of all devices."));
         setSigningOut(false);
-        setConfirmSignOutAll(false);
       }
       return;
     }
-    setConfirmSignOutAll(false);
     dispatch(clearSession());
     router.replace("/login");
   };
 
   /** Signs out one session via DELETE /auth/sessions/:id (the server only revokes sessions of the caller's own account). */
-  const revokeOne = async () => {
-    const target = revokeTarget;
-    if (!target || revokingId) return;
+  const revokeOne = async (target: DeviceSession) => {
+    if (revokingId) return;
+    const confirmed = await confirmDestructiveAction({
+      title: target.current ? "Sign out this device?" : "Sign out this session?",
+      text: target.current
+        ? "This is your current session. You will be signed out of this device immediately and taken to the login page."
+        : "Are you sure you want to sign out this session? That device will need to sign in again.",
+      confirmLabel: "Sign out",
+    });
+    if (!confirmed) return;
     setRevokingId(target.id);
     try {
       await apiClient.delete(`/auth/sessions/${encodeURIComponent(target.id)}`);
@@ -456,16 +464,12 @@ export function ActiveSessionsPanel({
       toast.error("Unable to sign out session", {
         description: getApiErrorMessage(cause, "Please try again."),
       });
-      if (mountedRef.current) {
-        setRevokingId(null);
-        setRevokeTarget(null);
-      }
+      if (mountedRef.current) setRevokingId(null);
       return;
     }
     if (target.current) {
       // Our own session is gone: clear local auth state and leave immediately.
       toast.success("Current session signed out");
-      setRevokeTarget(null);
       dispatch(clearSession());
       router.replace("/login");
       return;
@@ -473,7 +477,6 @@ export function ActiveSessionsPanel({
     toast.success("Session signed out successfully");
     if (mountedRef.current) {
       setRevokingId(null);
-      setRevokeTarget(null);
       onRefresh();
     }
   };
@@ -482,26 +485,19 @@ export function ActiveSessionsPanel({
   const isRefreshing = loading && sessions !== null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-w-0 flex-col">
       {/* Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">
-              Active sessions
-            </h2>
+            <h2 className="text-[16px] font-semibold leading-6 text-[#142B49]">Active sessions</h2>
             {isRefreshing && (
-              <span
-                role="status"
-                className="loader-fade-in inline-flex items-center gap-1 rounded-[5px] bg-[#FDF3F0] px-2 py-0.5 text-[11px] font-medium text-[#8C4438]"
-              >
+              <span role="status" className="loader-fade-in text-[12px] font-medium text-[#8C4438]">
                 Refreshing…
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[12px] font-normal text-[#64748B] tabular-nums">
-            {sessionSummary()}
-          </p>
+          <p className="mt-0.5 text-[13px] leading-5 tabular-nums text-[#64748B]">{sessionSummary()}</p>
         </div>
 
         <Tooltip>
@@ -513,13 +509,10 @@ export function ActiveSessionsPanel({
               onClick={onRefresh}
               disabled={loading}
               aria-label="Refresh active sessions"
-              className="h-8 w-8 shrink-0"
+              className="h-9 w-9 shrink-0 rounded-[6px] max-sm:h-11 max-sm:w-11"
             >
               <RefreshCw
-                className={cn(
-                  "h-4 w-4 transition-transform duration-200",
-                  loading && "animate-spin text-[#DE896A] motion-reduce:animate-none"
-                )}
+                className={cn("h-4 w-4", loading && "animate-spin text-[#DE896A] motion-reduce:animate-none")}
                 aria-hidden="true"
               />
             </Button>
@@ -528,14 +521,10 @@ export function ActiveSessionsPanel({
         </Tooltip>
       </div>
 
-      {/* Body: independently scrollable on all viewport sizes */}
-      <div className="relative min-h-0 max-h-[55dvh] flex-1 overflow-y-auto overflow-x-hidden bg-[#FDF3F0]/35 sm:max-h-[460px] lg:max-h-none [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]">
+      <div className="relative">
         {isRefreshing && (
-          <div
-            aria-hidden="true"
-            className="sticky top-0 z-10 h-[2px] w-full overflow-hidden bg-[#FDF3F0]"
-          >
-            <div className="session-refresh-bar h-full w-1/3 rounded-full bg-gradient-to-r from-[#DE896A]/30 via-[#DE896A] to-[#DE896A]/30" />
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden bg-[#FDF3F0]">
+            <div className="session-refresh-bar h-full w-1/3 rounded-full bg-[#DE896A]" />
           </div>
         )}
 
@@ -545,183 +534,116 @@ export function ActiveSessionsPanel({
             className="flex flex-wrap items-center gap-2 border-b border-[#E5E7EB] bg-red-50 px-4 py-2.5 text-[13px] text-red-700 sm:px-5"
           >
             <span>{displayError}</span>
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="font-medium underline hover:text-[#8C4438]"
-            >
+            <button type="button" onClick={onRefresh} className="min-h-8 font-medium underline hover:text-[#8C4438] max-sm:min-h-11">
               Retry
             </button>
           </p>
         )}
 
         {sessions === null && !error ? (
-          <div
-            className="space-y-2.5 p-3.5 sm:p-4 lg:px-5 lg:py-4"
-            role="status"
-            aria-label="Loading sessions"
-          >
+          <div className="divide-y divide-[#F1F5F9]" role="status" aria-label="Loading sessions">
             {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className="rounded-[8px] border border-[#E5E7EB] bg-white p-3.5 sm:px-4"
-              >
-                <div className="flex items-start gap-3">
-                  <Skeleton className="h-9 w-9 shrink-0 rounded-[8px]" />
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Skeleton className="h-4 w-40" />
-                      <Skeleton className="h-5 w-24 rounded-[5px]" />
-                    </div>
-                    <div className="flex flex-wrap gap-3 border-t border-[#F1F5F9] pt-2">
-                      <Skeleton className="h-3.5 w-28" />
-                      <Skeleton className="h-3.5 w-36" />
-                      <Skeleton className="h-3.5 w-36" />
-                    </div>
-                  </div>
+              <div key={idx} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+                <Skeleton className="h-9 w-9 shrink-0 rounded-[6px]" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3.5 w-56 max-w-full" />
                 </div>
               </div>
             ))}
           </div>
         ) : sessions && sessions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F5F7] text-[#64748B]">
-              <Monitor className="h-5 w-5" aria-hidden="true" />
+          <div className="flex items-center gap-3 px-4 py-5 sm:px-5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#F1F5F9] text-[#64748B]">
+              <Monitor className="h-[18px] w-[18px]" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-[14px] font-semibold text-[#142B49]">No active sessions</p>
+              <p className="text-[13px] text-[#64748B]">Signed-in devices will appear here.</p>
             </div>
-            <p className="mt-2.5 text-[13px] font-medium text-[#142B49]">No active sessions</p>
-            <p className="mt-0.5 text-[12px] text-[#64748B]">
-              Signed-in devices will appear here.
-            </p>
           </div>
         ) : sessions && sessions.length > 0 ? (
           <ul
             aria-label="Active sessions list"
             className={cn(
-              "space-y-2.5 p-3.5 transition-opacity duration-200 motion-reduce:transition-none sm:p-4 lg:px-5 lg:py-4",
+              "divide-y divide-[#F1F5F9] transition-opacity duration-150 motion-reduce:transition-none",
               isRefreshing && "pointer-events-none opacity-60"
             )}
           >
             {sessions.map((s, index) => {
               const deviceCategory = getDeviceCategory(s.userAgent);
-              const lastActiveLabel = s.current
-                ? "In use now"
-                : formatSessionTime(s.lastActiveAt);
+              const lastActiveLabel = s.current ? "In use now" : formatSessionTime(s.lastActiveAt);
               const signedInLabel = formatSessionTime(s.createdAt);
+              const deviceName = describeDevice(s.userAgent);
 
               return (
                 <li
                   key={`${s.id}-${refreshCycle}`}
-                  style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+                  style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
                   className="session-card-enter"
                 >
-                  <Card
+                  <div
                     className={cn(
-                      "group relative overflow-hidden rounded-[8px] px-3.5 py-3 transition-[transform,box-shadow,border-color,background-color] duration-200 ease-out motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:px-4",
-                      s.current
-                        ? "border-emerald-200/90 bg-gradient-to-r from-emerald-50/55 via-white to-white shadow-[0_1px_3px_rgba(16,185,129,0.08)] hover:-translate-y-[1px] hover:border-emerald-300 hover:shadow-[0_4px_12px_rgba(16,185,129,0.12)]"
-                        : "border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,39,71,0.03)] hover:-translate-y-[1px] hover:border-[#CBD5E1] hover:bg-[#FDF3F0]/45 hover:shadow-[0_4px_12px_rgba(16,39,71,0.06)]"
+                      "group flex flex-col gap-3 px-4 py-3.5 transition-colors duration-150 motion-reduce:transition-none sm:flex-row sm:items-start sm:px-5",
+                      s.current ? "bg-emerald-50/40 hover:bg-emerald-50/70" : "hover:bg-[#F8FAFC]"
                     )}
                   >
-                    {s.current && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-[3px] bg-emerald-500"
-                      />
-                    )}
-
-                    <div className="flex items-start gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
                       <div
                         className={cn(
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-200 motion-reduce:transition-none",
-                          s.current
-                            ? "bg-emerald-100/80 ring-1 ring-emerald-200/80"
-                            : "bg-[#F4F5F7] ring-1 ring-[#E5E7EB]/70 group-hover:bg-[#EEF2F6]"
+                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] ring-1 transition-colors duration-150 motion-reduce:transition-none",
+                          s.current ? "bg-emerald-100/80 ring-emerald-200/80" : "bg-[#F1F5F9] ring-[#E5E7EB]"
                         )}
                       >
                         <DeviceIcon userAgent={s.userAgent} current={s.current} />
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
-                          <p className="min-w-0 break-words text-[13.5px] font-semibold leading-[19px] text-[#142B49]">
-                            {describeDevice(s.userAgent)}
-                          </p>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge
-                              tone="neutral"
-                              className="h-5 rounded-[5px] bg-[#F8FAFC] px-2 text-[11px] font-medium text-[#475569]"
-                            >
-                              {deviceCategory}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <p className="min-w-0 break-words text-[14px] font-semibold leading-5 text-[#142B49]">{deviceName}</p>
+                          <Badge tone="neutral" className="h-5 rounded-[6px] bg-[#F1F5F9] px-2 text-[11.5px] font-medium text-[#475569]">
+                            {deviceCategory}
+                          </Badge>
+                          {s.current && (
+                            <Badge tone="green" className="h-5 gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                              Current session
                             </Badge>
-                            {s.current && (
-                              <Badge
-                                tone="green"
-                                className="h-5 gap-1.5 rounded-[5px] px-2 text-[11px] font-medium"
-                              >
-                                <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
-                                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75 motion-reduce:animate-none" />
-                                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                                </span>
-                                Current session
-                              </Badge>
-                            )}
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setRevokeTarget(s)}
-                              disabled={revokingId !== null || signingOut}
-                              aria-label={`Sign out ${describeDevice(s.userAgent)}${s.current ? " (this device)" : ""}`}
-                              className="h-7 gap-1 rounded-[6px] px-2.5 text-[12px] font-medium text-[#475569] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <LogOut className="h-3 w-3" aria-hidden="true" />
-                              {revokingId === s.id ? "Signing out..." : "Sign out"}
-                            </Button>
-                          </div>
+                          )}
                         </div>
 
-                        <div
-                          className={cn(
-                            "mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t pt-2",
-                            s.current ? "border-emerald-100/80" : "border-[#F1F5F9]"
-                          )}
-                        >
-                          <div className="inline-flex min-w-0 items-center gap-1.5 text-[12px] leading-4">
-                            <Clock
-                              className={cn(
-                                "h-3.5 w-3.5 shrink-0",
-                                s.current ? "text-emerald-600" : "text-[#94A3B8]"
-                              )}
-                              aria-hidden="true"
-                            />
-                            <span className="shrink-0 text-[#64748B]">Last active</span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-5">
+                          <span className="inline-flex min-w-0 items-center gap-1.5">
+                            <Clock className={cn("h-3.5 w-3.5 shrink-0", s.current ? "text-emerald-600" : "text-[#94A3B8]")} aria-hidden="true" />
+                            <span className="text-[#64748B]">Last active</span>
                             <span
-                              className={cn(
-                                "font-medium tabular-nums",
-                                s.current ? "text-emerald-700" : "text-[#334155]"
-                              )}
-                              title={
-                                s.current && s.lastActiveAt
-                                  ? `Updated ${formatSessionTime(s.lastActiveAt)}`
-                                  : undefined
-                              }
+                              className={cn("font-medium tabular-nums", s.current ? "text-emerald-700" : "text-[#334155]")}
+                              title={s.current && s.lastActiveAt ? "Updated " + formatSessionTime(s.lastActiveAt) : undefined}
                             >
                               {lastActiveLabel}
                             </span>
-                          </div>
-
-                          <div className="inline-flex min-w-0 items-center gap-1.5 text-[12px] leading-4">
+                          </span>
+                          <span className="inline-flex min-w-0 items-center gap-1.5">
                             <LogIn className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                            <span className="shrink-0 text-[#64748B]">Signed in</span>
-                            <span className="font-medium text-[#334155] tabular-nums">
-                              {signedInLabel}
-                            </span>
-                          </div>
+                            <span className="text-[#64748B]">Signed in</span>
+                            <span className="font-medium tabular-nums text-[#334155]">{signedInLabel}</span>
+                          </span>
                         </div>
                       </div>
                     </div>
-                  </Card>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void revokeOne(s)}
+                      disabled={revokingId !== null || signingOut}
+                      aria-label={"Sign out " + deviceName + (s.current ? " (this device)" : "")}
+                      className="h-9 w-full shrink-0 gap-1.5 rounded-[6px] px-3 text-[13px] font-medium text-[#475569] hover:border-red-200 hover:bg-red-50 hover:text-red-700 max-sm:min-h-11 sm:w-auto"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      {revokingId === s.id ? "Signing out..." : "Sign out"}
+                    </Button>
+                  </div>
                 </li>
               );
             })}
@@ -729,51 +651,22 @@ export function ActiveSessionsPanel({
         ) : null}
       </div>
 
-      {/* Security Footer */}
-      <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#E5E7EB] bg-[#FDF3F0]/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <p className="text-[12px] font-normal leading-4 text-[#64748B]">
+      {/* Security footer */}
+      <div className="flex flex-col gap-2.5 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <p className="text-[13px] leading-5 text-[#64748B]">
           Every sign-in lasts 12 hours, after which you sign in again with your password.
         </p>
         <Button
           type="button"
           variant="outline"
-          size="sm"
-          onClick={() => setConfirmSignOutAll(true)}
+          onClick={() => void signOutEverywhere()}
           disabled={signingOut}
-          className="w-full shrink-0 border-red-200 bg-white text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 sm:w-fit"
+          className="h-9 w-full shrink-0 rounded-[6px] border-red-200 bg-white text-[13px] text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 max-sm:min-h-11 sm:w-fit"
         >
           <LogOut className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           {signingOut ? "Signing out..." : "Sign out of all devices"}
         </Button>
       </div>
-
-      <ConfirmDialog
-        open={confirmSignOutAll}
-        onOpenChange={setConfirmSignOutAll}
-        title="Sign out of all devices?"
-        description="This will end every active session for your account, including this one. You will need to sign in again."
-        confirmLabel="Sign out all"
-        variant="destructive"
-        busy={signingOut}
-        onConfirm={signOutEverywhere}
-      />
-
-      <ConfirmDialog
-        open={revokeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !revokingId) setRevokeTarget(null);
-        }}
-        title={revokeTarget?.current ? "Sign out this device?" : "Sign out this session?"}
-        description={
-          revokeTarget?.current
-            ? "This is your current session. You will be signed out of this device immediately and taken to the login page."
-            : "Are you sure you want to sign out this session? That device will need to sign in again."
-        }
-        confirmLabel="Sign out"
-        variant="destructive"
-        busy={revokingId !== null}
-        onConfirm={revokeOne}
-      />
     </div>
   );
 }
