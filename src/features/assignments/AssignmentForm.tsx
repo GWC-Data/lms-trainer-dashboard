@@ -2,25 +2,27 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, Lock, RefreshCw } from "lucide-react";
+import { AlertCircle, FileText, Lock, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { AttachmentDropzone } from "@/components/forms/AttachmentDropzone";
+import { AttachmentField } from "@/components/forms/AttachmentField";
+import { FormCard } from "@/components/forms/FormCard";
+import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { formatFileSize } from "@/components/ui/FileDropzone";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
-import {
-  BatchSelectionList,
-  InstitutionMultiSelect,
-  type PanelInstitution,
-} from "@/features/materials/BatchAssignmentPanel";
+import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
+import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { isBatchCancelled, resolveBatchStatus } from "@/lib/batchStatus";
+import { cn } from "@/lib/utils";
 import {
   createAssignment,
   distributeAssignments,
@@ -56,31 +58,6 @@ const splitLocal = (local: string): { date: string; time: string } => {
 
 const joinLocal = (date: string, time: string, fallbackTime: string): string =>
   date ? `${date}T${time || fallbackTime}` : "";
-
-function Field({
-  label,
-  htmlFor,
-  required,
-  hint,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  required?: boolean;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-w-0">
-      <label htmlFor={htmlFor} className="mb-1.5 block text-[13px] font-medium leading-[18px] text-[#142B49]">
-        {label}
-        {required && <span className="text-[#DE896A]"> *</span>}
-      </label>
-      {children}
-      {hint && <p className="mt-1 text-[12px] leading-4 text-[#64748B]">{hint}</p>}
-    </div>
-  );
-}
 
 interface Initial {
   title: string;
@@ -131,6 +108,7 @@ export function AssignmentForm({
   actionsContainer,
 }: AssignmentFormProps) {
   const editing = Boolean(assignment);
+  const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
   const submittingRef = useRef(false);
   const presetAppliedRef = useRef(false);
   const clientRequestIdRef = useRef<string>(makeClientRequestId());
@@ -186,6 +164,7 @@ export function AssignmentForm({
   const [title, setTitle] = useState(initial.title);
   const [description, setDescription] = useState(initial.description);
   const [maxMarks, setMaxMarks] = useState(initial.maxMarks);
+  const [marksTried, setMarksTried] = useState(false);
   const [startDate, setStartDate] = useState(initial.startDate);
   const [startTime, setStartTime] = useState(initial.startTime);
   const [endDate, setEndDate] = useState(initial.endDate);
@@ -344,6 +323,35 @@ export function AssignmentForm({
     setError("");
   };
 
+  const toggleAllBatches = (next: boolean) => {
+    setScopeEdited(true);
+    const ids = eligibleBatchIds.filter((id) => !addedBatchIds.includes(id));
+    setSelectedBatchIds((prev) =>
+      next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
+    );
+    setBatchFailures((prev) => {
+      const copy = { ...prev };
+      for (const id of ids) delete copy[id];
+      return copy;
+    });
+    setError("");
+  };
+
+  // Same checks as the shared dropzone had: non-empty, within the size limit, allowed extension.
+  const handleFileCandidate = (candidate: File | null) => {
+    if (!candidate) return;
+    if (candidate.size === 0) return setFileError("This file appears to be empty. Choose a non-empty file.");
+    if (candidate.size > MAX_ATTACHMENT_BYTES) {
+      return setFileError(`The attachment must be ${formatFileSize(MAX_ATTACHMENT_BYTES)} or smaller.`);
+    }
+    const ext = candidate.name.includes(".") ? `.${candidate.name.split(".").pop()!.toLowerCase()}` : "";
+    if (!ATTACHMENT_EXTENSIONS.includes(ext)) {
+      return setFileError(`Unsupported file format. Allowed: ${ATTACHMENT_FORMATS}.`);
+    }
+    setFileError("");
+    setFile(candidate);
+  };
+
   const scopeState: "loading" | "error" | "empty" | "ready" = editing
     ? "ready"
     : loadingBatches
@@ -355,8 +363,21 @@ export function AssignmentForm({
           : "ready";
 
   const hasContent = Boolean(description.trim()) || Boolean(file) || Boolean(assignment?.attachmentName);
-  const marksNumber = Number(maxMarks);
-  const marksValid = maxMarks.trim() !== "" && Number.isFinite(marksNumber) && marksNumber > 0 && marksNumber <= 100000;
+  // Backend contract: decimal 0.01–100000, stored as NUMERIC(7,2), so at most 2 decimal places.
+  const marksLockedOrIdle = editing && (assignment!.evaluatedCount ?? 0) > 0;
+  const marksText = maxMarks.trim();
+  const marksNumber = Number(marksText);
+  const marksFormatOk = /^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(marksText);
+  const marksValid = marksFormatOk && Number.isFinite(marksNumber) && marksNumber >= 0.01 && marksNumber <= 100000;
+  const marksError = (() => {
+    if (marksLockedOrIdle) return undefined;
+    if (!marksText) return marksTried ? "Enter the maximum marks." : undefined;
+    if (marksText.startsWith("-")) return "Maximum marks cannot be negative. Enter a value between 0.01 and 100,000.";
+    if (!marksFormatOk) return "Enter a number between 0.01 and 100,000 with up to 2 decimal places.";
+    if (marksNumber < 0.01) return "Maximum marks must be at least 0.01.";
+    if (marksNumber > 100000) return "Maximum marks cannot exceed 100,000.";
+    return undefined;
+  })();
   const scheduledStart = joinLocal(startDate, startTime, "00:00");
   const scheduledEnd = joinLocal(endDate, endTime, "23:59");
   const datesValid = !scheduledStart || !scheduledEnd || scheduledEnd >= scheduledStart;
@@ -374,7 +395,10 @@ export function AssignmentForm({
       if (targetBatchIds.length === 0) return setError("Select at least one batch.");
     }
     if (title.trim().length < 2) return setError("Enter an assignment title of at least 2 characters.");
-    if (!marksValid) return setError("Maximum marks must be greater than zero.");
+    if (!marksValid) {
+      setMarksTried(true);
+      return setError("Maximum marks must be between 0.01 and 100,000.");
+    }
     if (!datesValid) return setError("The due date cannot be earlier than the availability date.");
     if (status === "PUBLISHED" && !hasContent) {
       return setError("Add instructions or attach a document before publishing.");
@@ -471,8 +495,10 @@ export function AssignmentForm({
     }
   };
 
-  const controlClass = "h-9 rounded-[6px] text-[13.5px] max-sm:min-h-11 max-sm:text-base";
-  const btn = "h-9 max-sm:min-h-11 max-sm:flex-1 rounded-[6px] px-4 text-[13px] font-medium";
+  const controlClass = "h-9 rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
+  const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce:active:translate-y-0";
+  const primaryDisabled =
+    "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100";
 
   const actions = (
     <>
@@ -496,7 +522,7 @@ export function AssignmentForm({
           onClick={() => void submit(assignment!.status === "CLOSED" ? "DRAFT" : "PUBLISHED")}
           isLoading={saving}
           disabled={saving}
-          className={btn}
+          className={cn(btn, primaryDisabled)}
         >
           Save changes
         </Button>
@@ -506,12 +532,286 @@ export function AssignmentForm({
           onClick={() => void submit("PUBLISHED")}
           isLoading={saving}
           disabled={saving || scopeState !== "ready"}
-          className={btn}
+          className={cn(btn, primaryDisabled)}
         >
           Publish assignment
         </Button>
       )}
     </>
+  );
+
+  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
+  const twoColumn = layoutWidth >= 960;
+
+  const lockedRow = (label: string, value: string | null | undefined) => (
+    <div className="flex items-start gap-3 py-2.5">
+      <dt className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">{value || "—"}</dd>
+    </div>
+  );
+
+  const scopeError = (message?: string) =>
+    message ? (
+      <p role="alert" className="form-reveal text-[12px] font-medium leading-4 text-destructive">
+        {message}
+      </p>
+    ) : null;
+
+  const totalSelected = targetBatchIds.length;
+  const selectedInstitutionTotal = new Set(
+    visibleInstitutions.filter((i) => i.batches.some((b) => targetBatchIds.includes(b.id))).map((i) => i.id)
+  ).size;
+
+  const detailsCard = (
+    <FormCard compact id="asg-sec-details" title="Assignment details">
+      <FormField id="asg-title" label="Assignment title" required>
+        {(p) => (
+          <Input
+            id={p.id}
+            placeholder="e.g. Week 3 Python practice worksheet"
+            className={controlClass}
+            value={title}
+            maxLength={200}
+            disabled={saving}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        )}
+      </FormField>
+
+      <FormField id="asg-desc" label="Instructions" optional>
+        {(p) => (
+          <Textarea
+            id={p.id}
+            rows={5}
+            placeholder="Describe the assignment task or submission guidelines"
+            className="h-[104px] min-h-[96px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
+            value={description}
+            maxLength={5000}
+            disabled={saving}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        )}
+      </FormField>
+
+      <AttachmentField
+        id="asg-file"
+        label="Attachment"
+        optional
+        file={file}
+        existing={
+          assignment?.attachmentName
+            ? { name: assignment.attachmentName, sizeBytes: assignment.attachmentSizeBytes }
+            : null
+        }
+        fileIcon={FileText}
+        onFile={handleFileCandidate}
+        onRemove={() => {
+          setFileError("");
+          setFile(null);
+        }}
+        saving={saving}
+        uploadProgress={progress ?? 0}
+        error={fileError}
+        accept={ATTACHMENT_EXTENSIONS}
+        supportedText={`${ATTACHMENT_FORMATS} · Max ${formatFileSize(MAX_ATTACHMENT_BYTES)}`}
+        hint={editing && assignment!.attachmentName ? "Choosing a new file replaces the current attachment." : undefined}
+        savingLabel="Saving assignment…"
+      />
+
+      <div className="border-t border-[#F1F5F9] pt-4">
+        <FormField
+          id="asg-max"
+          label="Maximum marks"
+          required
+          error={marksError}
+          hint={marksLocked ? "Marks recorded, so this value is locked." : "Between 0.01 and 100,000, up to 2 decimal places."}
+        >
+          {(p) => (
+            <Input
+              id={p.id}
+              aria-describedby={p.describedBy}
+              aria-invalid={p.invalid}
+              error={p.invalid}
+              className={cn(controlClass, "w-36 tabular-nums")}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="e.g. 100"
+              value={maxMarks}
+              disabled={saving || marksLocked}
+              onChange={(e) => setMaxMarks(e.target.value)}
+            />
+          )}
+        </FormField>
+      </div>
+    </FormCard>
+  );
+
+  const scheduleSection = (
+    <div role="group" aria-labelledby="asg-sec-schedule" className="space-y-4 border-t border-[#F1F5F9] pt-4">
+      <div>
+        <h3 id="asg-sec-schedule" className="text-[14px] font-semibold leading-5 text-[#0F172A]">
+          Schedule
+        </h3>
+        <p className="mt-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
+          Optional. Leave empty to make the assignment available immediately with no due date.
+        </p>
+      </div>
+      <FormField id="asg-start-date" label="Available from">
+        {(p) => (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <DatePicker
+              id={p.id}
+              value={startDate}
+              onChange={(next) => {
+                setStartDate(next);
+                if (!next) setStartTime("");
+              }}
+              placeholder="Select a date"
+              clearable
+              max={endDate || undefined}
+              disabled={saving}
+            />
+            <TimeInput
+              id="asg-start-time"
+              label="Available from time"
+              value={startTime}
+              onChange={setStartTime}
+              disabled={saving || !startDate}
+              placeholder="Time"
+            />
+          </div>
+        )}
+      </FormField>
+
+      <FormField
+        id="asg-end-date"
+        label="Due date"
+        error={!datesValid ? "The due date cannot be earlier than the availability date." : undefined}
+      >
+        {(p) => (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <DatePicker
+              id={p.id}
+              value={endDate}
+              onChange={(next) => {
+                setEndDate(next);
+                if (!next) setEndTime("");
+              }}
+              placeholder="Select a date"
+              clearable
+              min={startDate || undefined}
+              invalid={!datesValid}
+              disabled={saving}
+            />
+            <TimeInput
+              id="asg-end-time"
+              label="Due time"
+              value={endTime}
+              onChange={setEndTime}
+              disabled={saving || !endDate}
+              placeholder="Time"
+              invalid={!datesValid}
+            />
+          </div>
+        )}
+      </FormField>
+    </div>
+  );
+
+  const scopeCard = (
+    <FormCard compact id="asg-sec-scope" title="Academic scope and schedule" className="[animation-delay:30ms]">
+      {editing ? (
+        <div className="space-y-3">
+          <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Academic scope is fixed after creation</span>
+          </p>
+          <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
+            {lockedRow("Course", assignment!.courseName)}
+            {lockedRow("Institution", assignment!.institutionName)}
+            {lockedRow("Batch", assignment!.batchName)}
+          </dl>
+        </div>
+      ) : scopeState === "loading" ? (
+        <div className="space-y-3" role="status" aria-label="Loading academic scope">
+          <Skeleton className="h-9 w-full rounded-[6px]" />
+          <Skeleton className="h-9 w-full rounded-[6px]" />
+          <Skeleton className="h-24 w-full rounded-[6px]" />
+        </div>
+      ) : (
+        <>
+          {courseOptions.length === 1 ? (
+            <div className="flex items-start gap-3">
+              <span className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">Course</span>
+              <span className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">
+                {courseOptions[0].name}
+              </span>
+            </div>
+          ) : (
+          <FormField id="asg-course" label="Course" required>
+            {(p) =>
+              (
+                <DropdownSelect
+                  id={p.id}
+                  className={`${controlClass} bg-white`}
+                  value={activeCourseId}
+                  disabled={saving || courseOptions.length === 0}
+                  onValueChange={handleCourseChange}
+                  placeholder={courseOptions.length === 0 ? "No courses assigned" : "Select course"}
+                  options={[
+                    { value: "", label: courseOptions.length === 0 ? "No courses assigned" : "Select course" },
+                    ...courseOptions.map((c) => ({ value: c.id, label: c.name })),
+                  ]}
+                />
+              )
+            }
+          </FormField>
+          )}
+
+          {activeCourseId && courseInstitutions.length > 0 && (
+            <InstitutionPanel
+              institutions={courseInstitutions}
+              selectedIds={activeInstitutionIds}
+              locked={courseInstitutions.length === 1}
+              disabled={saving}
+              onChange={handleInstitutionsChange}
+            />
+          )}
+
+          {activeCourseId &&
+            (courseInstitutions.length === 0 ? (
+              <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
+                No eligible batches for this course.
+              </p>
+            ) : (
+              <BatchPanel
+                institutions={visibleInstitutions}
+                selected={new Set(selectedBatchIds)}
+                added={new Set(addedBatchIds)}
+                failures={batchFailures}
+                disabled={saving}
+                onToggleBatch={toggleBatch}
+                onToggleInstitution={toggleInstitutionBatches}
+                onToggleAll={toggleAllBatches}
+              />
+            ))}
+
+          {activeCourseId && courseInstitutions.length > 0 && (
+            <p
+              className="text-[13px] font-medium tabular-nums text-[#475569]"
+              aria-live="polite"
+            >
+              {totalSelected === 0
+                ? "No batches selected"
+                : `${selectedInstitutionTotal} ${selectedInstitutionTotal === 1 ? "institution" : "institutions"} · ${totalSelected} ${totalSelected === 1 ? "batch" : "batches"} selected`}
+            </p>
+          )}
+        </>
+      )}
+
+      {scheduleSection}
+    </FormCard>
   );
 
   return (
@@ -527,7 +827,7 @@ export function AssignmentForm({
         className="min-w-0 space-y-4"
       >
         {error && (
-          <p role="alert" className="rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
+          <p role="alert" className="form-reveal rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">
             {error}
           </p>
         )}
@@ -546,7 +846,7 @@ export function AssignmentForm({
               variant="outline"
               size="sm"
               onClick={() => setBatchesTick((n) => n + 1)}
-              className="h-8 shrink-0 gap-1 rounded-[6px] px-2.5 text-[12px]"
+              className="shrink-0 gap-1 px-2.5"
             >
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Try again
@@ -563,252 +863,13 @@ export function AssignmentForm({
           </div>
         )}
 
-        {/* 55:45 balanced two-column layout */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)] lg:items-start">
-          {/* Left card (55%): Assignment details & Maximum marks */}
-          <section
-            aria-labelledby="asg-sec-details"
-            className="min-w-0 space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-5"
-          >
-            <h2 id="asg-sec-details" className="text-[15.5px] font-semibold leading-5 text-[#142B49]">
-              Assignment details
-            </h2>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_150px]">
-              <Field label="Assignment title" htmlFor="asg-title" required>
-                <Input
-                  id="asg-title"
-                  placeholder="e.g. Week 3 Python practice worksheet"
-                  className={controlClass}
-                  value={title}
-                  maxLength={200}
-                  disabled={saving}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </Field>
-
-              <Field
-                label="Maximum marks"
-                htmlFor="asg-max"
-                required
-                hint={marksLocked ? "Marks recorded" : undefined}
-              >
-                <Input
-                  id="asg-max"
-                  className={`${controlClass} tabular-nums`}
-                  inputMode="decimal"
-                  value={maxMarks}
-                  disabled={saving || marksLocked}
-                  onChange={(e) => setMaxMarks(e.target.value)}
-                />
-              </Field>
-            </div>
-
-            <Field label="Instructions" htmlFor="asg-desc">
-              <Textarea
-                id="asg-desc"
-                rows={4}
-                placeholder="Describe the assignment task or submission guidelines"
-                className="min-h-[104px] resize-y rounded-[6px] text-[13.5px] leading-[19px] max-sm:text-base"
-                value={description}
-                maxLength={5000}
-                disabled={saving}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </Field>
-
-            <Field
-              label="Attachment (optional)"
-              htmlFor="asg-file"
-              hint={editing && assignment!.attachmentName ? "Choosing a new file replaces the current attachment." : undefined}
-            >
-              <AttachmentDropzone
-                id="asg-file"
-                file={file}
-                existing={
-                  assignment?.attachmentName
-                    ? { name: assignment.attachmentName, sizeBytes: assignment.attachmentSizeBytes }
-                    : null
-                }
-                extensions={ATTACHMENT_EXTENSIONS}
-                maxBytes={MAX_ATTACHMENT_BYTES}
-                formatsLabel={ATTACHMENT_FORMATS}
-                disabled={saving}
-                progress={progress}
-                error={fileError}
-                onInvalid={setFileError}
-                onSelect={(f) => {
-                  setFileError("");
-                  setFile(f);
-                }}
-                onRemove={() => {
-                  setFileError("");
-                  setFile(null);
-                }}
-              />
-            </Field>
-          </section>
-
-          {/* Right card (45%): Academic scope (Course -> Institutions -> Batches) & Schedule */}
-          <section
-            aria-labelledby="asg-sec-scope"
-            className="min-w-0 space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-5"
-          >
-            <h2 id="asg-sec-scope" className="text-[15.5px] font-semibold leading-5 text-[#142B49]">
-              Academic scope &amp; schedule
-            </h2>
-
-            {editing ? (
-              <div className="space-y-2 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-3">
-                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#64748B]">
-                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Fixed after creation</span>
-                </div>
-                <dl className="space-y-1.5 text-[13px]">
-                  {[
-                    ["Institution", assignment!.institutionName],
-                    ["Course", assignment!.courseName],
-                    ["Batch", assignment!.batchName],
-                  ].map(([label, value]) => (
-                    <div key={label} className="flex items-baseline justify-between gap-3">
-                      <dt className="shrink-0 text-[12px] text-[#64748B]">{label}</dt>
-                      <dd className="min-w-0 break-words text-right font-medium text-[#142B49]">{value || "—"}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ) : scopeState === "loading" ? (
-              <div className="space-y-3" role="status" aria-label="Loading academic scope">
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-24 w-full rounded-[6px]" />
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <Field label="Course" htmlFor="asg-course" required>
-                  {courseOptions.length === 1 ? (
-                    <div
-                      id="asg-course"
-                      className="flex min-h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-[13.5px] text-[#142B49]"
-                    >
-                      <span className="min-w-0 break-words font-medium">{courseOptions[0].name}</span>
-                    </div>
-                  ) : (
-                    <DropdownSelect
-                      id="asg-course"
-                      className={`${controlClass} bg-white`}
-                      value={activeCourseId}
-                      disabled={saving || courseOptions.length === 0}
-                      onValueChange={handleCourseChange}
-                      placeholder={courseOptions.length === 0 ? "No courses assigned" : "Select course"}
-                      options={[
-                        { value: "", label: courseOptions.length === 0 ? "No courses assigned" : "Select course" },
-                        ...courseOptions.map((c) => ({ value: c.id, label: c.name })),
-                      ]}
-                    />
-                  )}
-                </Field>
-
-                {activeCourseId && courseInstitutions.length > 0 && (
-                  <Field label="Institutions" htmlFor="asg-institutions" required>
-                    <InstitutionMultiSelect
-                      id="asg-institutions"
-                      institutions={courseInstitutions}
-                      selectedIds={new Set(activeInstitutionIds)}
-                      disabled={saving}
-                      onChange={handleInstitutionsChange}
-                    />
-                  </Field>
-                )}
-
-                {activeCourseId && (
-                  <div className="space-y-1.5">
-                    <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
-                      Batches <span className="text-[#DE896A]">*</span>
-                    </span>
-                    {courseInstitutions.length === 0 ? (
-                      <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[12.5px] text-[#64748B]">
-                        No eligible batches for this course.
-                      </p>
-                    ) : visibleInstitutions.length === 0 ? (
-                      <p className="rounded-[6px] border border-dashed border-[#CBD5E1] px-3 py-2.5 text-[12px] text-[#64748B]">
-                        Select one or more institutions above to view eligible batches.
-                      </p>
-                    ) : (
-                      <BatchSelectionList
-                        institutions={visibleInstitutions}
-                        selected={new Set(selectedBatchIds)}
-                        added={new Set(addedBatchIds)}
-                        failures={batchFailures}
-                        disabled={saving}
-                        noun="assignment"
-                        onToggleBatch={toggleBatch}
-                        onToggleInstitution={toggleInstitutionBatches}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-4 border-t border-[#F1F5F9] pt-4">
-              <Field label="Available from" htmlFor="asg-start-date">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,148px)]">
-                  <DatePicker
-                    id="asg-start-date"
-                    value={startDate}
-                    onChange={(next) => {
-                      setStartDate(next);
-                      if (!next) setStartTime("");
-                    }}
-                    placeholder="Date"
-                    clearable
-                    max={endDate || undefined}
-                    disabled={saving}
-                  />
-                  <TimeInput
-                    id="asg-start-time"
-                    label="Available from time"
-                    value={startTime}
-                    onChange={setStartTime}
-                    disabled={saving || !startDate}
-                    placeholder="Time"
-                  />
-                </div>
-              </Field>
-
-              <Field
-                label="Due date"
-                htmlFor="asg-end-date"
-                hint={!datesValid ? "The due date cannot be earlier than the availability date." : undefined}
-              >
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,148px)]">
-                  <DatePicker
-                    id="asg-end-date"
-                    value={endDate}
-                    onChange={(next) => {
-                      setEndDate(next);
-                      if (!next) setEndTime("");
-                    }}
-                    placeholder="Date"
-                    clearable
-                    min={startDate || undefined}
-                    invalid={!datesValid}
-                    disabled={saving}
-                  />
-                  <TimeInput
-                    id="asg-end-time"
-                    label="Due time"
-                    value={endTime}
-                    onChange={setEndTime}
-                    disabled={saving || !endDate}
-                    placeholder="Time"
-                    invalid={!datesValid}
-                  />
-                </div>
-              </Field>
-            </div>
-          </section>
+        {/* 55:45 on wide content, stacked otherwise; cards keep their natural heights. */}
+        <div
+          ref={layoutRef}
+          className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,11fr)_minmax(0,9fr)]" : "grid-cols-1")}
+        >
+          {detailsCard}
+          {scopeCard}
         </div>
 
         {actionsContainer === undefined && <div className="flex flex-wrap justify-end gap-2.5 pt-1">{actions}</div>}

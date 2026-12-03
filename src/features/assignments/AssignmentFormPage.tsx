@@ -1,15 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { StatusBadge } from "@/components/data/StatusBadge";
-import { PageHeader } from "@/components/layouts/PageHeader";
+import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { confirmDiscardChanges, useSweetLinkGuard } from "@/lib/confirmDiscard";
+import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { getAssignment, type AssignmentRecord } from "@/services/api/assignmentsApi";
 import { AssignmentForm } from "./AssignmentForm";
@@ -35,75 +32,37 @@ function Shell({
   actionsRef?: (node: HTMLDivElement | null) => void;
 }) {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-3.5">
-      <Link
-        href={LIST_PATH}
-        onClick={(event) => {
-          event.preventDefault();
-          onBack();
-        }}
-        className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-      >
-        <ArrowLeft
-          className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none"
-          aria-hidden="true"
-        />
-        {backLabel}
-      </Link>
-      <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-2.5">
-            <span className="min-w-0 break-words">{title}</span>
-            {badge}
-          </span>
-        }
+    <div className="flex w-full min-w-0 flex-col gap-3">
+      <FormPageHeader
+        sticky={false}
+        backHref={LIST_PATH}
+        backLabel={backLabel}
+        title={title}
         subtitle={subtitle}
-        action={<div ref={actionsRef} className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap" />}
+        badge={badge}
+        onBack={onBack}
+        actionsRef={actionsRef}
       />
       {children}
     </div>
   );
 }
 
+/** Shared SweetAlert2 leave guard (links, browser back, refresh); a saved form leaves without asking. */
 function useFormNavigation() {
-  const router = useRouter();
-  const dirtyRef = useRef(false);
-  const leavingRef = useRef(false);
+  const { setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
 
-  const onDirtyChange = useCallback((dirty: boolean) => {
-    dirtyRef.current = dirty;
-  }, []);
-
-  useSweetLinkGuard(dirtyRef);
-
-  const leave = useCallback(async () => {
-    if (leavingRef.current) return;
-    if (dirtyRef.current) {
-      leavingRef.current = true;
-      try {
-        const confirmed = await confirmDiscardChanges();
-        if (!confirmed) return;
-      } finally {
-        leavingRef.current = false;
-      }
-    }
-    dirtyRef.current = false;
-    router.push(LIST_PATH);
-  }, [router]);
+  const leave = useCallback(() => guardedLeave(LIST_PATH), [guardedLeave]);
 
   const done = useCallback(
     (result: { single?: AssignmentRecord; distributed?: boolean }) => {
-      dirtyRef.current = false;
-      if (!result.distributed && result.single?.id) {
-        router.push(detailPath(result.single.id));
-      } else {
-        router.push(LIST_PATH);
-      }
+      if (!result.distributed && result.single?.id) leaveClean(detailPath(result.single.id));
+      else leaveClean(LIST_PATH);
     },
-    [router]
+    [leaveClean]
   );
 
-  return { onDirtyChange, leave, done };
+  return { onDirtyChange: setDirty, leave, done };
 }
 
 /** /trainer/assignments/create */
