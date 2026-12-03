@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowLeft, Info, Lock } from "lucide-react";
+import { AlertCircle, AlertTriangle, Info, Link2, Lock, MapPin } from "lucide-react";
 import { toast } from "sonner";
-import { Field } from "@/components/forms/Field";
-import { PageHeader } from "@/components/layouts/PageHeader";
+import { FormCard } from "@/components/forms/FormCard";
+import { FormField } from "@/components/forms/FormField";
+import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/Input";
@@ -14,7 +13,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
-import { confirmDiscardChanges, useSweetLinkGuard } from "@/lib/confirmDiscard";
+import { useLeaveGuard } from "@/lib/confirmDiscard";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { emitDataChanged } from "@/lib/dataEvents";
 import { cn } from "@/lib/utils";
 import {
@@ -69,34 +69,15 @@ const isHttpUrl = (value: string) => {
   }
 };
 
+/** Shared SweetAlert2 leave guard (links, browser back, refresh); a saved form leaves without asking. */
 function useFormNavigation(backPath: string) {
-  const router = useRouter();
-  const dirtyRef = useRef(false);
-  const leavingRef = useRef(false);
-  useSweetLinkGuard(dirtyRef);
-
-  const leave = useCallback(async () => {
-    if (leavingRef.current) return;
-    if (dirtyRef.current) {
-      leavingRef.current = true;
-      try {
-        if (!(await confirmDiscardChanges())) return;
-      } finally {
-        leavingRef.current = false;
-      }
-    }
-    dirtyRef.current = false;
-    router.push(backPath);
-  }, [router, backPath]);
-
+  const { dirtyRef, setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
+  const leave = useCallback(() => guardedLeave(backPath), [guardedLeave, backPath]);
   const finish = useCallback(
-    (date?: string) => {
-      dirtyRef.current = false;
-      router.push(date ? `${CALENDAR_PATH}?date=${encodeURIComponent(date)}` : CALENDAR_PATH);
-    },
-    [router]
+    (date?: string) => leaveClean(date ? `${CALENDAR_PATH}?date=${encodeURIComponent(date)}` : CALENDAR_PATH),
+    [leaveClean]
   );
-  return { dirtyRef, leave, finish };
+  return { dirtyRef, setDirty, leave, finish };
 }
 
 function Shell({
@@ -113,37 +94,28 @@ function Shell({
   children: ReactNode;
 }) {
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4 pt-5">
-      <Link
-        href={CALENDAR_PATH}
-        onClick={(event) => {
-          event.preventDefault();
-          onBack();
-        }}
-        className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-      >
-        <ArrowLeft className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
-        Back to calendar
-      </Link>
-      <PageHeader title={title} subtitle={subtitle} action={actions} />
+    <div className="flex w-full min-w-0 flex-col gap-3">
+      <FormPageHeader
+        backHref={CALENDAR_PATH}
+        backLabel="Back to calendar"
+        title={title}
+        subtitle={subtitle}
+        onBack={onBack}
+        actions={actions}
+      />
       {children}
     </div>
   );
 }
 
-function Card({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
-  return (
-    <section className="rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-      <h2 className="text-[15px] font-semibold leading-5 text-[#142B49]">{title}</h2>
-      {description && <p className="mt-0.5 text-[12.5px] text-[#64748B]">{description}</p>}
-      <div className="mt-3.5 space-y-3.5">{children}</div>
-    </section>
-  );
-}
+const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce:active:translate-y-0";
+const primaryDisabled =
+  "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100";
+const controlCls = "h-9 rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
 
 function ErrorBanner({ message, details }: { message: string; details: string[] }) {
   return (
-    <div role="alert" className="flex gap-2.5 rounded-[6px] border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-[13px] text-destructive">
+    <div role="alert" className="form-reveal flex gap-2.5 rounded-[6px] border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-[13px] text-destructive">
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0">
         <p className="font-medium">{message}</p>
@@ -161,7 +133,7 @@ function ErrorBanner({ message, details }: { message: string; details: string[] 
   );
 }
 
-/** Left card, shared by create and edit. */
+/** Left column (session details, date and time, location), shared by create and edit. */
 function DetailsCard({
   values,
   errors,
@@ -176,121 +148,139 @@ function DetailsCard({
   minDate?: string;
 }) {
   return (
-    <Card title="Session details">
-      <Field id="s-title" label="Session title" required error={errors.title}>
-        {(p) => (
-          <Input
-            id={p.id}
-            aria-describedby={p.describedBy}
-            aria-invalid={p.invalid}
-            maxLength={200}
-            placeholder="e.g. Introduction to neural networks"
-            value={values.title}
-            onChange={(e) => set("title")(e.target.value)}
-            className="h-9 text-[13px]"
-          />
-        )}
-      </Field>
-
-      <Field id="s-desc" label="Topic or description" error={errors.description}>
-        {(p) => (
-          <Textarea
-            id={p.id}
-            aria-describedby={p.describedBy}
-            aria-invalid={p.invalid}
-            rows={3}
-            maxLength={2000}
-            placeholder="What will this session cover?"
-            value={values.description}
-            onChange={(e) => set("description")(e.target.value)}
-            className="text-[13px]"
-          />
-        )}
-      </Field>
-
-      {scheduleLocked && (
-        <p className="flex items-start gap-2 rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[12.5px] text-[#64748B]">
-          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Attendance has been finalised, so the date and time are locked. You can still update the other details.
-        </p>
-      )}
-
-      <Field id="s-date" label="Session date" required error={errors.sessionDate}>
-        {(p) => (
-          <DatePicker
-            id={p.id}
-            describedBy={p.describedBy}
-            invalid={p.invalid}
-            disabled={scheduleLocked}
-            value={values.sessionDate}
-            min={minDate}
-            placeholder="Select a date"
-            onChange={set("sessionDate")}
-          />
-        )}
-      </Field>
-
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-        <Field id="s-start" label="Start time" required error={errors.startTime}>
+    <div className="min-w-0 space-y-4">
+      <FormCard id="s-sec-details" title="Session details">
+        <FormField id="s-title" label="Session title" required error={errors.title}>
           {(p) => (
-            <TimeInput
+            <Input
               id={p.id}
-              label="Start time"
+              aria-describedby={p.describedBy}
+              aria-invalid={p.invalid}
+              error={p.invalid}
+              maxLength={200}
+              placeholder="e.g. Introduction to neural networks"
+              value={values.title}
+              onChange={(e) => set("title")(e.target.value)}
+              className={controlCls}
+            />
+          )}
+        </FormField>
+
+        <FormField id="s-desc" label="Topic or description" optional error={errors.description}>
+          {(p) => (
+            <Textarea
+              id={p.id}
+              aria-describedby={p.describedBy}
+              aria-invalid={p.invalid}
+              error={p.invalid}
+              rows={4}
+              maxLength={2000}
+              placeholder="What will this session cover?"
+              value={values.description}
+              onChange={(e) => set("description")(e.target.value)}
+              className="h-[104px] min-h-[96px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
+            />
+          )}
+        </FormField>
+      </FormCard>
+
+      <FormCard id="s-sec-when" title="Date and time" className="[animation-delay:40ms]">
+        {scheduleLocked && (
+          <p className="flex items-start gap-2 rounded-[6px] bg-[#F1F5F9] px-2.5 py-2 text-[12.5px] leading-5 text-[#475569]">
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Attendance has been finalised, so the date and time are locked. You can still update the other details.
+          </p>
+        )}
+
+        <FormField id="s-date" label="Session date" required error={errors.sessionDate}>
+          {(p) => (
+            <DatePicker
+              id={p.id}
               describedBy={p.describedBy}
               invalid={p.invalid}
               disabled={scheduleLocked}
-              value={values.startTime}
-              onChange={set("startTime")}
+              value={values.sessionDate}
+              min={minDate}
+              placeholder="Select a date"
+              onChange={set("sessionDate")}
             />
           )}
-        </Field>
-        <Field id="s-end" label="End time" required error={errors.endTime}>
-          {(p) => (
-            <TimeInput
-              id={p.id}
-              label="End time"
-              describedBy={p.describedBy}
-              invalid={p.invalid}
-              disabled={scheduleLocked}
-              value={values.endTime}
-              onChange={set("endTime")}
-            />
-          )}
-        </Field>
-      </div>
+        </FormField>
 
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-      <Field id="s-venue" label="Venue" error={errors.venue}>
-        {(p) => (
-          <Input
-            id={p.id}
-            maxLength={300}
-            placeholder="Room, lab or location"
-            value={values.venue}
-            onChange={(e) => set("venue")(e.target.value)}
-            className="h-9 text-[13px]"
-          />
-        )}
-      </Field>
+        <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2">
+          <FormField id="s-start" label="Start time" required error={errors.startTime}>
+            {(p) => (
+              <TimeInput
+                id={p.id}
+                label="Start time"
+                describedBy={p.describedBy}
+                invalid={p.invalid}
+                disabled={scheduleLocked}
+                value={values.startTime}
+                onChange={set("startTime")}
+              />
+            )}
+          </FormField>
+          <FormField id="s-end" label="End time" required error={errors.endTime}>
+            {(p) => (
+              <TimeInput
+                id={p.id}
+                label="End time"
+                describedBy={p.describedBy}
+                invalid={p.invalid}
+                disabled={scheduleLocked}
+                value={values.endTime}
+                onChange={set("endTime")}
+              />
+            )}
+          </FormField>
+        </div>
+      </FormCard>
 
-      <Field id="s-link" label="Meeting link" error={errors.meetingLink}>
-        {(p) => (
-          <Input
-            id={p.id}
-            aria-describedby={p.describedBy}
-            aria-invalid={p.invalid}
-            type="url"
-            inputMode="url"
-            maxLength={500}
-            placeholder="https://…"
-            value={values.meetingLink}
-            onChange={(e) => set("meetingLink")(e.target.value)}
-            className="h-9 text-[13px]"
-          />
-        )}
-      </Field>
-      </div>
-    </Card>
+      <FormCard id="s-sec-where" title="Session location" className="[animation-delay:70ms]">
+        <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2">
+          <FormField id="s-venue" label="Venue" optional error={errors.venue}>
+            {(p) => (
+              <div className="relative">
+                <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
+                <Input
+                  id={p.id}
+                  aria-describedby={p.describedBy}
+                  aria-invalid={p.invalid}
+                  error={p.invalid}
+                  maxLength={300}
+                  placeholder="Room, lab or location"
+                  value={values.venue}
+                  onChange={(e) => set("venue")(e.target.value)}
+                  className={`${controlCls} min-w-0 truncate pl-9`}
+                />
+              </div>
+            )}
+          </FormField>
+
+          <FormField id="s-link" label="Meeting link" optional error={errors.meetingLink}>
+            {(p) => (
+              <div className="relative">
+                <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
+                <Input
+                  id={p.id}
+                  aria-describedby={p.describedBy}
+                  aria-invalid={p.invalid}
+                  error={p.invalid}
+                  type="url"
+                  inputMode="url"
+                  maxLength={500}
+                  placeholder="https://…"
+                  value={values.meetingLink}
+                  onChange={(e) => set("meetingLink")(e.target.value)}
+                  className={`${controlCls} min-w-0 truncate pl-9`}
+                />
+              </div>
+            )}
+          </FormField>
+        </div>
+      </FormCard>
+    </div>
   );
 }
 
@@ -325,7 +315,8 @@ const toPayload = (v: Values): SessionFormPayload => ({
 
 /** /trainer/calendar/create */
 export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: string; defaultTime?: string }) {
-  const { dirtyRef, leave, finish } = useFormNavigation(CALENDAR_PATH);
+  const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
+  const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
   const today = todayYmd();
   const initialDate = defaultDate && YMD.test(defaultDate) && defaultDate >= today ? defaultDate : "";
   const initialStart = initialDate && defaultTime && /^\d{2}:\d{2}$/.test(defaultTime) ? defaultTime : "";
@@ -342,7 +333,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false);
-  const baseline = useRef(JSON.stringify({ values: seed, scope: { courseId: "", batchIds: [] } }));
+  const baseline = useRef(JSON.stringify({ values: seed, scope: { institutionIds: [], courseId: "", batchIds: [] } }));
 
   useEffect(() => {
     let alive = true;
@@ -354,7 +345,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
         setBatches(res.batches);
         const initial = defaultScope(res.batches);
         setScope(initial);
-        baseline.current = JSON.stringify({ values: seedRef.current, scope: { courseId: initial.courseId, batchIds: [] } });
+        baseline.current = JSON.stringify({ values: seedRef.current, scope: { institutionIds: initial.institutionIds, courseId: initial.courseId, batchIds: [] } });
         setLoadError(null);
       })
       .catch((cause) => alive && setLoadError(apiErrorMessage(cause, "Unable to load your courses and batches.")))
@@ -365,8 +356,11 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   }, []);
 
   useEffect(() => {
-    dirtyRef.current = JSON.stringify({ values, scope: { courseId: scope.courseId, batchIds: scope.batchIds } }) !== baseline.current;
-  }, [values, scope, dirtyRef]);
+    setDirty(
+      JSON.stringify({ values, scope: { institutionIds: scope.institutionIds, courseId: scope.courseId, batchIds: scope.batchIds } }) !==
+        baseline.current
+    );
+  }, [values, scope, setDirty]);
 
   const set =
     <K extends keyof Values>(key: K) =>
@@ -446,39 +440,56 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     }
   };
 
+  const twoColumn = layoutWidth >= 960;
+
   return (
     <Shell
       title="Create session"
       subtitle="Schedule a session for one or more of your batches."
       onBack={() => void leave()}
       actions={
-        <div className="flex w-full shrink-0 items-center gap-2.5 sm:w-auto">
-          <Button type="button" variant="outline" onClick={() => void leave()} disabled={saving}>
+        <>
+          <Button type="button" variant="outline" onClick={() => void leave()} disabled={saving} className={btn}>
             Cancel
           </Button>
-          <Button type="submit" form={FORM_ID} disabled={saving || loading || Boolean(loadError) || !hasEligible}>
+          <Button
+            type="submit"
+            form={FORM_ID}
+            isLoading={saving}
+            disabled={saving || loading || Boolean(loadError) || !hasEligible}
+            className={`${btn} ${primaryDisabled}`}
+          >
             {saving ? "Scheduling…" : "Create session"}
           </Button>
-        </div>
+        </>
       }
     >
       <form id={FORM_ID} onSubmit={submit} noValidate className="flex flex-col gap-4">
         {errors.form && <ErrorBanner message={errors.form} details={serverDetails} />}
         {loadError && <ErrorBanner message={loadError} details={[]} />}
-        {!loading && !loadError && !hasEligible && (
-          <ErrorBanner
-            message="None of your batches can receive a new session."
-            details={["Their schedules have ended or have not started for the chosen date. Pick another date, or ask an administrator to extend the batch."]}
-          />
-        )}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,60fr)_minmax(0,40fr)] lg:items-start">
+        <div
+          ref={layoutRef}
+          className={`grid items-start gap-4 ${twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1"}`}
+        >
           <DetailsCard values={values} errors={errors} set={set} scheduleLocked={false} minDate={today} />
-          <Card title="Academic scope">
+          <FormCard id="s-sec-scope" title="Academic scope" className="[animation-delay:30ms]">
+            {/* One primary eligibility message; per-batch reasons appear under the selectors once a course is chosen. */}
+            {!loading && !loadError && !hasEligible && !scope.courseId && (
+              <div role="alert" className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-medium">Session creation is unavailable: none of your batches can receive a new session.</p>
+                  <p className="mt-1 text-[12.5px] leading-5">
+                    Their schedules have ended or have not started for the chosen date. Pick another date, or ask an administrator to extend the batch.
+                  </p>
+                </div>
+              </div>
+            )}
             {loading ? (
               <div role="status" aria-label="Loading scope" className="space-y-3">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full rounded-[6px]" />
+                <Skeleton className="h-9 w-full rounded-[6px]" />
+                <Skeleton className="h-9 w-full rounded-[6px]" />
               </div>
             ) : (
               <SessionScopePicker
@@ -490,7 +501,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
                 errors={{ courseId: errors.courseId, batchIds: errors.batchIds }}
               />
             )}
-          </Card>
+          </FormCard>
         </div>
       </form>
     </Shell>
@@ -499,7 +510,8 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
 
 /** /trainer/calendar/[sessionId]/edit */
 export function SessionEditPage({ sessionId }: { sessionId: string }) {
-  const { dirtyRef, leave, finish } = useFormNavigation(CALENDAR_PATH);
+  const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
+  const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
   const today = todayYmd();
   const [detail, setDetail] = useState<CalendarSessionDetail | null>(null);
   const [loadState, setLoadState] = useState<{ loading: boolean; error: string | null; notFound: boolean }>({
@@ -551,8 +563,8 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   }, [sessionId, tick]);
 
   useEffect(() => {
-    if (baseline.current) dirtyRef.current = JSON.stringify({ next: values, scope: editScope }) !== baseline.current;
-  }, [values, editScope, dirtyRef]);
+    if (baseline.current) setDirty(JSON.stringify({ next: values, scope: editScope }) !== baseline.current);
+  }, [values, editScope, setDirty]);
 
   const set =
     <K extends keyof Values>(key: K) =>
@@ -669,19 +681,22 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
       subtitle={subtitle}
       onBack={() => void leave()}
       actions={
-        <div className="flex w-full shrink-0 items-center gap-2.5 sm:w-auto">
-          <Button type="button" variant="outline" onClick={() => void leave()} disabled={saving}>
+        <>
+          <Button type="button" variant="outline" onClick={() => void leave()} disabled={saving} className={btn}>
             Cancel
           </Button>
-          <Button type="submit" form={FORM_ID} disabled={saving}>
+          <Button type="submit" form={FORM_ID} isLoading={saving} disabled={saving} className={`${btn} ${primaryDisabled}`}>
             {saving ? "Saving…" : "Save changes"}
           </Button>
-        </div>
+        </>
       }
     >
       <form id={FORM_ID} onSubmit={submit} noValidate className="flex flex-col gap-4">
         {errors.form && <ErrorBanner message={errors.form} details={serverDetails} />}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,60fr)_minmax(0,40fr)] lg:items-start">
+        <div
+          ref={layoutRef}
+          className={`grid items-start gap-4 ${layoutWidth >= 960 ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1"}`}
+        >
           <DetailsCard
             values={values}
             errors={errors}
@@ -690,8 +705,8 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
             minDate={values.sessionDate && values.sessionDate < today ? values.sessionDate : today}
           />
 
-          <Card title="Academic scope" description="Batches can’t be changed. Cancel and re-create the session to move it.">
-            <dl className="space-y-1 text-[13px]">
+          <FormCard id="s-sec-scope" title="Academic scope" description="Batches can’t be changed. Cancel and re-create the session to move it." className="[animation-delay:30ms]">
+            <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2.5">
               <div className="flex gap-2">
                 <dt className="w-24 shrink-0 text-[#64748B]">Course</dt>
                 <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.courseName}</dd>
@@ -706,7 +721,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
 
             {session.groupSize > 1 ? (
               <fieldset className="space-y-2">
-                <legend className="text-[12.5px] font-medium text-[#142B49]">This session is shared by {session.groupSize} batches. Apply changes to</legend>
+                <legend className="text-[13px] font-medium text-[#142B49]">This session is shared by {session.groupSize} batches. Apply changes to</legend>
                 <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "SINGLE" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
                   <input type="radio" name="edit-scope" checked={editScope === "SINGLE"} onChange={() => setEditScope("SINGLE")} className="mt-1 accent-[#DE896A]" />
                   <span>
@@ -750,7 +765,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
                 <span className="font-medium">{session.institutionName}</span> · {session.batchName}
               </p>
             )}
-          </Card>
+          </FormCard>
         </div>
       </form>
     </Shell>

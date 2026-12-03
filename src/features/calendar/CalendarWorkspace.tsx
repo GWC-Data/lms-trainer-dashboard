@@ -32,6 +32,7 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { useElementWidth } from "@/hooks/useElementWidth";
 import { formatTime12 } from "@/components/ui/time-input";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
@@ -91,6 +92,9 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [workspaceRef, workspaceWidth] = useElementWidth<HTMLDivElement>();
+  // Direction of the last navigation, used only to pick a short CSS transition for the calendar body.
+  const [motion, setMotion] = useState<"" | "next" | "prev" | "fade">("");
 
   // ---- Scope filters (shared, cached by the API layer) ----------------------------------------------------------
   const defaulted = useRef(false);
@@ -234,6 +238,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
 
   // ---- Navigation ----------------------------------------------------------------------------------------------
   const step = (dir: 1 | -1) => {
+    setMotion(dir === 1 ? "next" : "prev");
     if (view === "month") {
       const next = addMonths(anchor, dir);
       setAnchor(next);
@@ -245,11 +250,13 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     }
   };
   const goToday = () => {
+    setMotion(today > toYmd(anchor) ? "next" : "prev");
     setAnchor(fromYmd(today));
     setSelected(today);
   };
   const switchView = (next: View) => {
     if (next === view) return;
+    setMotion("fade");
     setAnchor(fromYmd(selected));
     setView(next);
   };
@@ -267,23 +274,37 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     if (await deleteSessionFlow(s)) setDetailId(null);
   };
 
-  const selectedHeading = format(fromYmd(selected), "EEEE, d MMMM yyyy");
+  const selectedDate = fromYmd(selected);
+  const selectedWeekday = format(selectedDate, "EEEE");
+  const selectedLong = format(selectedDate, "d MMMM yyyy");
   const canCreateOnSelected = selected >= today;
+  const sideBySide = workspaceWidth >= 1024;
+  const motionClass = motion === "next" ? "cal-next" : motion === "prev" ? "cal-prev" : motion === "fade" ? "cal-fade" : "";
+
+  const selectClass = "h-9 rounded-[6px] text-[14px]";
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4 pt-5">
+    <div className="flex w-full min-w-0 flex-col gap-4">
       <PageHeader
         title="Calendar"
         subtitle="Manage your teaching schedule and batch sessions."
         action={
-          <div className="flex w-full shrink-0 items-center gap-2.5 sm:w-auto">
-            <Button type="button" variant="outline" onClick={goToday}>
+          <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap">
+            <Button type="button" variant="outline" onClick={goToday} className="px-4 active:translate-y-px motion-reduce:active:translate-y-0">
               Today
             </Button>
-            <Button type="button" variant="outline" size="icon" aria-label="Refresh calendar" onClick={refresh} disabled={loading}>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Refresh calendar"
+              onClick={refresh}
+              disabled={loading}
+              className="active:translate-y-px motion-reduce:active:translate-y-0"
+            >
               <RefreshCw className={cn("h-4 w-4 text-[#64748B]", loading && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
             </Button>
-            <Button asChild className="ml-auto gap-1.5 sm:ml-0">
+            <Button asChild className="ml-auto gap-1.5 px-4 active:translate-y-px sm:ml-0 motion-reduce:active:translate-y-0">
               <Link href={createPath(canCreateOnSelected ? selected : undefined)}>
                 <Plus className="h-4 w-4" aria-hidden="true" /> Create session
               </Link>
@@ -292,222 +313,261 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         }
       />
 
-      {/* Filters: Institution -> Course -> Batch, in one compact toolbar */}
-      <div className="rounded-[8px] border border-[#E5E7EB] bg-white px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="w-full sm:w-[220px]">
-            <DropdownSelect
-              className="h-9 rounded-[6px]"
-              aria-label="Filter by institution"
-              disabled={filtersState !== "ready"}
-              value={institutionId}
-              onValueChange={onInstitution}
-              placeholder="All institutions"
-              options={[{ value: ALL, label: "All institutions" }, ...institutionOptions]}
-            />
-          </div>
-          <div className="w-full sm:w-[200px]">
-            <DropdownSelect
-              className="h-9 rounded-[6px]"
-              aria-label="Filter by course"
-              disabled={filtersState !== "ready"}
-              value={courseId}
-              onValueChange={onCourse}
-              placeholder="All courses"
-              options={[{ value: ALL, label: "All courses" }, ...courseOptions]}
-            />
-          </div>
-          <div className="w-full sm:w-[220px]">
-            <DropdownSelect
-              className="h-9 rounded-[6px]"
-              aria-label="Filter by batch"
-              disabled={filtersState !== "ready"}
-              value={batchId}
-              onValueChange={setBatchId}
-              placeholder="All batches"
-              options={[{ value: ALL, label: "All batches" }, ...batchOptions]}
-            />
-          </div>
-          {hasFilters && (
-            <Button type="button" variant="ghost" size="sm" onClick={clearFilters} className="h-9 text-[13px]">
-              Clear filters
-            </Button>
-          )}
-        </div>
-        {filtersState === "error" && (
-          <p role="alert" className="mt-2 flex items-center gap-2 text-[12.5px] text-destructive">
-            Unable to load your institutions, courses and batches.
-            <button type="button" onClick={loadFilters} className="font-medium underline hover:text-[#DE896A]">
-              Retry
-            </button>
-          </p>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,70fr)_minmax(0,30fr)]">
-        {/* ---- Calendar ---- */}
-        <section aria-label="Calendar" className="min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E5E7EB] px-4 py-3">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => step(-1)}
-                aria-label={view === "month" ? "Previous month" : "Previous week"}
-                className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:bg-[#FDF3F0] hover:text-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => step(1)}
-                aria-label={view === "month" ? "Next month" : "Next week"}
-                className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:bg-[#FDF3F0] hover:text-[#DE896A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <h2 className="ml-2 text-[16px] font-semibold leading-6 text-[#142B49]" aria-live="polite">
-                {rangeLabel}
-              </h2>
+      {/* One workspace: filters, calendar | agenda, legend */}
+      <div className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+        {/* Filters: Institution -> Course -> Batch */}
+        <div className="border-b border-[#E5E7EB] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="w-full sm:w-[230px]" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
+              <DropdownSelect
+                className={selectClass}
+                aria-label="Filter by institution"
+                disabled={filtersState !== "ready"}
+                value={institutionId}
+                onValueChange={onInstitution}
+                placeholder="All institutions"
+                options={[{ value: ALL, label: "All institutions" }, ...institutionOptions]}
+              />
             </div>
-            <div role="group" aria-label="Calendar view" className="inline-flex h-9 overflow-hidden rounded-[6px] border border-[#E5E7EB]">
-              {(["month", "week"] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={view === v}
-                  onClick={() => switchView(v)}
-                  className={cn(
-                    "px-3.5 text-[13px] font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]",
-                    view === v ? "bg-[#DE896A] text-white" : "bg-white text-[#64748B] hover:bg-[#FDF3F0]"
-                  )}
-                >
-                  {v}
-                </button>
-              ))}
+            <div className="w-full sm:w-[210px]" title={courseOptions.find((o) => o.value === courseId)?.label}>
+              <DropdownSelect
+                className={selectClass}
+                aria-label="Filter by course"
+                disabled={filtersState !== "ready"}
+                value={courseId}
+                onValueChange={onCourse}
+                placeholder="All courses"
+                options={[{ value: ALL, label: "All courses" }, ...courseOptions]}
+              />
             </div>
-          </div>
-
-          {error ? (
-            <div role="alert" className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center">
-              <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-              <p className="text-[13px] font-medium text-destructive">{error}</p>
-              <Button variant="outline" size="sm" onClick={refresh}>
-                Retry
-              </Button>
+            <div className="w-full sm:w-[230px]" title={batchOptions.find((o) => o.value === batchId)?.label}>
+              <DropdownSelect
+                className={selectClass}
+                aria-label="Filter by batch"
+                disabled={filtersState !== "ready"}
+                value={batchId}
+                onValueChange={setBatchId}
+                placeholder="All batches"
+                options={[{ value: ALL, label: "All batches" }, ...batchOptions]}
+              />
             </div>
-          ) : (
-            <div aria-busy={loading} className="relative">
-              {view === "month" ? (
-                <>
-                  <div className="grid grid-cols-7 border-b border-[#E5E7EB] bg-[#F8FAFC]" role="row">
-                    {WEEKDAYS.map((d) => (
-                      <div key={d} role="columnheader" className="px-2 py-2 text-center text-[11.5px] font-medium uppercase tracking-wide text-[#64748B]">
-                        {d}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-7" role="grid" aria-label={rangeLabel}>
-                    {range.days.map((day, i) => (
-                      <DayCell
-                        key={toYmd(day)}
-                        day={day}
-                        sessions={byDate.get(toYmd(day)) ?? []}
-                        inMonth={day.getMonth() === anchor.getMonth()}
-                        isToday={toYmd(day) === today}
-                        isSelected={toYmd(day) === selected}
-                        canCreate={toYmd(day) >= today}
-                        lastRow={i >= range.days.length - 7}
-                        onSelect={() => setSelected(toYmd(day))}
-                        onOpen={(s) => {
-                          setSelected(s.sessionDate);
-                          setDetailId(s.id);
-                        }}
-                        onCreate={() => router.push(createPath(toYmd(day)))}
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <WeekGrid
-                  days={range.days}
-                  byDate={byDate}
-                  today={today}
-                  selected={selected}
-                  onSelect={setSelected}
-                  onOpen={(s) => setDetailId(s.id)}
-                  onCreateAt={(ymd, time) => router.push(createPath(ymd, time))}
-                />
-              )}
-              {loading && (
-                <div className="absolute inset-0 flex items-start justify-center bg-white/60 pt-24" role="status" aria-label="Loading sessions">
-                  <Skeleton className="h-5 w-32" />
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E5E7EB] px-4 py-2.5 text-[12px] text-[#64748B]">
-            {(Object.keys(PHASE_STYLES) as Array<keyof typeof PHASE_STYLES>).map((k) => (
-              <span key={k} className="inline-flex items-center gap-1.5">
-                <span className={cn("h-2.5 w-2.5 rounded-[3px]", PHASE_STYLES[k].bar)} aria-hidden="true" />
-                {PHASE_STYLES[k].label}
-              </span>
-            ))}
-          </div>
-        </section>
-
-        {/* ---- Daily schedule ---- */}
-        <section aria-label="Daily schedule" className="flex min-w-0 flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white lg:sticky lg:top-4 lg:max-h-[calc(100dvh-7rem)]">
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-2.5">
-            <div className="min-w-0">
-              <h2 className="truncate text-[15px] font-semibold leading-5 text-[#142B49]">{selectedHeading}</h2>
-              <p className="text-[12px] text-[#64748B]">
-                {loading ? "Loading…" : `${daySessions.length} ${daySessions.length === 1 ? "session" : "sessions"}`}
-              </p>
-            </div>
-            {canCreateOnSelected && (
-              <Button asChild size="sm" variant="outline" className="shrink-0 gap-1">
-                <Link href={createPath(selected)}>
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add session
-                </Link>
+            {hasFilters && (
+              <Button type="button" variant="ghost" onClick={clearFilters} className="px-3 form-reveal">
+                Clear filters
               </Button>
             )}
           </div>
+          {filtersState === "error" && (
+            <p role="alert" className="form-reveal mt-2 flex items-center gap-2 text-[13px] text-destructive">
+              Unable to load your institutions, courses and batches.
+              <button type="button" onClick={loadFilters} className="font-medium underline hover:text-[#DE896A]">
+                Retry
+              </button>
+            </p>
+          )}
+        </div>
 
-          <div className="flex-1 overflow-y-auto p-3">
-            {loading && !loaded ? (
-              <div className="space-y-2.5" aria-busy="true">
-                {[1, 2].map((i) => (
-                  <Skeleton key={i} className="h-[104px] w-full rounded-[6px]" />
+        <div
+          ref={workspaceRef}
+          className="grid items-start"
+          style={sideBySide ? { gridTemplateColumns: "minmax(0,1fr) clamp(300px,28%,380px)" } : undefined}
+        >
+          {/* ---- Calendar ---- */}
+          <section aria-label="Calendar" className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E5E7EB] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => step(-1)}
+                    aria-label={view === "month" ? "Previous month" : "Previous week"}
+                    className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F8FAFC] hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 max-sm:h-11 max-sm:w-11"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => step(1)}
+                    aria-label={view === "month" ? "Next month" : "Next week"}
+                    className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F8FAFC] hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 max-sm:h-11 max-sm:w-11"
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                <h2 className="ml-1 min-w-0 text-[18px] font-semibold leading-7 tracking-tight text-[#142B49]" aria-live="polite">
+                  {rangeLabel}
+                </h2>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Calendar view"
+                className="relative inline-flex h-9 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0.5 top-0.5 h-[30px] w-[72px] rounded-[4px] bg-white shadow-xs ring-1 ring-[#E5E7EB] transition-transform duration-150 ease-out motion-reduce:transition-none"
+                  style={{ transform: `translateX(${view === "month" ? 0 : 72}px)` }}
+                />
+                {(["month", "week"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={view === v}
+                    onClick={() => switchView(v)}
+                    className={cn(
+                      "relative z-10 w-[72px] rounded-[4px] text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                      view === v ? "text-[#8C4438]" : "text-[#64748B] hover:text-[#142B49]"
+                    )}
+                  >
+                    {v}
+                  </button>
                 ))}
               </div>
-            ) : error ? (
-              <p className="py-6 text-center text-[13px] text-[#64748B]">The schedule couldn’t be loaded.</p>
-            ) : daySessions.length === 0 ? (
-              <div className="flex items-center gap-3 rounded-[6px] bg-[#F8FAFC] px-3.5 py-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
-                  <CalendarDays className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-[#142B49]">
+            </div>
+
+            {error ? (
+              <div role="alert" className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center">
+                <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
+                <p className="text-[13px] font-medium text-destructive">{error}</p>
+                <Button variant="outline" size="sm" onClick={refresh}>
+                  Retry
+                </Button>
+              </div>
+            ) : (
+              <div aria-busy={loading} className="relative">
+                <div key={`${view}-${range.start}`} className={motionClass}>
+                  {view === "month" ? (
+                    <>
+                      <div className="grid grid-cols-7 border-b border-[#E5E7EB] bg-[#F8FAFC]" role="row">
+                        {WEEKDAYS.map((d, i) => (
+                          <div
+                            key={d}
+                            role="columnheader"
+                            className={cn(
+                              "px-2 py-2 text-center text-[12px] font-medium uppercase tracking-wide",
+                              i === 0 || i === 6 ? "text-[#94A3B8]" : "text-[#64748B]"
+                            )}
+                          >
+                            <span className="sm:hidden">{d.slice(0, 1)}</span>
+                            <span className="max-sm:hidden">{d}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-7" role="grid" aria-label={rangeLabel}>
+                        {range.days.map((day, i) => (
+                          <DayCell
+                            key={toYmd(day)}
+                            day={day}
+                            sessions={byDate.get(toYmd(day)) ?? []}
+                            inMonth={day.getMonth() === anchor.getMonth()}
+                            isToday={toYmd(day) === today}
+                            isSelected={toYmd(day) === selected}
+                            isWeekend={day.getDay() === 0 || day.getDay() === 6}
+                            canCreate={toYmd(day) >= today}
+                            lastRow={i >= range.days.length - 7}
+                            onSelect={() => setSelected(toYmd(day))}
+                            onOpen={(s) => {
+                              setSelected(s.sessionDate);
+                              setDetailId(s.id);
+                            }}
+                            onCreate={() => router.push(createPath(toYmd(day)))}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <WeekGrid
+                      days={range.days}
+                      byDate={byDate}
+                      today={today}
+                      selected={selected}
+                      onSelect={setSelected}
+                      onOpen={(s) => setDetailId(s.id)}
+                      onCreateAt={(ymd, time) => router.push(createPath(ymd, time))}
+                    />
+                  )}
+                </div>
+                {loading && (
+                  <div className="absolute inset-0 flex items-start justify-center bg-white/60 pt-24" role="status" aria-label="Loading sessions">
+                    <Skeleton className="h-5 w-32" />
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* ---- Daily agenda ---- */}
+          <section
+            aria-label="Daily schedule"
+            className={cn("flex min-w-0 flex-col bg-white", sideBySide ? "border-l border-[#E5E7EB]" : "border-t border-[#E5E7EB]")}
+          >
+            <div className="flex shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-[#F1F5F9] px-4 py-3.5">
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="text-[12px] font-medium uppercase tracking-wide text-[#8C4438]">{selectedWeekday}</p>
+                <h2 className="break-words text-[16px] font-semibold leading-6 text-[#142B49]">{selectedLong}</h2>
+                <p className="mt-0.5 text-[13px] text-[#64748B]" aria-live="polite">
+                  {loading ? "Loading…" : `${daySessions.length} ${daySessions.length === 1 ? "session" : "sessions"}`}
+                </p>
+              </div>
+              {canCreateOnSelected && (
+                <Button asChild variant="outline" className="shrink-0 gap-1.5 px-3 active:translate-y-px motion-reduce:active:translate-y-0">
+                  <Link href={createPath(selected)}>
+                    <Plus className="h-4 w-4" aria-hidden="true" /> Add session
+                  </Link>
+                </Button>
+              )}
+            </div>
+
+            <div key={selected} className={cn("form-reveal p-3", sideBySide && "max-h-[640px] overflow-y-auto")}>
+              {loading && !loaded ? (
+                <div className="space-y-2.5" aria-busy="true">
+                  {[1, 2].map((i) => (
+                    <Skeleton key={i} className="h-[84px] w-full rounded-[6px]" />
+                  ))}
+                </div>
+              ) : error ? (
+                <p className="py-6 text-center text-[13px] text-[#64748B]">The schedule couldn’t be loaded.</p>
+              ) : daySessions.length === 0 ? (
+                <div className="flex flex-col items-center gap-1 px-3 py-8 text-center">
+                  <span className="mb-1.5 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
+                    <CalendarDays className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
+                  </span>
+                  <p className="text-[14px] font-semibold text-[#142B49]">
                     {dayTotal > 0 ? "No sessions match your filters" : "No sessions scheduled"}
                   </p>
-                  <p className="text-[12px] text-[#64748B]">
+                  <p className="max-w-[240px] text-[13px] leading-5 text-[#64748B]">
                     {dayTotal > 0
                       ? `${dayTotal} ${dayTotal === 1 ? "session is" : "sessions are"} hidden by the filters above.`
                       : "Nothing is planned for this day."}
                   </p>
                 </div>
-              </div>
-            ) : (
-              <ul className="space-y-2.5">
-                {daySessions.map((s) => (
-                  <SessionCard key={s.id} s={s} onView={() => setDetailId(s.id)} onCancel={() => void handleCancel(s)} />
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
+              ) : (
+                <ul className="space-y-2">
+                  {daySessions.map((s, i) => (
+                    <AgendaItem
+                      key={s.id}
+                      s={s}
+                      index={i}
+                      onView={() => setDetailId(s.id)}
+                      onCancel={() => void handleCancel(s)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Legend */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E5E7EB] bg-[#FCFCFD] px-4 py-2.5 text-[12.5px] text-[#64748B]">
+          {(Object.keys(PHASE_STYLES) as Array<keyof typeof PHASE_STYLES>).map((k) => (
+            <span key={k} className="inline-flex items-center gap-1.5">
+              <span className={cn("h-2.5 w-2.5 rounded-full", PHASE_STYLES[k].bar)} aria-hidden="true" />
+              {PHASE_STYLES[k].label}
+            </span>
+          ))}
+        </div>
       </div>
 
       <SessionDetailDialog
@@ -530,8 +590,8 @@ function Chip({ s, onOpen }: { s: CalendarSession; onOpen: (s: CalendarSession) 
       }}
       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
       className={cn(
-        "flex w-full min-w-0 items-center gap-1 rounded-[4px] border px-1.5 py-[3px] text-left text-[11.5px] leading-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-        PHASE_STYLES[s.phase].chip
+        "flex w-full min-w-0 items-center gap-1 rounded-[6px] border-l-[3px] px-1.5 py-[3px] text-left text-[12px] leading-4 transition-[background-color,transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-[0_2px_6px_rgba(20,43,73,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        PHASE_STYLES[s.phase].event
       )}
     >
       <span className="shrink-0 font-semibold tabular-nums">{formatTime12(s.startTime).replace(":00", "")}</span>
@@ -546,6 +606,7 @@ function DayCell({
   inMonth,
   isToday,
   isSelected,
+  isWeekend,
   canCreate,
   lastRow,
   onSelect,
@@ -557,6 +618,7 @@ function DayCell({
   inMonth: boolean;
   isToday: boolean;
   isSelected: boolean;
+  isWeekend: boolean;
   canCreate: boolean;
   lastRow: boolean;
   onSelect: () => void;
@@ -571,10 +633,9 @@ function DayCell({
       aria-selected={isSelected}
       onClick={onSelect}
       className={cn(
-        "group relative flex min-h-[64px] cursor-pointer flex-col gap-1 border-b border-r border-[#EEF0F3] p-1.5 transition-colors sm:min-h-[104px] [&:nth-child(7n)]:border-r-0",
+        "group relative flex min-h-[64px] cursor-pointer flex-col gap-1 border-b border-r border-[#F1F5F9] p-1.5 transition-colors duration-150 motion-reduce:transition-none sm:min-h-[100px] [&:nth-child(7n)]:border-r-0",
         lastRow && "border-b-0",
-        inMonth ? "bg-white" : "bg-[#FAFAFB]",
-        isSelected ? "bg-[#FDF3F0] ring-1 ring-inset ring-[#DE896A]" : "hover:bg-[#FDF8F6]"
+        isSelected ? "bg-[#FDF6F3]" : inMonth ? (isWeekend ? "bg-[#FCFCFD] hover:bg-[#F8FAFC]" : "bg-white hover:bg-[#F8FAFC]") : "bg-[#FAFAFB] hover:bg-[#F8FAFC]"
       )}
     >
       <div className="flex items-center justify-between">
@@ -587,8 +648,14 @@ function DayCell({
           aria-label={`${format(day, "EEEE, d MMMM yyyy")}, ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}`}
           aria-current={isToday ? "date" : undefined}
           className={cn(
-            "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12.5px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-            isToday ? "bg-[#DE896A] font-semibold text-white" : inMonth ? "font-medium text-[#142B49]" : "text-[#94A3B8]"
+            "flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-[13px] tabular-nums transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none max-sm:h-8 max-sm:min-w-8",
+            isToday
+              ? "bg-[#DE896A] font-semibold text-white"
+              : isSelected
+                ? "font-semibold text-[#8C4438] ring-1 ring-[#DE896A]/50"
+                : inMonth
+                  ? "font-medium text-[#142B49]"
+                  : "text-[#94A3B8]"
           )}
         >
           {format(day, "d")}
@@ -601,9 +668,9 @@ function DayCell({
               onCreate();
             }}
             aria-label={`Create session on ${format(day, "d MMMM")}`}
-            className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[#64748B] opacity-0 transition-opacity hover:bg-white hover:text-[#DE896A] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] group-hover:opacity-100 max-sm:hidden"
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#64748B] opacity-0 transition-opacity duration-150 hover:bg-white hover:text-[#8C4438] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] group-hover:opacity-100 [@media(hover:none)]:opacity-100 max-sm:hidden"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
       </div>
@@ -618,7 +685,7 @@ function DayCell({
               e.stopPropagation();
               onSelect();
             }}
-            className="w-fit rounded-[4px] px-1 text-left text-[11.5px] font-medium text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+            className="w-fit rounded-[4px] px-1 text-left text-[12px] font-medium text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
           >
             +{more} more
           </button>
@@ -635,75 +702,75 @@ function DayCell({
   );
 }
 
-function SessionCard({ s, onView, onCancel }: { s: CalendarSession; onView: () => void; onCancel: () => void }) {
+/** Compact chronological agenda entry: time rail, status accent, title, scope and the same actions as before. */
+function AgendaItem({ s, index, onView, onCancel }: { s: CalendarSession; index: number; onView: () => void; onCancel: () => void }) {
   const phase = PHASE_STYLES[s.phase];
   return (
-    <li className="flex overflow-hidden rounded-[6px] border border-[#E5E7EB] bg-white transition-colors hover:border-[#DE896A]/50">
+    <li
+      style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}
+      className="form-reveal flex overflow-hidden rounded-[6px] border border-[#E5E7EB] bg-white transition-[border-color,box-shadow] duration-150 hover:border-[#CBD5E1] hover:shadow-[0_2px_8px_rgba(20,43,73,0.06)] motion-reduce:transition-none"
+    >
       <span className={cn("w-1 shrink-0", phase.bar)} aria-hidden="true" />
-      <div className="min-w-0 flex-1 p-3">
+      <div className="min-w-0 flex-1 px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold tabular-nums text-[#142B49]">
+          <span className="inline-flex items-center gap-1 text-[13px] font-semibold tabular-nums text-[#142B49]">
             <Clock className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
             {timeRange(s)}
           </span>
-          <span className={cn("inline-flex h-5 items-center rounded-[6px] border px-1.5 text-[11px] font-medium", phase.badge)}>{phase.label}</span>
+          <span className={cn("inline-flex h-5 items-center rounded-[4px] border px-1.5 text-[11.5px] font-medium", phase.badge)}>{phase.label}</span>
           <span
             className={cn(
-              "inline-flex h-5 items-center rounded-[6px] px-1.5 text-[11px] font-medium",
+              "inline-flex h-5 items-center rounded-[4px] px-1.5 text-[11.5px] font-medium",
               s.source === "SELF" ? "bg-[#FDF3F0] text-[#8C4438]" : s.source === "ADMIN" ? "bg-[#EEF2FF] text-[#3730A3]" : "bg-[#F1F5F9] text-[#475569]"
             )}
           >
             {s.source === "SELF" ? "You" : s.source === "ADMIN" ? "Admin" : "Trainer"}
           </span>
         </div>
-        <h3 className={cn("mt-1 break-words text-[13.5px] font-semibold leading-5 text-[#142B49]", s.phase === "CANCELLED" && "line-through decoration-[#991B1B]/40")}>{s.title}</h3>
-        <dl className="mt-1.5 space-y-0.5 text-[12px] text-[#64748B]">
-          <div className="flex items-center gap-1.5">
-            <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <dd className="truncate">{s.institutionName}</dd>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <dd className="truncate">{s.courseName}</dd>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <dd className="truncate">
-              {s.batchName}
+        <h3 className={cn("mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]", s.phase === "CANCELLED" && "line-through decoration-[#991B1B]/40")}>{s.title}</h3>
+        <dl className="mt-1 space-y-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
+          <div className="flex items-start gap-1.5">
+            <Users className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <dd className="min-w-0 break-words">
+              <span className="font-medium text-[#475569]">{s.batchName}</span>
               {s.groupSize > 1 && <span className="ml-1 text-[#8C4438]">· shared with {s.groupSize - 1} more</span>}
             </dd>
           </div>
-          <div className="flex items-center gap-1.5">
-            <UserRound className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <dd className={cn("truncate", s.source === "SELF" ? "font-medium text-[#8C4438]" : undefined)}>{sourceLabel(s)}</dd>
+          <div className="flex items-start gap-1.5">
+            <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <dd className="min-w-0 break-words">{s.institutionName}</dd>
+          </div>
+          <div className="flex items-start gap-1.5">
+            <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <dd className="min-w-0 break-words">{s.courseName}</dd>
+          </div>
+          <div className="flex items-start gap-1.5">
+            <UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <dd className={cn("min-w-0 break-words", s.source === "SELF" ? "font-medium text-[#8C4438]" : undefined)}>{sourceLabel(s)}</dd>
           </div>
         </dl>
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="outline" size="sm" className="h-8 px-2.5 text-[12.5px]" onClick={onView}>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Button type="button" variant="outline" size="sm" className="px-2.5" onClick={onView}>
             View
           </Button>
           {s.canEdit && (
-            <Button asChild variant="outline" size="sm" className="h-8 px-2.5 text-[12.5px]">
+            <Button asChild variant="outline" size="sm" className="px-2.5">
               <Link href={editPath(s.id)}>Edit</Link>
             </Button>
           )}
           {s.canCancel && (
-            <Button type="button" variant="ghost" size="sm" className="h-8 px-2.5 text-[12.5px] text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C]" onClick={onCancel}>
+            <Button type="button" variant="ghost" size="sm" className="px-2.5 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C]" onClick={onCancel}>
               Cancel
             </Button>
           )}
           {s.meetingLink && s.phase !== "CANCELLED" && s.phase !== "ENDED" && (
-            <Button asChild size="sm" className="ml-auto h-8 gap-1 px-2.5 text-[12.5px]">
+            <Button asChild size="sm" className="ml-auto gap-1 px-2.5">
               <a href={s.meetingLink} target="_blank" rel="noopener noreferrer">
                 <Video className="h-3.5 w-3.5" aria-hidden="true" /> Join
               </a>
             </Button>
           )}
-          {s.venue && (
-            <span className="ml-auto inline-flex items-center gap-1 text-[12px] text-[#64748B]">
-              {s.venue}
-            </span>
-          )}
+          {s.venue && <span className="ml-auto inline-flex items-center gap-1 text-[12.5px] text-[#64748B]">{s.venue}</span>}
         </div>
       </div>
     </li>

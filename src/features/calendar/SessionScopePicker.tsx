@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { AlertTriangle } from "lucide-react";
-import { Field } from "@/components/forms/Field";
+import { FormField } from "@/components/forms/FormField";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/MultiSelect";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { cleanDisplayString } from "@/lib/utils";
@@ -116,8 +116,8 @@ export function SessionScopePicker({
   }, [selected]);
 
   return (
-    <div className="space-y-3.5">
-      <Field id="scope-institutions" label="Institutions">
+    <div className="space-y-4">
+      <FormField id="scope-institutions" label="Institutions">
         {(p) => (
           <MultiSelect
             id={p.id}
@@ -142,9 +142,9 @@ export function SessionScopePicker({
             }}
           />
         )}
-      </Field>
+      </FormField>
 
-      <Field id="scope-course" label="Course" required error={errors?.courseId}>
+      <FormField id="scope-course" label="Course" required error={errors?.courseId}>
         {(p) => (
           <SearchableSelect
             id={p.id}
@@ -158,9 +158,9 @@ export function SessionScopePicker({
             onValueChange={(courseId) => onChange({ ...value, courseId, batchIds: [] })}
           />
         )}
-      </Field>
+      </FormField>
 
-      <Field id="scope-batches" label="Batches" required error={errors?.batchIds}>
+      <FormField id="scope-batches" label="Batches" required error={errors?.batchIds}>
         {(p) => (
           <MultiSelect
             id={p.id}
@@ -177,17 +177,17 @@ export function SessionScopePicker({
             onChange={(batchIds) => onChange({ ...value, batchIds })}
           />
         )}
-      </Field>
+      </FormField>
 
       {value.courseId && (
         <div className="space-y-2" aria-live="polite">
           {selected.length > 0 ? (
-            <div className="rounded-[6px] border border-[#E5E7EB] bg-[#FDF8F6] px-3 py-2.5">
-              <p className="text-[13px] font-medium text-[#142B49]">
+            <div className="form-reveal rounded-[6px] bg-[#F8FAFC] px-3 py-2.5">
+              <p className="text-[13px] font-medium tabular-nums text-[#142B49]">
                 {selectedInstitutions} {selectedInstitutions === 1 ? "institution" : "institutions"} · {selected.length}{" "}
                 {selected.length === 1 ? "batch" : "batches"} selected
               </p>
-              <ul className="mt-1.5 space-y-0.5 text-[12px] text-[#64748B]">
+              <ul className="mt-1.5 space-y-0.5 text-[12.5px] leading-5 text-[#64748B]">
                 {breakdown.map(([institution, names]) => (
                   <li key={institution} className="break-words">
                     <span className="font-medium text-[#142B49]">{institution}:</span> {names.join(", ")}
@@ -196,7 +196,7 @@ export function SessionScopePicker({
               </ul>
             </div>
           ) : eligibleCount > 0 ? (
-            <p className="text-[12.5px] text-[#64748B]">
+            <p className="form-reveal text-[13px] text-[#64748B]">
               {eligibleCount} {eligibleCount === 1 ? "batch is" : "batches are"} open for scheduling.
             </p>
           ) : null}
@@ -204,25 +204,30 @@ export function SessionScopePicker({
           {blocked.length > 0 && (
             <div
               role={eligibleCount === 0 ? "alert" : "note"}
-              className="flex gap-2 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[12.5px] text-[#92400E]"
+              className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-medium">
                   {eligibleCount === 0
-                    ? "No batch here can receive a new session."
+                    ? "Session creation is unavailable: no batch here can receive a new session."
                     : `${blocked.length} ${blocked.length === 1 ? "batch is" : "batches are"} unavailable for this date.`}
                 </p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-1.5 divide-y divide-[#FDE68A]/70">
                   {blocked.map((o) => (
-                    <li key={o.value} className="break-words">
+                    <li key={o.value} className="break-words py-1.5 first:pt-0 last:pb-0 text-[12.5px] leading-5">
                       <span className="font-medium">
                         {o.group} · {o.label}
-                      </span>{" "}
-                      — {o.description?.replace("Unavailable: ", "")}
+                      </span>
+                      <span className="block text-[#92400E]/90">{o.description?.replace("Unavailable: ", "")}</span>
                     </li>
                   ))}
                 </ul>
+                {eligibleCount === 0 && (
+                  <p className="mt-1.5 text-[12.5px] leading-5">
+                    Pick another date, or ask an administrator to extend the batch.
+                  </p>
+                )}
               </div>
             </div>
           )}

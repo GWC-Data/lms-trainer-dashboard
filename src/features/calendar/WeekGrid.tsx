@@ -147,15 +147,15 @@ export function WeekGrid({
                 aria-current={isToday ? "date" : undefined}
                 aria-pressed={ymd === selected}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 border-l border-[#EEF0F3] py-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]",
-                  ymd === selected && "bg-[#FDF3F0]"
+                  "flex flex-col items-center gap-0.5 border-l border-[#F1F5F9] py-2 text-center transition-colors duration-150 hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                  ymd === selected && "bg-[#FDF6F3] hover:bg-[#FDF6F3]"
                 )}
               >
                 <span className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">{format(day, "EEE")}</span>
                 <span
                   className={cn(
                     "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-semibold tabular-nums",
-                    isToday ? "bg-[#DE896A] text-white" : "text-[#142B49]"
+                    isToday ? "bg-[#DE896A] text-white" : ymd === selected ? "text-[#8C4438] ring-1 ring-[#DE896A]/50" : "text-[#142B49]"
                   )}
                 >
                   {format(day, "d")}
@@ -171,7 +171,7 @@ export function WeekGrid({
               {hours.map((h, i) => (
                 <span
                   key={h}
-                  className="absolute right-2 -translate-y-1/2 text-[10.5px] tabular-nums text-[#64748B]"
+                  className="absolute right-2 -translate-y-1/2 text-[11px] tabular-nums text-[#64748B]"
                   style={{ top: i * HOUR_H, display: i === 0 ? "none" : undefined }}
                 >
                   {hourLabel(h)}
@@ -199,17 +199,17 @@ export function WeekGrid({
                     onCreateAt(ymd, hhmm(Math.min(minutes, 23 * 60 + 30)));
                   }}
                   className={cn(
-                    "relative border-l border-[#EEF0F3]",
+                    "relative border-l border-[#F1F5F9] transition-colors duration-150 motion-reduce:transition-none",
                     canCreate ? "cursor-pointer" : "cursor-default",
-                    isToday ? "bg-[#FDF3F0]/70" : ymd === selected ? "bg-[#FDF8F6]" : "bg-white",
-                    canCreate && "hover:bg-[#FDF8F6]"
+                    ymd === selected ? "bg-[#FDF6F3]" : isToday ? "bg-[#FFFAF8]" : "bg-white",
+                    canCreate && "hover:bg-[#F8FAFC]"
                   )}
                 >
                   {hours.map((h, i) => (
                     <span
                       key={h}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 border-t border-[#EEF0F3]"
+                      className="pointer-events-none absolute inset-x-0 border-t border-[#F1F5F9]"
                       style={{ top: i * HOUR_H, display: i === 0 ? "none" : undefined }}
                     />
                   ))}
@@ -224,8 +224,8 @@ export function WeekGrid({
                       }}
                       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
                       className={cn(
-                        "absolute overflow-hidden rounded-[6px] border px-1.5 py-1 text-left text-[11.5px] leading-[15px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
-                        PHASE_STYLES[s.phase].chip
+                        "form-reveal absolute overflow-hidden rounded-[6px] border-l-[3px] px-1.5 py-1 text-left text-[12px] leading-[15px] transition-[background-color,box-shadow] duration-150 hover:z-10 hover:shadow-[0_3px_10px_rgba(20,43,73,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                        PHASE_STYLES[s.phase].event
                       )}
                       style={{
                         top: Math.max(0, top) + 1,
@@ -242,10 +242,10 @@ export function WeekGrid({
                   {showNow && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 z-10 h-px bg-[#DE896A]"
+                      className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-[#DE896A]"
                       style={{ top: ((nowMin! - origin) / 60) * HOUR_H }}
                     >
-                      <span className="absolute -left-1 -top-[3px] h-[7px] w-[7px] rounded-full bg-[#DE896A]" />
+                      <span className="absolute -left-1 -top-[3px] h-2 w-2 rounded-full bg-[#DE896A] ring-2 ring-white" />
                     </span>
                   )}
                 </div>
