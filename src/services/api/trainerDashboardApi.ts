@@ -180,7 +180,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
       id: String(b.id ?? ""),
       name: cleanDisplayString(String(b.name ?? "Batch")),
       code: b.code ? String(b.code) : undefined,
-      status: String(b.status ?? "ACTIVE").toUpperCase(),
+      status: String(b.effectiveStatus ?? b.status ?? "ACTIVE").toUpperCase(),
       courseId: String(b.courseId ?? ""),
       courseName: cleanDisplayString(String(b.courseName ?? b.code ?? "Course")),
       institutionId: String(b.institutionId ?? b.institutionName ?? ""),
