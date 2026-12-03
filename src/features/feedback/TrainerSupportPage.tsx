@@ -7,8 +7,8 @@ import FeedbackReceivedPage from "./FeedbackReceivedPage";
 /** Trainer feedback: anonymous learner ratings and feedback for completed course deliveries. */
 const TrainerSupportPage: React.FC = () => {
   return (
-    <div className="flex flex-col gap-3.5 lg:h-[calc(100dvh-80px)] lg:min-h-[460px]">
-      <PageHeader title="Feedback" />
+    <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
+      <PageHeader title="Feedback" subtitle="Anonymous ratings and comments from learners in your completed course deliveries." />
       <FeedbackReceivedPage />
     </div>
   );

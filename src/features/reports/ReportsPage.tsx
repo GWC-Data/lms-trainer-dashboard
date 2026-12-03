@@ -271,13 +271,13 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-3 sm:space-y-4">
       <PageHeader
         title="Reports"
         subtitle="Track assessment results, trainee progress, attendance, and certificate issuance."
       />
 
-      <Tabs value={active} onValueChange={setTab} className="space-y-4">
+      <Tabs value={active} onValueChange={setTab} className="min-w-0 space-y-3 sm:space-y-4">
         <div className="border-b border-[#E5E7EB]">
           <TabsList
             aria-label="Report sections"
@@ -287,7 +287,7 @@ export default function ReportsPage() {
               <TabsTrigger
                 key={t.id}
                 value={t.id}
-                className="h-10 rounded-none border-b-2 border-transparent px-4 py-0 text-[13px] font-medium text-[#64748B] hover:text-[#142B49] data-[state=active]:border-[#DE896A] data-[state=active]:text-[#142B49]"
+                className="h-11 rounded-none border-b-2 border-transparent px-4 py-0 text-[14px] font-medium text-[#64748B] hover:text-[#142B49] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]/50 data-[state=active]:border-[#DE896A] data-[state=active]:text-[#142B49] sm:h-10 sm:text-[13px]"
               >
                 {t.label}
               </TabsTrigger>
@@ -296,7 +296,7 @@ export default function ReportsPage() {
         </div>
 
         {has("assessment:read") && (
-          <TabsContent value="submissions" className="mt-0">
+          <TabsContent value="submissions" className="tab-fade mt-0">
             <QuizReportPanel
               batches={batches}
               batchesLoaded={batchesLoaded}
@@ -310,7 +310,7 @@ export default function ReportsPage() {
         )}
 
         {has("assessment:read") && (
-          <TabsContent value="assignments" className="mt-0">
+          <TabsContent value="assignments" className="tab-fade mt-0">
             <AssignmentReportPanel
               batches={batches}
               batchesLoaded={batchesLoaded}
@@ -322,7 +322,7 @@ export default function ReportsPage() {
         )}
 
         {has("trainee:read") && (
-          <TabsContent value="progress" className="mt-0">
+          <TabsContent value="progress" className="tab-fade mt-0">
             <ProgressReportPanel
               batches={batches}
               batchesLoaded={batchesLoaded}
@@ -334,7 +334,7 @@ export default function ReportsPage() {
         )}
 
         {has("attendance:read") && (
-          <TabsContent value="attendance" className="mt-0 space-y-3.5">
+          <TabsContent value="attendance" className="tab-fade mt-0 space-y-3.5">
             <ReportFilterCard
               ariaLabel="Attendance report selection"
               hint={
@@ -494,7 +494,7 @@ export default function ReportsPage() {
         )}
 
         {has("certificate:read") && (
-          <TabsContent value="certificates" className="mt-0">
+          <TabsContent value="certificates" className="tab-fade mt-0">
             <CertificatesReportPanel
               batches={batches}
               batchesLoaded={batchesLoaded}

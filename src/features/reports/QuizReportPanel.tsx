@@ -517,7 +517,7 @@ export function QuizReportPanel({
           id="quiz-report-search"
           type="search"
           placeholder="Search trainee or registration no."
-          className="h-9 text-[13px]"
+          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
           disabled={!batchEff}
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
@@ -529,7 +529,7 @@ export function QuizReportPanel({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-9 text-[13px]"
+            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
             onClick={() => {
               setSearchInput("");
               setTerm("");
@@ -545,7 +545,7 @@ export function QuizReportPanel({
               type="button"
               variant="outline"
               size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB]"
+              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
               onClick={() => setTick((n) => n + 1)}
               disabled={!batchEff || loading}
               aria-label="Refresh quiz report"
@@ -621,7 +621,7 @@ export function QuizReportPanel({
           >
             <DropdownSelect
               id="quiz-quiz"
-              className="h-9 text-[13px]"
+              className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff || state.quizzes.length === 0}
               value={quizEff}
               onValueChange={setQuizId}
@@ -644,7 +644,7 @@ export function QuizReportPanel({
           >
             <DropdownSelect
               id="quiz-status"
-              className="h-9 text-[13px]"
+              className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff}
               value={status}
               onValueChange={setStatus}

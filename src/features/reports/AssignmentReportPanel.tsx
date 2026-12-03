@@ -418,7 +418,7 @@ export function AssignmentReportPanel({
           id="asg-report-search"
           type="search"
           placeholder="Search trainee or registration no."
-          className="h-9 text-[13px]"
+          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
           disabled={!batchEff}
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
@@ -430,7 +430,7 @@ export function AssignmentReportPanel({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-9 text-[13px]"
+            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
             onClick={() => {
               setSearchInput("");
               setTerm("");
@@ -446,7 +446,7 @@ export function AssignmentReportPanel({
               type="button"
               variant="outline"
               size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB]"
+              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
               onClick={() => setTick((n) => n + 1)}
               disabled={!batchEff || loading}
               aria-label="Refresh assignment report"
@@ -522,7 +522,7 @@ export function AssignmentReportPanel({
           >
             <DropdownSelect
               id="asg-rep-assignment"
-              className="h-9 text-[13px]"
+              className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff || state.assignments.length === 0}
               value={assignmentEff}
               onValueChange={setAssignmentId}
@@ -545,7 +545,7 @@ export function AssignmentReportPanel({
           >
             <DropdownSelect
               id="asg-rep-status"
-              className="h-9 text-[13px]"
+              className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff}
               value={status}
               onValueChange={setStatus}

@@ -139,11 +139,11 @@ export function ReportFilterField({
   return (
     <div className={cn("min-w-0", className)}>
       {htmlFor ? (
-        <label htmlFor={htmlFor} className="mb-1.5 block text-[12px] font-medium leading-4 text-[#142B49]">
+        <label htmlFor={htmlFor} className="mb-1.5 block text-[13px] font-medium leading-4 text-[#142B49]">
           {label}
         </label>
       ) : (
-        <span className="mb-1.5 block text-[12px] font-medium leading-4 text-[#142B49]">{label}</span>
+        <span className="mb-1.5 block text-[13px] font-medium leading-4 text-[#142B49]">{label}</span>
       )}
       {children}
     </div>
@@ -167,7 +167,7 @@ export function ReportFilterCard({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="rounded-[8px] border border-[#E5E7EB] bg-white p-4"
+      className="form-enter rounded-[8px] border border-[#E5E7EB] bg-white p-3.5 sm:p-4"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end">{children}</div>
       {(hint || actionNote) && (
@@ -241,7 +241,7 @@ export function AcademicScopeFields({
         <div title={activeInstitutionName}>
           <DropdownSelect
             id={`${idPrefix}-institution`}
-            className="h-9 text-[13px]"
+            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
             disabled={institutions.length === 0}
             value={institutionValue}
             onValueChange={(val) => val && onInstitutionChange(val)}
@@ -254,7 +254,7 @@ export function AcademicScopeFields({
       <ReportFilterField htmlFor={`${idPrefix}-course`} label="Course" className={courseWidthClass}>
         <DropdownSelect
           id={`${idPrefix}-course`}
-          className="h-9 text-[13px]"
+          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
           disabled={courses.length === 0}
           value={courseValue}
           onValueChange={(val) => val && onCourseChange(val)}
@@ -266,7 +266,7 @@ export function AcademicScopeFields({
       <ReportFilterField htmlFor={`${idPrefix}-batch`} label={batchLabel} className={batchWidthClass}>
         <DropdownSelect
           id={`${idPrefix}-batch`}
-          className="h-9 text-[13px]"
+          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
           disabled={batches.length === 0}
           value={batchValue}
           onValueChange={(val) => val && onBatchChange(val)}
@@ -307,7 +307,7 @@ export function DownloadReportButton({
         onClick={onClick}
         disabled={disabled || busy}
         isLoading={busy}
-        className="h-9 w-full whitespace-nowrap px-4 text-[13px] font-medium sm:w-auto"
+        className="h-9 w-full whitespace-nowrap rounded-[6px] px-4 text-[14px] font-medium transition-colors duration-150 max-sm:min-h-11 motion-reduce:transition-none sm:w-auto"
       >
         <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
         {busy ? "Preparing..." : label}

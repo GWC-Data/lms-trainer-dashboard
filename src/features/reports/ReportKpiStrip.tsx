@@ -24,36 +24,38 @@ export function ReportKpiStrip({
 }) {
   if (!loading && items.length === 0) return null;
 
+  // Compact two-column grid on phones (an odd last card spans the row), natural columns from 640px.
   const colsClass =
     items.length === 4
-      ? "sm:grid-cols-2 xl:grid-cols-4"
+      ? "grid-cols-2 xl:grid-cols-4"
       : items.length === 3
-      ? "sm:grid-cols-3"
+      ? "grid-cols-2 sm:grid-cols-3 [&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:last-child:nth-child(odd)]:col-span-1"
       : items.length === 2
-      ? "sm:grid-cols-2"
-      : "sm:grid-cols-1";
+      ? "grid-cols-2"
+      : "grid-cols-1";
 
   return (
     <div
       className={cn(
-        "grid grid-cols-1 gap-3",
+        "grid gap-2.5 sm:gap-3",
         compact && "border-b border-[#E5E7EB] bg-[#F8FAFC] p-3",
         colsClass,
         className
       )}
     >
-      {items.map((item) => {
+      {items.map((item, index) => {
         const Icon = item.icon;
         return (
           <div
             key={item.label}
+            style={{ animationDelay: `${index * 40}ms` }}
             className={cn(
-              "flex items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white",
-              compact ? "min-h-[64px] px-3.5 py-2.5" : "min-h-[76px] px-4 py-3.5"
+              "form-enter flex items-center justify-between gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white",
+              compact ? "min-h-[60px] px-3 py-2.5" : "min-h-[64px] px-3.5 py-2.5 sm:px-4"
             )}
           >
             <div className="min-w-0">
-              <p className="truncate text-[12px] font-medium leading-4 text-[#64748B]">
+              <p className="text-[13px] font-medium leading-4 text-[#64748B] [overflow-wrap:anywhere]">
                 {item.label}
               </p>
               {loading ? (
@@ -62,14 +64,14 @@ export function ReportKpiStrip({
                 <p
                   className={cn(
                     "mt-1 font-semibold tabular-nums text-[#142B49]",
-                    compact ? "text-[20px] leading-[24px]" : "text-[22px] leading-[28px]"
+                    "text-[20px] leading-[24px]"
                   )}
                 >
                   {item.value}
                 </p>
               )}
             </div>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#F8FAFC]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#F8FAFC] ring-1 ring-[#EEF0F3]">
               <Icon className={cn("h-4 w-4 stroke-[1.8]", item.iconClass)} aria-hidden="true" />
             </span>
           </div>

@@ -175,7 +175,7 @@ function TableToolbar({
           id={id}
           type="search"
           placeholder={placeholder}
-          className="h-9 text-[13px]"
+          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
           disabled={disabled}
           value={search}
           onChange={(event) => onSearch(event.target.value)}
@@ -189,7 +189,7 @@ function TableToolbar({
               type="button"
               variant="outline"
               size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB]"
+              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
               onClick={onRefresh}
               disabled={disabled || loading}
               aria-label={`Refresh ${caption.toLowerCase()}`}
@@ -489,7 +489,7 @@ export function ProgressReportPanel({
             filters={
               <div className="w-[136px]">
                 <DropdownSelect
-                  className="h-9 text-[13px]"
+                  className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
                   aria-label="Status filter"
                   disabled={!batchEff}
                   value={status}
