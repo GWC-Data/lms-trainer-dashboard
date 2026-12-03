@@ -22,6 +22,7 @@ import { SegmentedTimeInput } from "./SegmentedTimeInput";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { parseApiError, apiErrorMessage } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
@@ -84,7 +85,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   }, [loadTick]);
 
   const usableBatches = useMemo(
-    () => (batches ?? []).filter((b) => String(b.status ?? "").toUpperCase() !== "CANCELLED"),
+    () => (batches ?? []).filter((b) => !isBatchCancelled(b)),
     [batches]
   );
 

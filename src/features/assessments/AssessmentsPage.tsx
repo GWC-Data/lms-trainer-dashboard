@@ -137,6 +137,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [statusFilter, setStatusFilter] = useState("");
 
   const [batches, setBatches] = useState<Row[]>([]);
+  // Filters are derived from the batches, so the list must wait until they are known (see `list` below).
+  const [batchesSettled, setBatchesSettled] = useState(false);
   const [counts, setCounts] = useState<SummaryCounts | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
   const [countsFailed, setCountsFailed] = useState(false);
@@ -172,6 +174,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
       })
       .catch(() => {
         if (!cancelled) setBatches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -188,25 +193,16 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      const [allRes, publishedRes, draftRes] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/assessments", {
-          params: { assessmentType: kind, page: 1, limit: 1 },
-        }),
-        deduplicatedGet<Envelope<Row[]>>("/assessments", {
-          params: { assessmentType: kind, assessmentStatus: "PUBLISHED", page: 1, limit: 1 },
-        }),
-        deduplicatedGet<Envelope<Row[]>>("/assessments", {
-          params: { assessmentType: kind, assessmentStatus: "DRAFT", page: 1, limit: 1 },
-        }),
-      ]);
-      const total = allRes?.pagination?.totalRecords;
-      const published = publishedRes?.pagination?.totalRecords;
-      const draft = draftRes?.pagination?.totalRecords;
-      if (typeof total !== "number" || typeof published !== "number" || typeof draft !== "number") {
+      // One aggregate request: the list endpoint returns collection-wide counts in `meta.summary` on request.
+      const res = await deduplicatedGet<Envelope<Row[]>>("/assessments", {
+        params: { assessmentType: kind, includeSummary: "true", page: 1, limit: 1 },
+      });
+      const summary = (res?.meta?.summary ?? {}) as Partial<SummaryCounts>;
+      if (typeof summary.total !== "number" || typeof summary.published !== "number" || typeof summary.draft !== "number") {
         setCountsFailed(true);
         setCounts(null);
       } else {
-        setCounts({ total, published, draft });
+        setCounts({ total: summary.total, published: summary.published, draft: summary.draft });
       }
     } catch {
       setCountsFailed(true);
@@ -279,7 +275,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     },
     page,
     pageSize,
-    canRead
+    canRead && (!canReadBatches || batchesSettled)
   );
 
   const submissionsPath = submissionsFor

@@ -1,3 +1,206 @@
+/* Orbital loader. Transform/opacity only; every loop is seamless. Sizes come from the --pl-* variables. */
+.stage {
+  --pl-size: 168px;
+  --pl-logo: 72px;
+  --pl-icon: 38px;
+  position: relative;
+  width: var(--pl-size);
+  height: var(--pl-size);
+  margin: calc(var(--pl-icon) / 2);
+}
+@media (min-width: 640px) {
+  .stage {
+    --pl-size: 210px;
+    --pl-logo: 76px;
+    --pl-icon: 40px;
+  }
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+}
+
+.ringOuter {
+  border: 1px solid rgba(222, 137, 106, 0.28);
+}
+.ringInner {
+  inset: 15%;
+  border: 1px dashed rgba(222, 137, 106, 0.32);
+  animation: pl-spin-rev 6s linear infinite;
+}
+.ringInner::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 9999px;
+  background: #de896a;
+  opacity: 0.8;
+}
+
+/* 3s particle: fading comet trail (masked conic arc) behind a terracotta dot, on the outer orbit. */
+.particle {
+  animation: pl-spin 3s linear infinite;
+  background: conic-gradient(from 0deg, rgba(222, 137, 106, 0) 0deg 285deg, rgba(222, 137, 106, 0.55) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+}
+.particleDot {
+  animation: pl-spin 3s linear infinite;
+}
+.particleDot::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 9999px;
+  background: #de896a;
+  box-shadow: 0 0 8px 2px rgba(222, 137, 106, 0.45);
+}
+
+.outerSpin {
+  animation: pl-spin 10s linear infinite;
+}
+
+/* Icon slot: placed on the ring at --a, kept upright against the 10s spin, with a gentle float inside. */
+.slot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--pl-icon);
+  height: var(--pl-icon);
+  margin: calc(var(--pl-icon) / -2) 0 0 calc(var(--pl-icon) / -2);
+  transform: rotate(var(--a)) translateY(calc(var(--pl-size) / -2));
+}
+.upright {
+  width: 100%;
+  height: 100%;
+  animation: pl-upright 10s linear infinite;
+}
+.float {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: #fff;
+  box-shadow: 0 8px 18px -8px rgba(20, 43, 73, 0.2), 0 1px 3px rgba(20, 43, 73, 0.06);
+  animation: pl-float 4s ease-in-out infinite;
+  animation-delay: var(--d, 0s);
+}
+
+.glow {
+  inset: 24%;
+  background: radial-gradient(circle, rgba(222, 137, 106, 0.38) 0%, rgba(222, 137, 106, 0) 70%);
+  animation: pl-breathe 2.5s ease-in-out infinite;
+}
+.ripple {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: var(--pl-logo);
+  height: var(--pl-logo);
+  margin: calc(var(--pl-logo) / -2) 0 0 calc(var(--pl-logo) / -2);
+  border: 1px solid rgba(222, 137, 106, 0.4);
+  opacity: 0;
+  animation: pl-ripple 3s ease-out infinite;
+}
+.ripple2 {
+  animation-delay: 1.5s;
+}
+
+.logo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: var(--pl-logo);
+  height: var(--pl-logo);
+  margin: calc(var(--pl-logo) / -2) 0 0 calc(var(--pl-logo) / -2);
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  border: 1px solid rgba(229, 231, 235, 0.9);
+  background: #fff;
+  box-shadow: 0 14px 30px -12px rgba(20, 20, 19, 0.16), 0 4px 10px -4px rgba(222, 137, 106, 0.22);
+}
+
+.enter {
+  animation: pl-enter 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bgDrift {
+  animation: pl-bg-drift 10s ease-in-out infinite;
+}
+
+@keyframes pl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pl-spin-rev {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@keyframes pl-upright {
+  from {
+    transform: rotate(calc(var(--a) * -1));
+  }
+  to {
+    transform: rotate(calc(var(--a) * -1 - 360deg));
+  }
+}
+@keyframes pl-float {
+  0%,
+  100% {
+    transform: translate3d(0, -2px, 0);
+  }
+  50% {
+    transform: translate3d(0, 3px, 0);
+  }
+}
+@keyframes pl-breathe {
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+@keyframes pl-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+@keyframes pl-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
 @keyframes pl-bg-drift {
   0%,
   100% {
@@ -10,150 +213,25 @@
   }
 }
 
-@keyframes pl-orbit-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes pl-logo-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes pl-logo-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.035);
-  }
-}
-
-@keyframes pl-float-a {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(-3deg);
-  }
-  50% {
-    transform: translate3d(0, -8px, 0) rotate(2deg);
-  }
-}
-
-@keyframes pl-float-b {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(3deg);
-  }
-  50% {
-    transform: translate3d(0, -9px, 0) rotate(-2deg);
-  }
-}
-
-@keyframes pl-float-c {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(2deg);
-  }
-  50% {
-    transform: translate3d(0, -7px, 0) rotate(-3deg);
-  }
-}
-
-@keyframes pl-float-d {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(-2deg);
-  }
-  50% {
-    transform: translate3d(0, -8px, 0) rotate(3deg);
-  }
-}
-
-@keyframes pl-content-enter {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes pl-bar-travel {
-  0% {
-    transform: translate3d(-110%, 0, 0);
-  }
-  100% {
-    transform: translate3d(260%, 0, 0);
-  }
-}
-
-.bgDrift {
-  animation: pl-bg-drift 10s ease-in-out infinite;
-}
-
-.orbitRing {
-  animation: pl-orbit-spin 48s linear infinite;
-}
-
-.logoTile {
-  animation:
-    pl-logo-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) both,
-    pl-logo-breathe 3.6s ease-in-out 450ms infinite;
-}
-
-.contentEnter {
-  animation: pl-content-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.floatA {
-  animation: pl-float-a 5.4s ease-in-out infinite;
-}
-
-.floatB {
-  animation: pl-float-b 6.2s ease-in-out infinite;
-}
-
-.floatC {
-  animation: pl-float-c 5.8s ease-in-out infinite;
-}
-
-.floatD {
-  animation: pl-float-d 6.6s ease-in-out infinite;
-}
-
-.barTravel {
-  animation: pl-bar-travel 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .bgDrift,
-  .orbitRing,
-  .logoTile,
-  .contentEnter,
-  .floatA,
-  .floatB,
-  .floatC,
-  .floatD,
-  .barTravel {
+  .ringInner,
+  .particle,
+  .particleDot,
+  .outerSpin,
+  .upright,
+  .float,
+  .glow,
+  .ripple,
+  .enter,
+  .bgDrift {
     animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
   }
-
-  .barTravel {
-    width: 100%;
+  .upright {
+    transform: rotate(calc(var(--a) * -1));
+  }
+  .ripple,
+  .particle,
+  .particleDot {
+    display: none;
   }
 }

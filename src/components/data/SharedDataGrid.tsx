@@ -283,7 +283,7 @@ export function SharedDataGrid<T = AnyRow>({
         </div>
       )}
       {showSkeleton ? (
-        <div className="w-full overflow-x-auto" aria-busy="true">
+        <div className="scrollbar-hide w-full overflow-x-auto" aria-busy="true">
           <div className="min-w-[560px]">
             <div
               className="grid border-b border-[#E5E7EB] bg-[#F6F7F9] px-3.5"

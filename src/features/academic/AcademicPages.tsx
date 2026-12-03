@@ -21,6 +21,7 @@ import { StatusBadge } from "@/components/data/StatusBadge";
 import { useListQuery } from "@/hooks/useListQuery";
 import { listAll, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { BATCH_STATUS_FILTER_OPTIONS, resolveBatchStatus } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { onDataChanged } from "@/lib/dataEvents";
 import { parseApiError } from "@/lib/apiErrors";
@@ -29,15 +30,6 @@ import { useAppSelector } from "@/store/hooks";
 
 export { CoursesPage } from "./CoursesView";
 export { ModulesPage } from "./ModulesView";
-
-const BATCH_STATUS_OPTIONS = [
-  { value: "", label: "All statuses" },
-  { value: "ACTIVE", label: "Active" },
-  { value: "PLANNED", label: "Planned" },
-  { value: "ENDED", label: "Ended" },
-  { value: "COMPLETED", label: "Completed" },
-  { value: "CANCELLED", label: "Cancelled" },
-];
 
 interface BatchSummaryCounts {
   assigned: number;
@@ -328,7 +320,7 @@ export function BatchesPage() {
       minWidth: 108,
       maxWidth: 132,
       flex: 0.85,
-      cell: (row) => <StatusBadge status={String(row.effectiveStatus ?? row.status ?? "")} showDot />,
+      cell: (row) => <StatusBadge status={resolveBatchStatus(row)} showDot />,
     },
   ];
 
@@ -415,7 +407,7 @@ export function BatchesPage() {
             onValueChange={setStatusFilter}
             placeholder="All statuses"
             className="h-9 rounded-[6px] text-[13px]"
-            options={BATCH_STATUS_OPTIONS}
+            options={BATCH_STATUS_FILTER_OPTIONS}
           />
         </div>
       </ResponsiveFilters>

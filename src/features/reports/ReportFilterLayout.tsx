@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Row } from "@/features/workspace/resources";
+import { resolveBatchStatus } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
 
 export interface AcademicBatch {
@@ -25,7 +26,7 @@ export const toAcademicBatch = (row: Row): AcademicBatch => ({
   id: String(row.id ?? ""),
   name: String(row.name ?? "Batch"),
   code: String(row.code ?? ""),
-  status: String(row.effectiveStatus ?? row.status ?? "").toUpperCase(),
+  status: resolveBatchStatus(row),
   startDate: String(row.startDate ?? ""),
   endDate: String(row.endDate ?? ""),
   institutionId: String(row.institutionId ?? ""),

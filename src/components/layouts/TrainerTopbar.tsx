@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   quizzes: "Quizzes",
   assessments: "Assessments",
   assignments: "Assignments",
+  projects: "Projects",
   attachment: "Preview",
   batches: "Batches",
   attendance: "Attendance",

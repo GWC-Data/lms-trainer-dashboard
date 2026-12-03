@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { onDataChanged } from "@/lib/dataEvents";
 import { useAppSelector } from "@/store/hooks";
 import styles from "./ModulesView.module.css";
@@ -108,9 +109,7 @@ export function ModulesPage() {
     Promise.all([listAll("/courses", {}, force), loadBatches])
       .then(async ([courseRows, batchRows]) => {
         if (cancelled) return;
-        const activeBatches = batchRows.filter(
-          (b) => String(b.status ?? "").toUpperCase() !== "CANCELLED"
-        );
+        const activeBatches = batchRows.filter((b) => !isBatchCancelled(b));
         setCourses(courseRows);
         setBatches(activeBatches);
 

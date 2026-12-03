@@ -32,6 +32,7 @@ import { formatValue } from "@/features/detail/columns";
 import RelatedList from "@/features/detail/RelatedList";
 import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { resolveBatchStatus } from "@/lib/batchStatus";
 import { parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
@@ -970,9 +971,9 @@ export default function BatchDetailView({ id }: { id: string }) {
             </div>
           </div>
 
-          {(batch.effectiveStatus ?? batch.status) != null && (
+          {resolveBatchStatus(batch) !== "" && (
             <div className="shrink-0 self-start">
-              <StatusBadge status={String(batch.effectiveStatus ?? batch.status)} showDot />
+              <StatusBadge status={resolveBatchStatus(batch)} showDot />
             </div>
           )}
         </div>

@@ -15,10 +15,12 @@ export function ReportKpiStrip({
   items,
   loading,
   compact = false,
+  className,
 }: {
   items: ReportKpiItem[];
   loading: boolean;
   compact?: boolean;
+  className?: string;
 }) {
   if (!loading && items.length === 0) return null;
 
@@ -36,7 +38,8 @@ export function ReportKpiStrip({
       className={cn(
         "grid grid-cols-1 gap-3",
         compact && "border-b border-[#E5E7EB] bg-[#F8FAFC] p-3",
-        colsClass
+        colsClass,
+        className
       )}
     >
       {items.map((item) => {

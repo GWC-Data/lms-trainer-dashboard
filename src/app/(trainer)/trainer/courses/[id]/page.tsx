@@ -2,9 +2,11 @@
 
 import { Suspense } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import { StatusBadge } from "@/components/data/StatusBadge";
 import RecordDetail from "@/features/detail/RecordDetail";
 import RelatedList from "@/features/detail/RelatedList";
 import { col } from "@/features/detail/columns";
+import { resolveBatchStatus } from "@/lib/batchStatus";
 
 function CourseDetailInner() {
   const id = String(useParams<{ id: string }>().id);
@@ -82,7 +84,11 @@ function CourseDetailInner() {
                 col("institutionName", "Institution"),
                 col("startDate", "Starts", "date"),
                 col("endDate", "Ends", "date"),
-                col("status", "Status", "status"),
+                {
+                  key: "effectiveStatus",
+                  header: "Status",
+                  cell: (row) => <StatusBadge status={resolveBatchStatus(row)} />,
+                },
               ]}
               emptyTitle="No batches"
               emptyHint="You are not assigned to a batch of this course."

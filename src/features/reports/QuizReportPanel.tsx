@@ -21,6 +21,7 @@ import { formatPercent } from "@/features/detail/columns";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import {
   getQuizReport,
@@ -65,8 +66,6 @@ const STATUS_OPTIONS = [
 ];
 
 const centeredHeader = "[&_.ag-header-cell-label]:justify-center";
-const pinnedDividerHeader = "border-r border-[#E5E7EB]";
-const pinnedDividerCell = "border-r border-[#E5E7EB]";
 const gridContainerClass = "[&_.ag-header-cell-text]:text-[13px] [&_.ag-header-cell-text]:font-medium";
 
 function StatePill({ state }: { state: QuizState }) {
@@ -154,7 +153,7 @@ export function QuizReportPanel({
   }, [searchInput]);
 
   const filterNonCancelled = useCallback(
-    (b: { status: string }) => b.status !== "CANCELLED",
+    (b: { status: string }) => !isBatchCancelled(b),
     []
   );
   const scope = useAcademicBatchScope({
@@ -289,11 +288,13 @@ export function QuizReportPanel({
     : [];
 
   const columns: Column<QuizReportRow>[] = useMemo(() => {
+    // With no per-quiz columns the table has only five columns: let them share the full width (18/34/16/14/18)
+    // instead of pinning two fixed-width columns beside capped, narrow ones.
+    const fill = !data?.selectedQuiz && (data?.quizzes ?? []).length === 0;
     const pinnedReg: Column<QuizReportRow> = {
       key: "registrationNumber",
       header: "Reg. no.",
-      pinned: "left",
-      width: 124,
+      ...(fill ? { minWidth: 110, flex: 18 } : { pinned: "left" as const, width: 124 }),
       tooltipValue: (r) => r.registrationNumber || undefined,
       cell: (r) => (
         <span className="truncate text-[12.5px] tabular-nums text-[#64748B]">
@@ -304,10 +305,7 @@ export function QuizReportPanel({
     const pinnedName: Column<QuizReportRow> = {
       key: "traineeName",
       header: "Trainee name",
-      pinned: "left",
-      width: 184,
-      headerClass: pinnedDividerHeader,
-      className: pinnedDividerCell,
+      ...(fill ? { minWidth: 160, flex: 34 } : { pinned: "left" as const, width: 184 }),
       tooltipValue: (r) => r.name,
       cell: (r) => (
         <span className="truncate text-[13px] font-medium text-[#142B49]">{r.name}</span>
@@ -452,8 +450,7 @@ export function QuizReportPanel({
         align: "center",
         headerClass: centeredHeader,
         minWidth: 92,
-        maxWidth: 108,
-        flex: 0.55,
+        flex: fill ? 16 : 0.55,
         cell: (r) => (
           <span className="text-[13px] tabular-nums text-[#142B49]">
             {r.completedQuizzes} / {r.totalQuizzes}
@@ -466,8 +463,7 @@ export function QuizReportPanel({
         align: "center",
         headerClass: centeredHeader,
         minWidth: 78,
-        maxWidth: 92,
-        flex: 0.45,
+        flex: fill ? 14 : 0.45,
         cell: (r) => (
           <span className="text-[13px] tabular-nums text-[#142B49]">{r.pendingQuizzes}</span>
         ),
@@ -478,8 +474,7 @@ export function QuizReportPanel({
         align: "center",
         headerClass: centeredHeader,
         minWidth: 94,
-        maxWidth: 110,
-        flex: 0.55,
+        flex: fill ? 18 : 0.55,
         cell: (r) => (
           <span className="text-[13px] tabular-nums text-[#142B49]">
             {r.completionPct === null ? "—" : formatPercent(r.completionPct) || "—"}

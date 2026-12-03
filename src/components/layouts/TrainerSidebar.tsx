@@ -10,6 +10,7 @@ import {
   FileText,
   ClipboardList,
   PencilLine,
+  FolderOpen,
   Layers,
   Calendar as CalendarIcon,
   UserCheck,
@@ -68,6 +69,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/trainer/quizzes", label: "Quizzes", icon: ClipboardList },
       { href: "/trainer/assignments", label: "Assignments", icon: PencilLine },
+      { href: "/trainer/projects", label: "Projects", icon: FolderOpen },
     ],
   },
   {

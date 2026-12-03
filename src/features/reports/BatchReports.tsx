@@ -21,6 +21,7 @@ import { StatusBadge } from "@/components/data/StatusBadge";
 import { formatPercent } from "@/features/detail/columns";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { isBatchCompleted, isBatchLiveOrPast } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import type { Row } from "@/features/workspace/resources";
 import {
@@ -248,8 +249,7 @@ export function ProgressReportPanel({
   const [status, setStatus] = useState("");
 
   const filterProgressBatches = useCallback(
-    (b: { status: string }) =>
-      b.status === "ACTIVE" || b.status === "ENDED" || b.status === "COMPLETED",
+    (b: { status: string }) => isBatchLiveOrPast(b),
     []
   );
 
@@ -571,7 +571,7 @@ export function CertificatesReportPanel({
   const [batchId, setBatchId] = useState("");
   const [search, setSearch] = useState("");
 
-  const filterCompleted = useCallback((b: { status: string }) => b.status === "COMPLETED", []);
+  const filterCompleted = useCallback((b: { status: string }) => isBatchCompleted(b), []);
 
   const scope = useAcademicBatchScope({
     batches,

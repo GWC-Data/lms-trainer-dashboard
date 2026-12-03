@@ -16,6 +16,7 @@ import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { onDataChanged } from "@/lib/dataEvents";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { useAppSelector } from "@/store/hooks";
@@ -48,7 +49,8 @@ export default function AssignmentsPage() {
   const [status, setStatus] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [term, setTerm] = useState("");
-  const [page, setPage] = useState(1);
+  // Page is tied to the filters it was chosen under, so changing a filter resets it in the same render (no second request).
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [size, setSize] = useState(10);
   const [tick, setTick] = useState(0);
 
@@ -92,7 +94,7 @@ export default function AssignmentsPage() {
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/assignments"), []);
 
   // Dependent filters from the trainer's own batches (by id).
-  const live = useMemo(() => batches.filter((b) => String(b.status ?? "").toUpperCase() !== "CANCELLED"), [batches]);
+  const live = useMemo(() => batches.filter((b) => !isBatchCancelled(b)), [batches]);
   const institutions = useMemo(
     () =>
       Array.from(new Map(live.map((b) => [String(b.institutionId ?? ""), String(b.institutionName ?? "Institution")])))
@@ -123,7 +125,9 @@ export default function AssignmentsPage() {
     [live, institutionId, courseId]
   );
 
-  useEffect(() => setPage(1), [institutionId, courseId, batchId, status, term, size]);
+  const filterKey = [institutionId, courseId, batchId, status, term, size].join("|");
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
 
   const scopeReady = batchesState === "ready";
 

@@ -20,6 +20,7 @@ import { formatPercent } from "@/features/detail/columns";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import {
   assignmentExportPath,
@@ -53,8 +54,6 @@ const STATUS_OPTIONS = [
 ];
 
 const centeredHeader = "[&_.ag-header-cell-label]:justify-center";
-const pinnedDividerHeader = "border-r border-[#E5E7EB]";
-const pinnedDividerCell = "border-r border-[#E5E7EB]";
 const gridContainerClass = "[&_.ag-header-cell-text]:text-[13px] [&_.ag-header-cell-text]:font-medium";
 
 function Pill({ state }: { state: AssignmentState }) {
@@ -102,7 +101,7 @@ export function AssignmentReportPanel({
   }, [searchInput]);
 
   const filterNonCancelled = useCallback(
-    (b: { status: string }) => b.status !== "CANCELLED",
+    (b: { status: string }) => !isBatchCancelled(b),
     []
   );
   const scope = useAcademicBatchScope({
@@ -235,11 +234,12 @@ export function AssignmentReportPanel({
     : [];
 
   const columns: Column<AssignmentReportRow>[] = useMemo(() => {
+    // With no per-assignment columns the table has only four columns: let them share the full width.
+    const fill = !data?.selectedAssignment && (data?.assignments ?? []).length === 0;
     const pinnedReg: Column<AssignmentReportRow> = {
       key: "registrationNumber",
       header: "Reg. no.",
-      pinned: "left",
-      width: 124,
+      ...(fill ? { minWidth: 110, flex: 20 } : { pinned: "left" as const, width: 124 }),
       tooltipValue: (r) => r.registrationNumber || undefined,
       cell: (r) => (
         <span className="truncate text-[12.5px] tabular-nums text-[#64748B]">
@@ -250,10 +250,7 @@ export function AssignmentReportPanel({
     const pinnedName: Column<AssignmentReportRow> = {
       key: "traineeName",
       header: "Trainee name",
-      pinned: "left",
-      width: 184,
-      headerClass: pinnedDividerHeader,
-      className: pinnedDividerCell,
+      ...(fill ? { minWidth: 160, flex: 40 } : { pinned: "left" as const, width: 184 }),
       tooltipValue: (r) => r.name,
       cell: (r) => (
         <span className="truncate text-[13px] font-medium text-[#142B49]">{r.name}</span>
@@ -367,8 +364,7 @@ export function AssignmentReportPanel({
         align: "center",
         headerClass: centeredHeader,
         minWidth: 96,
-        maxWidth: 112,
-        flex: 0.55,
+        flex: fill ? 20 : 0.55,
         cell: (r) => (
           <span className="text-[13px] tabular-nums">
             {r.evaluatedAssignments} / {r.totalAssignments}
@@ -381,8 +377,7 @@ export function AssignmentReportPanel({
         align: "center",
         headerClass: centeredHeader,
         minWidth: 82,
-        maxWidth: 96,
-        flex: 0.45,
+        flex: fill ? 20 : 0.45,
         cell: (r) => <span className="text-[13px] tabular-nums">{r.pendingAssignments}</span>,
       },
     ];

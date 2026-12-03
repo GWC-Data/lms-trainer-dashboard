@@ -1,4 +1,5 @@
 import { apiClient as api, getApiClientToken } from '@/services/api/apiClient';
+import { repairUtf8Mojibake } from '@/services/api/projectsApi';
 import { triggerDownload } from '@/lib/utils';
 // Lists are shared for a few seconds so Strict Mode double effects, several panels on one page and
 // repeated lookup lists (courses, batches...) do not hit the backend again. Any write clears it.
@@ -68,17 +69,17 @@ export async function uploadMultipart(
 }
 
 const filenameFromDisposition = (header: unknown, fallback: string): string => {
-  if (typeof header !== 'string') return fallback;
+  if (typeof header !== 'string') return repairUtf8Mojibake(fallback);
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
   if (utf8?.[1]) {
     try {
-      return decodeURIComponent(utf8[1].trim());
+      return repairUtf8Mojibake(decodeURIComponent(utf8[1].trim()));
     } catch {
-      return fallback;
+      return repairUtf8Mojibake(fallback);
     }
   }
   const plain = /filename="?([^";]+)"?/i.exec(header);
-  return plain?.[1]?.trim() || fallback;
+  return repairUtf8Mojibake(plain?.[1]?.trim() || fallback);
 };
 
 export async function downloadAuthenticatedFile(path: string, fallbackFilename: string): Promise<void> {

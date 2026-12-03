@@ -15,6 +15,7 @@ import { ScheduleCard } from "@/components/dashboard/ScheduleCard";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { Button } from "@/components/ui/Button";
 import { PageLoader } from "@/components/ui/PageLoader";
+import { isBatchActive } from "@/lib/batchStatus";
 import { sessionDateToYmd } from "@/lib/utils";
 import {
   buildDashboardCoursesFromBatches,
@@ -31,7 +32,7 @@ import {
 export default function TrainerDashboardPage() {
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
-  const { data, status, error, isRefreshing, selectedInstitutionId } = useAppSelector(
+  const { data, status, error, selectedInstitutionId } = useAppSelector(
     (state) => state.trainerDashboard
   );
 
@@ -139,12 +140,12 @@ export default function TrainerDashboardPage() {
         courses: data?.courses ?? [],
         upcomingSchedule: (data?.upcomingSchedule ?? []).slice(0, 6),
         courseCount: data?.courses?.length ?? baseSummary.assignedCourses,
-        batchCount: baseSummary.activeBatches || allBatches.length,
+        batchCount: allBatches.length,
       };
     }
 
     const scopedBatches = allBatches.filter((b) => b.institutionId === effectiveInstitutionId);
-    const scopedActiveBatches = scopedBatches.filter((b) => b.status === "ACTIVE").length;
+    const scopedActiveBatches = scopedBatches.filter(isBatchActive).length;
     const scopedBatchIds = new Set(scopedBatches.map((b) => b.id));
     const scopedSessions = allSessions.filter(
       (s) => s.institutionId === effectiveInstitutionId || scopedBatchIds.has(s.batchId)
@@ -275,8 +276,6 @@ export default function TrainerDashboardPage() {
         greeting={greeting}
         trainerFirstName={trainerFirstName}
         todayFormatted={todayFormatted}
-        onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
       />
 
       {error && data && (

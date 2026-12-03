@@ -1,5 +1,6 @@
 import { formatTime12 } from "@/components/ui/time-input";
 import { listAll } from "@/features/workspace/api";
+import { isBatchActive, isBatchCancelled, resolveBatchStatus } from "@/lib/batchStatus";
 import { cleanDisplayString, sessionDateToYmd } from "@/lib/utils";
 import { deduplicatedGet } from "./apiClient";
 import type {
@@ -126,7 +127,7 @@ const buildCoursesList = (
  */
 export const mapUpcomingSchedule = (sessions: DashboardSessionItem[], today: string): DashboardScheduleItem[] =>
   sessions
-    .filter((s) => s.sessionDate >= today && s.status.toUpperCase() !== "CLOSED")
+    .filter((s) => s.sessionDate >= today && !["CLOSED", "CANCELLED"].includes(s.status.toUpperCase()))
     .sort((p, q) => `${p.sessionDate} ${p.startTime}`.localeCompare(`${q.sessionDate} ${q.startTime}`))
     .map((s) => ({
       id: s.id,
@@ -180,7 +181,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
       id: String(b.id ?? ""),
       name: cleanDisplayString(String(b.name ?? "Batch")),
       code: b.code ? String(b.code) : undefined,
-      status: String(b.effectiveStatus ?? b.status ?? "ACTIVE").toUpperCase(),
+      status: resolveBatchStatus(b),
       courseId: String(b.courseId ?? ""),
       courseName: cleanDisplayString(String(b.courseName ?? b.code ?? "Course")),
       institutionId: String(b.institutionId ?? b.institutionName ?? ""),
@@ -188,7 +189,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
       institutionType: b.institutionType ? String(b.institutionType) : null,
       traineeCount: toNum(b.enrolledCount ?? b.traineeCount),
     }))
-    .filter((b) => b.id && b.status !== "CANCELLED");
+    .filter((b) => b.id && !isBatchCancelled(b));
 
   const instMap = new Map<
     string,
@@ -266,7 +267,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
     })
   );
 
-  const upcomingSessions = recentSessions.filter((s) => s.sessionDate >= today && s.status.toUpperCase() !== "CLOSED");
+  const upcomingSessions = recentSessions.filter((s) => s.sessionDate >= today && !["CLOSED", "CANCELLED"].includes(s.status.toUpperCase()));
   const courses = buildCoursesList(normalizedBatches, upcomingSessions);
   const upcomingSchedule = mapUpcomingSchedule(recentSessions, today).slice(0, 8);
 
@@ -277,7 +278,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
   const serverActiveBatches =
     d.activeBatches !== undefined && d.activeBatches !== null ? toNum(d.activeBatches) : null;
   const activeBatchesCount =
-    serverActiveBatches ?? normalizedBatches.filter((b) => b.status === "ACTIVE").length;
+    serverActiveBatches ?? normalizedBatches.filter(isBatchActive).length;
 
   return {
     success: true,

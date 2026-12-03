@@ -42,6 +42,7 @@ import styles from "@/features/materials/MaterialForm.module.css";
 import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { emitDataChanged } from "@/lib/dataEvents";
 import {
   DOCUMENT_ACCEPTED_EXTENSIONS,
@@ -194,7 +195,7 @@ export default function ModuleForm({
     listAll("/batches")
       .then((rows) => {
         if (cancelled) return;
-        setBatches(rows.filter((b) => String(b.status ?? "").toUpperCase() !== "CANCELLED"));
+        setBatches(rows.filter((b) => !isBatchCancelled(b)));
       })
       .catch((cause) => {
         if (cancelled) return;

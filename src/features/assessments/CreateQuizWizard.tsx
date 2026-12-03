@@ -34,6 +34,7 @@ import { downloadAuthenticatedFile, listAll, mutate } from "@/features/workspace
 import { formatMarks } from "@/features/workspace/questionUtils";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { APP_TIME_ZONE, dateOnly, endOfDayIso, formatDateOnly, startOfDayIso } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
@@ -323,7 +324,7 @@ export function CreateQuizWizard({
     listAll("/batches")
       .then((rows) => {
         if (cancelled) return;
-        setBatches(rows.filter((b) => String(b.status ?? "").toUpperCase() !== "CANCELLED"));
+        setBatches(rows.filter((b) => !isBatchCancelled(b)));
       })
       .catch((cause) => {
         if (cancelled) return;

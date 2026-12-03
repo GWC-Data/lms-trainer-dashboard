@@ -20,6 +20,7 @@ import {
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { isBatchCancelled, resolveBatchStatus } from "@/lib/batchStatus";
 import {
   createAssignment,
   distributeAssignments,
@@ -164,13 +165,13 @@ export function AssignmentForm({
           id: String(b.id ?? ""),
           name: String(b.name ?? "Batch"),
           code: b.code ? String(b.code) : undefined,
-          status: String(b.status ?? "").toUpperCase(),
+          status: resolveBatchStatus(b),
           institutionId: String(b.institutionId ?? ""),
           institutionName: String(b.institutionName ?? "Institution"),
           courseId: String(b.courseId ?? ""),
           courseName: String(b.courseName ?? "Course"),
         }))
-        .filter((b) => b.id && b.status !== "CANCELLED"),
+        .filter((b) => b.id && !isBatchCancelled(b)),
     [batches]
   );
 

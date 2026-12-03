@@ -18,6 +18,7 @@ import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { listAll } from "@/features/workspace/api";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCompleted } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
 import {
   FEEDBACK_CATEGORIES,
@@ -121,7 +122,7 @@ export default function FeedbackReceivedPage() {
         const batchesMap = new Map<string, { id: string; name: string; courseId: string }>();
 
         batchRows.forEach((row) => {
-          if (String(row.status ?? "").toUpperCase() !== "COMPLETED") return;
+          if (!isBatchCompleted(row)) return;
           const batchId = row.id ? String(row.id) : "";
           const courseId = row.courseId ? String(row.courseId) : "";
           const courseName = row.courseName ? String(row.courseName) : "Course";

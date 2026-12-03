@@ -22,6 +22,7 @@ import {
 import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import styles from "./SessionForm.module.css";
@@ -120,7 +121,7 @@ export default function SessionForm({
     listAll("/batches")
       .then((rows) => {
         if (!cancelled) {
-          setBatches(rows);
+          setBatches(rows.filter((b) => !isBatchCancelled(b)));
           setOptionsError("");
         }
       })

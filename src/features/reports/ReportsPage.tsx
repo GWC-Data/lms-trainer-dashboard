@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { downloadAuthenticatedFile, listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { onDataChanged } from "@/lib/dataEvents";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { getAttendanceMatrix, type AttendanceMatrix } from "@/services/api/attendanceMatrixApi";
@@ -147,7 +148,7 @@ export default function ReportsPage() {
   }, []);
 
   const filterAttendanceBatches = useCallback(
-    (b: { status: string }) => b.status !== "CANCELLED",
+    (b: { status: string }) => !isBatchCancelled(b),
     []
   );
   const attScope = useAcademicBatchScope({

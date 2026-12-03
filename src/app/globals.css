@@ -199,6 +199,34 @@ html {
   min-height: 0;
 }
 
+/* Hide visible horizontal scrollbar track while keeping touch, trackpad, Shift+wheel & header sync active */
+.ag-trainer-grid .ag-grid-viewport {
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.ag-trainer-grid .ag-grid-viewport::-webkit-scrollbar {
+  display: none !important;
+}
+
+.ag-trainer-grid .ag-body-horizontal-scroll,
+.ag-trainer-grid .ag-body-horizontal-scroll-viewport {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.ag-trainer-grid .ag-body-horizontal-scroll::-webkit-scrollbar,
+.ag-trainer-grid .ag-body-horizontal-scroll-viewport::-webkit-scrollbar {
+  display: none !important;
+}
+
 @keyframes nf-fade-up {
   from {
     opacity: 0;

@@ -36,6 +36,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCancelled } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
 import {
@@ -244,7 +245,7 @@ export default function MaterialForm({
     listAll("/batches")
       .then((rows) => {
         if (cancelled) return;
-        const usable = rows.filter((b) => String(b.status ?? "").toUpperCase() !== "CANCELLED");
+        const usable = rows.filter((b) => !isBatchCancelled(b));
         setBatches(lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable);
       })
       .catch((cause) => {
