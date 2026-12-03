@@ -166,7 +166,7 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
       `/attendance/sessions?startDate=${thirtyDaysAgo}&limit=100`
     ).catch(() => null),
     deduplicatedGet<{ data?: Array<Record<string, unknown>> }>(
-      "/assessment-submissions?submissionStatus=SUBMITTED&limit=200"
+      "/assessment-submissions?submissionStatus=SUBMITTED&limit=100"
     ).catch(() => null),
   ]);
 
