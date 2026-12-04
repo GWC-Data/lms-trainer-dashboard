@@ -1,13 +1,11 @@
 "use client";
 
-import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   MessageSquareHeart,
   MessageSquareText,
   RefreshCw,
-  ShieldCheck,
   Star,
   Users,
   X,
@@ -267,7 +265,7 @@ export default function FeedbackReceivedPage() {
     (summaryState.status === "ready" && !summaryState.available);
 
   const activeFilterCount = [filters.courseId, filters.batchId, filters.category, filters.rating].filter(Boolean).length;
-  const selectCls = "h-9 rounded-[6px] text-[14px]";
+  const selectCls = "h-9 w-full rounded-[6px] text-[14px] max-sm:min-h-11";
 
   return (
     <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
@@ -313,106 +311,98 @@ export default function FeedbackReceivedPage() {
         </div>
       ) : result?.available ? (
         <>
-          {/* Unified filter toolbar */}
+          {/* Filters: four selects directly under the header, no outer card */}
           {(totalUnfiltered > 0 || filtered) && (
-            <div className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-3">
-              <ResponsiveFilters activeCount={activeFilterCount}>
-                <div className="w-full min-w-0 sm:w-[200px]">
-                  <DropdownSelect
-                    className={selectCls}
-                    id="fb-course"
-                    aria-label="Filter by course"
-                    value={filters.courseId ?? ""}
-                    onValueChange={(val) => setFilter("courseId", val)}
-                    placeholder="All courses"
-                    options={[
-                      { value: "", label: "All courses" },
-                      ...options.courses.map(([id, name]) => ({ value: id, label: name })),
-                    ]}
-                  />
-                </div>
-
-                <div className="w-full min-w-0 sm:w-[200px]">
-                  <DropdownSelect
-                    className={selectCls}
-                    id="fb-batch"
-                    aria-label="Filter by batch"
-                    value={filters.batchId ?? ""}
-                    onValueChange={(val) => setFilter("batchId", val)}
-                    placeholder="All batches"
-                    options={[
-                      { value: "", label: "All batches" },
-                      ...visibleBatches.map((b) => ({ value: b.id, label: b.name })),
-                    ]}
-                  />
-                </div>
-
-                <div className="w-full min-w-0 sm:w-[180px]">
-                  <DropdownSelect
-                    className={selectCls}
-                    id="fb-topic"
-                    aria-label="Filter by topic"
-                    value={filters.category ?? ""}
-                    onValueChange={(val) => setFilter("category", val)}
-                    placeholder="All topics"
-                    options={[
-                      { value: "", label: "All topics" },
-                      ...FEEDBACK_CATEGORIES.map((category) => ({
-                        value: category.value,
-                        label: category.label,
-                      })),
-                    ]}
-                  />
-                </div>
-
-                <div className="w-full min-w-0 sm:w-[180px]">
-                  <DropdownSelect
-                    className={selectCls}
-                    id="fb-rating"
-                    aria-label="Filter by rating"
-                    value={filters.rating ?? ""}
-                    onValueChange={(val) => setFilter("rating", val)}
-                    placeholder="All ratings"
-                    options={[
-                      { value: "", label: "All ratings" },
-                      ...[5, 4, 3, 2, 1].map((stars) => ({
-                        value: String(stars),
-                        label: `${stars} star${stars === 1 ? "" : "s"} · ${RATING_WORD[stars]}`,
-                      })),
-                    ]}
-                  />
-                </div>
-
-                {filtered && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="form-reveal h-9 rounded-[6px] px-3 text-[13px] font-medium text-[#64748B] hover:text-[#141413] max-sm:min-h-11 max-sm:w-full"
-                    onClick={() => {
-                      setPage(1);
-                      setFilters({});
-                    }}
-                  >
-                    <X className="mr-1 h-4 w-4" aria-hidden="true" />
-                    Clear filters
-                  </Button>
-                )}
-              </ResponsiveFilters>
+            <div className="form-enter flex min-w-0 flex-col gap-2">
+              <div className="grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
+                <DropdownSelect
+                  className={selectCls}
+                  id="fb-course"
+                  aria-label="Filter by course"
+                  value={filters.courseId ?? ""}
+                  onValueChange={(val) => setFilter("courseId", val)}
+                  placeholder="All courses"
+                  options={[
+                    { value: "", label: "All courses" },
+                    ...options.courses.map(([id, name]) => ({ value: id, label: name })),
+                  ]}
+                />
+                <DropdownSelect
+                  className={selectCls}
+                  id="fb-batch"
+                  aria-label="Filter by batch"
+                  value={filters.batchId ?? ""}
+                  onValueChange={(val) => setFilter("batchId", val)}
+                  placeholder="All batches"
+                  options={[
+                    { value: "", label: "All batches" },
+                    ...visibleBatches.map((b) => ({ value: b.id, label: b.name })),
+                  ]}
+                />
+                <DropdownSelect
+                  className={selectCls}
+                  id="fb-topic"
+                  aria-label="Filter by topic"
+                  value={filters.category ?? ""}
+                  onValueChange={(val) => setFilter("category", val)}
+                  placeholder="All topics"
+                  options={[
+                    { value: "", label: "All topics" },
+                    ...FEEDBACK_CATEGORIES.map((category) => ({
+                      value: category.value,
+                      label: category.label,
+                    })),
+                  ]}
+                />
+                <DropdownSelect
+                  className={selectCls}
+                  id="fb-rating"
+                  aria-label="Filter by rating"
+                  value={filters.rating ?? ""}
+                  onValueChange={(val) => setFilter("rating", val)}
+                  placeholder="All ratings"
+                  options={[
+                    { value: "", label: "All ratings" },
+                    ...[5, 4, 3, 2, 1].map((stars) => ({
+                      value: String(stars),
+                      label: `${stars} star${stars === 1 ? "" : "s"} · ${RATING_WORD[stars]}`,
+                    })),
+                  ]}
+                />
+              </div>
+              {filtered && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="form-reveal h-8 self-start rounded-[6px] px-2.5 text-[13px] font-medium text-[#64748B] hover:text-[#1F2937] max-sm:min-h-11"
+                  onClick={() => {
+                    setPage(1);
+                    setFilters({});
+                  }}
+                >
+                  <X className="mr-1 h-4 w-4" aria-hidden="true" />
+                  Clear filters
+                </Button>
+              )}
             </div>
           )}
 
-          {/* Anonymity notice (only when feedback is shown) */}
-          {hasCompletedDelivery && totalUnfiltered > 0 && (
-            <p className="flex items-start gap-2 rounded-[6px] bg-[#F0FDF4] px-3 py-2 text-[13px] leading-5 text-[#166534]">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              Feedback is anonymous. Learner names and details are never shared.
-            </p>
-          )}
-
           <section aria-labelledby="feedback-list" aria-busy={state.status === "loading" || undefined} className="min-w-0">
-            <h2 id="feedback-list" className="sr-only">
-              Feedback responses
-            </h2>
+            {hasCompletedDelivery && totalUnfiltered > 0 && !(filtered && result.totalRecords === 0) && (
+              <div className="mb-3 flex items-baseline justify-between gap-3">
+                <h2 id="feedback-list" className="text-[14px] font-semibold leading-5 text-[#1F2937]">
+                  Learner feedback
+                </h2>
+                <span className="text-[12px] tabular-nums text-[#64748B]">
+                  {result.totalRecords} {result.totalRecords === 1 ? "response" : "responses"}
+                </span>
+              </div>
+            )}
+            {!(hasCompletedDelivery && totalUnfiltered > 0 && !(filtered && result.totalRecords === 0)) && (
+              <h2 id="feedback-list" className="sr-only">
+                Feedback responses
+              </h2>
+            )}
 
             {filtered && result.totalRecords === 0 ? (
               <div className="form-reveal flex flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-7 text-center">
@@ -450,38 +440,39 @@ export default function FeedbackReceivedPage() {
                   <li
                     key={item.id}
                     style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
-                    className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-4 transition-colors duration-150 hover:border-[#CBD5E1] motion-reduce:transition-none sm:p-5"
+                    className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-4 transition-colors duration-150 hover:border-[#CBD5E1] motion-reduce:transition-none"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                      <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                      <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
                         <span
                           aria-hidden="true"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FFF2ED] text-[#DE896A]"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FFF2ED] text-[#DE896A]"
                         >
-                          <MessageSquareText className="h-4 w-4 stroke-[1.75]" />
+                          <MessageSquareText className="h-[18px] w-[18px] stroke-[1.75]" />
                         </span>
-                        <h3 className="min-w-0 break-words text-[16px] font-semibold leading-6 text-[#141413]">
-                          {categoryLabel(item.category)}
-                        </h3>
+                        <div className="min-w-0">
+                          <h3 className="break-words text-[15px] font-semibold leading-5 text-[#1F2937] [overflow-wrap:anywhere]">
+                            {categoryLabel(item.category)}
+                          </h3>
+                          <time dateTime={item.createdAt} className="mt-0.5 block text-[12px] leading-4 tabular-nums text-[#64748B]">
+                            {when(item.createdAt)}
+                          </time>
+                        </div>
                       </div>
-                      <time dateTime={item.createdAt} className="text-[13px] tabular-nums text-[#64748B]">
-                        {when(item.createdAt)}
-                      </time>
+                      <div className="flex shrink-0 items-start gap-3 max-[519px]:pl-12">
+                        <Stars value={item.rating} size="sm" />
+                        <div className="text-right leading-none">
+                          <p className="text-[14px] font-semibold tabular-nums text-[#1F2937]">{item.rating}/5</p>
+                          <p className="mt-1 text-[11.5px] text-[#64748B]">{RATING_WORD[item.rating]}</p>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      <Stars value={item.rating} size="sm" />
-                      <span className="text-[13px] font-medium text-[#141413]">
-                        {RATING_WORD[item.rating]}
-                        <span className="font-normal tabular-nums text-[#64748B]"> · {item.rating}/5</span>
-                      </span>
-                    </div>
-
-                    <p className="mt-2.5 max-w-[78ch] whitespace-pre-line break-words text-[14px] leading-6 text-[#141413] [overflow-wrap:anywhere]">
+                    <p className="mt-3 whitespace-pre-line break-words text-[14px] leading-6 text-[#1F2937] [overflow-wrap:anywhere]">
                       {item.comment}
                     </p>
 
-                    <div className="mt-3 flex flex-col gap-1 border-t border-[#F1F5F9] pt-3 text-[13px] text-[#64748B] min-[520px]:flex-row min-[520px]:flex-wrap min-[520px]:gap-x-5">
+                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-[#EEF0F3] pt-3 text-[12px] text-[#64748B]">
                       <span className="inline-flex min-w-0 items-start gap-1.5">
                         <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 break-words">{item.courseName ?? "Course not available"}</span>
