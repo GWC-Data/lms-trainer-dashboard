@@ -31,6 +31,7 @@ const TITLE_MAX = 200;
 const TITLE_COUNTER_FROM = 150;
 const DESCRIPTION_MAX = 10000;
 const DEFAULT_TIME = "23:59";
+const MAX_MARKS_LIMIT = 99999.99;
 const DESCRIPTION_MIN_ROWS = 10;
 const DESCRIPTION_MAX_ROWS = 18;
 
@@ -98,6 +99,7 @@ export function AssignmentFormDialog({
   const [institutionId, setInstitutionId] = useState("");
   const [courseId, setCourseId] = useState("");
   const [batchIds, setBatchIds] = useState<string[]>([]);
+  const [maxMarks, setMaxMarks] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
@@ -121,11 +123,13 @@ export function AssignmentFormDialog({
     setCourseId(assignment?.courseId ?? "");
     setInstitutionId("");
     setBatchIds(ids);
+    const marks = assignment && assignment.maxMarks != null ? String(assignment.maxMarks) : "";
+    setMaxMarks(marks);
     setTouched({});
     setServerErrors({});
     setFormError("");
     setDiscardOpen(false);
-    initial.current = snapshot([assignment?.title ?? "", assignment?.description ?? "", split.date, split.time, assignment?.courseId ?? "", [...ids].sort()]);
+    initial.current = snapshot([assignment?.title ?? "", assignment?.description ?? "", split.date, split.time, assignment?.courseId ?? "", [...ids].sort(), marks]);
   }, [open, assignment]);
 
   useEffect(() => {
@@ -243,10 +247,15 @@ export function AssignmentFormDialog({
     if (!date) next.date = "Choose a deadline date.";
     else if (!time) next.time = "Choose a deadline time.";
     else if (deadlineInstant(date, time) <= Date.now()) next.deadline = "The deadline must be in the future.";
+    if (maxMarks.trim()) {
+      const n = Number(maxMarks);
+      if (!Number.isFinite(n) || n <= 0 || n > MAX_MARKS_LIMIT) next.maxMarks = `Enter a number above 0 and up to ${MAX_MARKS_LIMIT}.`;
+      else if (!/^\d+(\.\d{1,2})?$/.test(maxMarks.trim())) next.maxMarks = "Use at most 2 decimal places.";
+    }
     return next;
-  }, [title, description, institutionId, courseId, batchIds, eligibleBatches.length, editing, date, time]);
+  }, [title, description, institutionId, courseId, batchIds, eligibleBatches.length, editing, date, time, maxMarks]);
   const valid = Object.keys(clientErrors).length === 0 && batchesState === "ready";
-  const dirty = snapshot([title, description, date, time, courseId, [...batchIds].sort()]) !== initial.current;
+  const dirty = snapshot([title, description, date, time, courseId, [...batchIds].sort(), maxMarks]) !== initial.current;
 
   const shown = (key: string, ...clientKeys: string[]) => {
     if (serverErrors[key]) return serverErrors[key];
@@ -282,7 +291,15 @@ export function AssignmentFormDialog({
     setFormError("");
     if (!valid) return;
     setSaving(true);
-    const input = { title: title.trim(), description: description.trim(), deadline: `${date}T${time}`, batchIds };
+    const marksValue = maxMarks.trim() ? Number(maxMarks) : null;
+    // On edit an empty field clears the maximum (ungraded); on create it is simply left out.
+    const input = {
+      title: title.trim(),
+      description: description.trim(),
+      deadline: `${date}T${time}`,
+      batchIds,
+      ...(marksValue !== null || editing ? { maxMarks: marksValue } : {}),
+    };
     try {
       const saved = assignment ? await updateProjectAssignment(assignment.id, input) : await createProjectAssignment(input);
       emitDataChanged("/project-assignments");
@@ -510,6 +527,24 @@ export function AssignmentFormDialog({
                       ))}
                     </ul>
                   )}
+                  <Field id="pa-max-marks" label="Maximum marks" error={shown("maxMarks", "maxMarks")} hint="Leave empty if this project is not graded.">
+                    {(p) => (
+                      <Input
+                        id={p.id}
+                        className="h-11"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="0.01"
+                        value={maxMarks}
+                        onChange={(e) => setMaxMarks(e.target.value)}
+                        onBlur={() => touch("maxMarks")}
+                        invalid={p.invalid}
+                        describedBy={p.describedBy}
+                        placeholder="e.g. 50"
+                      />
+                    )}
+                  </Field>
                   <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#142B49]" aria-live="polite">
                     <span className="font-medium tabular-nums">{batchIds.length}</span> {batchIds.length === 1 ? "batch" : "batches"} ·{" "}
                     <span className="font-medium tabular-nums">{trainees}</span> {trainees === 1 ? "trainee" : "trainees"} will get this project

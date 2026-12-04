@@ -129,6 +129,8 @@ export interface AssignmentCounts {
   submitted: number;
   late: number;
   pending: number;
+  /** Submissions with marks given (0 until marks exist). */
+  evaluated?: number;
 }
 
 export interface AssignmentBatch {
@@ -146,6 +148,8 @@ export interface ProjectAssignment {
   courseName: string | null;
   createdBy: string;
   createdAt?: string;
+  /** Optional maximum marks; null / absent = the project is not graded. */
+  maxMarks?: number | null;
   batches: AssignmentBatch[];
   counts: AssignmentCounts;
 }
@@ -161,6 +165,9 @@ export interface AssignmentTrainee {
   submittedAt: string | null;
   fileName: string | null;
   status: AssignmentTraineeStatus;
+  marks?: number | null;
+  remarks?: string | null;
+  evaluatedAt?: string | null;
 }
 
 export interface ProjectAssignmentDetail extends ProjectAssignment {
@@ -184,6 +191,8 @@ export interface AssignmentInput {
   /** "YYYY-MM-DDTHH:mm" is read by the API as Asia/Kolkata wall-clock time. */
   deadline: string;
   batchIds: string[];
+  /** Omit or null for an ungraded project. */
+  maxMarks?: number | null;
 }
 
 export async function listProjectAssignments(query: AssignmentListQuery, signal?: AbortSignal) {
@@ -258,3 +267,111 @@ export const isAssignmentsUnavailable = (cause: unknown): boolean => {
   const response = (cause as { response?: { status?: number; data?: { error?: { code?: string } } } })?.response;
   return response?.status === 503 || (response?.status === 404 && response.data?.error?.code === "ROUTE_NOT_FOUND");
 };
+
+// ---------------------------------------------------------------------------
+// Marks
+// ---------------------------------------------------------------------------
+
+export interface ProjectEvaluationInput {
+  marks: number;
+  remarks?: string;
+}
+
+export async function saveProjectEvaluation(assignmentId: string, submissionId: string, input: ProjectEvaluationInput) {
+  const response = await apiClient.put<{ data: { submissionId: string; marks: number; maxMarks: number; remarks: string | null } }>(
+    `/project-assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/evaluation`,
+    input
+  );
+  return response.data.data;
+}
+
+export async function clearProjectEvaluation(assignmentId: string, submissionId: string): Promise<void> {
+  await apiClient.delete(`/project-assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/evaluation`);
+}
+
+/** "45 / 50", or "Not graded" when no mark was given. */
+export const marksLabel = (marks: number | null | undefined, max: number | null | undefined): string =>
+  marks === null || marks === undefined ? "Not graded" : max ? `${marks} / ${max}` : String(marks);
+
+// ---------------------------------------------------------------------------
+// Batch project report
+// ---------------------------------------------------------------------------
+
+export type ProjectCellStatus = "SUBMITTED" | "LATE" | "PENDING";
+
+export interface ReportProject {
+  id: string;
+  title: string;
+  deadline: string;
+  status: AssignmentStatus;
+  maxMarks: number | null;
+}
+
+export interface ProjectReportCell {
+  assignmentId: string;
+  status: ProjectCellStatus;
+  submittedAt: string | null;
+  fileName: string | null;
+  submissionId: string | null;
+  marks: number | null;
+  maxMarks: number | null;
+  remarks: string | null;
+}
+
+export interface ProjectReportRow {
+  traineeId: string;
+  registrationNumber: string;
+  name: string;
+  cells: ProjectReportCell[];
+  submitted: number;
+  late: number;
+  pending: number;
+  completionPct: number | null;
+  totalMarks: number | null;
+  totalMax: number | null;
+  averagePct: number | null;
+  other: { count: number; latestAt: string | null };
+}
+
+export interface ProjectReport {
+  batch: { id: string; name: string; code: string; courseName: string; institutionName: string };
+  projects: ReportProject[];
+  selectedProject: ReportProject | null;
+  summary: {
+    traineeProjectPairs: number;
+    submitted: number;
+    late: number;
+    pending: number;
+    evaluated: number;
+    gradedProjects: number;
+    completionPct: number | null;
+    totalTrainees: number;
+    totalProjects: number;
+    otherSubmissions: number;
+  };
+  rows: ProjectReportRow[];
+  pagination: { page: number; limit: number; totalRecords: number; totalPages: number };
+  assignmentsAvailable: boolean;
+  marksAvailable: boolean;
+}
+
+export async function getProjectReport(
+  batchId: string,
+  query: { assignmentId?: string; status?: string; search?: string; page: number; limit: number },
+  signal?: AbortSignal
+): Promise<ProjectReport> {
+  const response = await apiClient.get<{ data: ProjectReport }>(`/reports/batches/${encodeURIComponent(batchId)}/projects`, {
+    params: {
+      assignmentId: query.assignmentId || undefined,
+      status: query.status || undefined,
+      search: query.search || undefined,
+      page: query.page,
+      limit: query.limit,
+    },
+    signal,
+  });
+  return response.data.data;
+}
+
+export const projectReportExportPath = (batchId: string, assignmentId?: string) =>
+  `/reports/batches/${encodeURIComponent(batchId)}/projects/export${assignmentId ? `?assignmentId=${encodeURIComponent(assignmentId)}` : ""}`;

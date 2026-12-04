@@ -18,6 +18,7 @@ import {
   assignmentSubmittedCount,
   ASSIGNMENTS_UNAVAILABLE_MESSAGE,
   getProjectAssignment,
+  marksLabel,
   isAssignmentsUnavailable,
   projectFilePath,
   projectStatusCode,
@@ -27,6 +28,7 @@ import {
   type ProjectAssignmentDetail,
 } from "@/services/api/projectsApi";
 import { AssignmentFormDialog } from "./AssignmentFormDialog";
+import { ProjectEvaluationDialog } from "./ProjectEvaluationDialog";
 import { DeadlineCell } from "./AssignedProjectsPanel";
 import { formatSubmittedAt } from "./format";
 
@@ -52,6 +54,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
   const [editOpen, setEditOpen] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [grading, setGrading] = useState<AssignmentTrainee | null>(null);
 
   const [batchFilter, setBatchFilter] = useState(ALL);
   const [statusFilter, setStatusFilter] = useState<AssignmentTraineeStatus | "">(ALL);
@@ -170,6 +173,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     { label: "Submitted", value: counts.submitted, tone: "text-emerald-700" },
     { label: "Late", value: counts.late, tone: "text-amber-700" },
     { label: "Pending", value: counts.pending, tone: "text-[#64748B]" },
+    ...(detail.maxMarks ? [{ label: "Marked", value: counts.evaluated ?? 0, tone: "text-[#142B49]" }] : []),
   ];
 
   const columns: Column<AssignmentTrainee>[] = [
@@ -201,6 +205,31 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
       flex: 0.7,
       cell: (r) => <StatusBadge status={r.status} />,
     },
+    ...(detail.maxMarks
+      ? [
+          {
+            key: "marks",
+            header: `Marks (max ${detail.maxMarks})`,
+            minWidth: 130,
+            flex: 0.9,
+            cell: (r: AssignmentTrainee) =>
+              r.submissionId ? (
+                <button
+                  type="button"
+                  onClick={() => setGrading(r)}
+                  aria-label={`${r.marks === null || r.marks === undefined ? "Add marks for" : "Edit marks for"} ${r.traineeName ?? "trainee"}`}
+                  className={`min-h-8 rounded-[6px] px-2 text-left text-[13px] tabular-nums underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] ${
+                    r.marks === null || r.marks === undefined ? "text-[#8C4438]" : "font-medium text-[#142B49]"
+                  }`}
+                >
+                  {marksLabel(r.marks, detail.maxMarks)}
+                </button>
+              ) : (
+                <span className="text-[13px] text-[#64748B]">—</span>
+              ),
+          } satisfies Column<AssignmentTrainee>,
+        ]
+      : []),
     {
       key: "submittedAt",
       header: "Submitted on",
@@ -214,6 +243,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     { label: "Course", value: detail.courseName ?? "—" },
     { label: "Deadline", value: <DeadlineCell deadline={detail.deadline} status={detail.status} /> },
     { label: "Batches", value: detail.batches.map((b) => b.name).join(", ") || "—" },
+    { label: "Maximum marks", value: detail.maxMarks ? String(detail.maxMarks) : "Not graded" },
     { label: "Assigned by", value: detail.createdByName ?? "—" },
   ];
 
@@ -242,7 +272,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
       </div>
 
       <section aria-label="Project details" className="space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-5">
           {metaItems.map((item) => (
             <div key={item.label} className="min-w-0">
               <dt className="text-[11.5px] font-normal leading-4 text-[#64748B]">{item.label}</dt>
@@ -344,6 +374,16 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
         onPageSize={setSize}
       />
 
+      {detail.maxMarks ? (
+        <ProjectEvaluationDialog
+          open={Boolean(grading)}
+          onOpenChange={(next) => { if (!next) setGrading(null); }}
+          assignmentId={detail.id}
+          maxMarks={detail.maxMarks}
+          trainee={grading}
+          onSaved={() => setTick((n) => n + 1)}
+        />
+      ) : null}
       <AssignmentFormDialog open={editOpen} onOpenChange={setEditOpen} assignment={detail} onSaved={() => setTick((n) => n + 1)} />
     </div>
   );
