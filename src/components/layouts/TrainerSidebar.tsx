@@ -17,6 +17,7 @@ import {
   Users,
   BarChart3,
   LogOut,
+  Loader2,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -89,9 +90,11 @@ export function TrainerSidebar() {
   const dispatch = useAppDispatch();
   const isCollapsed = useAppSelector((state) => state.ui.isSidebarCollapsed);
   const isMobileOpen = useAppSelector((state) => state.ui.isMobileDrawerOpen);
-  const { user } = useAppSelector((state) => state.auth);
+  const { user, isLoggingOut } = useAppSelector((state) => state.auth);
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const signingOut = isSigningOut || isLoggingOut;
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
@@ -108,8 +111,9 @@ export function TrainerSidebar() {
     pathname === "/trainer/profile" || pathname.startsWith("/trainer/profile/");
 
   const handleLogout = async () => {
-    setShowLogoutConfirm(false);
-    await dispatch(logoutThunk());
+    if (signingOut) return;
+    setIsSigningOut(true);
+    await dispatch(logoutThunk({ redirect: true }));
   };
 
   const closeMobile = useCallback(() => {
@@ -409,8 +413,21 @@ export function TrainerSidebar() {
       </aside>
 
       {/* Logout Confirmation Dialog */}
-      <Dialog open={showLogoutConfirm} onOpenChange={setShowLogoutConfirm}>
-        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-[420px] p-6 rounded-lg border border-border bg-card shadow-lg">
+      <Dialog
+        open={showLogoutConfirm}
+        onOpenChange={(open) => {
+          if (!signingOut) setShowLogoutConfirm(open);
+        }}
+      >
+        <DialogContent
+          className="max-w-[calc(100%-2rem)] sm:max-w-[420px] p-6 rounded-lg border border-border bg-card shadow-lg"
+          onEscapeKeyDown={(e) => {
+            if (signingOut) e.preventDefault();
+          }}
+          onPointerDownOutside={(e) => {
+            if (signingOut) e.preventDefault();
+          }}
+        >
           <div className="flex items-start gap-4">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-primary/10 text-primary">
               <LogOut className="h-5 w-5" />
@@ -430,6 +447,7 @@ export function TrainerSidebar() {
               type="button"
               variant="outline"
               size="sm"
+              disabled={signingOut}
               onClick={() => setShowLogoutConfirm(false)}
               className="h-9 px-4 text-xs"
             >
@@ -438,11 +456,16 @@ export function TrainerSidebar() {
             <Button
               type="button"
               size="sm"
+              disabled={signingOut}
               onClick={handleLogout}
               className="h-9 px-4 text-xs"
             >
-              <LogOut className="mr-1.5 h-3.5 w-3.5" />
-              Logout
+              {signingOut ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <LogOut className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              {signingOut ? "Signing out…" : "Log out"}
             </Button>
           </div>
         </DialogContent>
