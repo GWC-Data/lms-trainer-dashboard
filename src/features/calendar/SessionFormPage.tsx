@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AlertCircle, AlertTriangle, Info, Link2, Lock, MapPin } from "lucide-react";
+import { AlertCircle, AlertTriangle, CalendarDays, Clock3, Info, Link2, Lock, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { FormCard } from "@/components/forms/FormCard";
 import { FormField } from "@/components/forms/FormField";
@@ -82,24 +82,25 @@ function useFormNavigation(backPath: string) {
 
 function Shell({
   title,
-  subtitle,
   onBack,
   actions,
   children,
 }: {
   title: string;
-  subtitle: string;
   onBack: () => void;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  // Normal-flow header (not sticky), so it can never overlap the content below it while the page scrolls.
   return (
-    <div className="flex w-full min-w-0 flex-col gap-3">
+    <div className="flex w-full min-w-0 flex-col gap-4">
       <FormPageHeader
+        plain
+        sticky={false}
         backHref={CALENDAR_PATH}
         backLabel="Back to calendar"
         title={title}
-        subtitle={subtitle}
+        subtitle=""
         onBack={onBack}
         actions={actions}
       />
@@ -111,7 +112,9 @@ function Shell({
 const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce:active:translate-y-0";
 const primaryDisabled =
   "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100";
-const controlCls = "h-9 rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
+const controlCls = "h-[38px] rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
+/** Same 38px height for the shared pickers (they default to 36px elsewhere in the app). */
+const pickerCls = "h-[38px]";
 
 function ErrorBanner({ message, details }: { message: string; details: string[] }) {
   return (
@@ -133,23 +136,56 @@ function ErrorBanner({ message, details }: { message: string; details: string[] 
   );
 }
 
-/** Left column (session details, date and time, location), shared by create and edit. */
-function DetailsCard({
+/** Whole minutes between two HH:MM values, or null when either is missing or the range is not forward. */
+const durationMinutes = (start: string, end: string): number | null => {
+  const s = toMinutes(start);
+  const e = toMinutes(end);
+  return s !== null && e !== null && e > s ? e - s : null;
+};
+
+/** "5 hours", "1 hour 30 min", "45 min". */
+const formatDuration = (minutes: number): string => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const hours = h ? `${h} ${h === 1 ? "hour" : "hours"}` : "";
+  const mins = m ? `${m} min` : "";
+  return [hours, mins].filter(Boolean).join(" ");
+};
+
+function SectionHeading({ id, icon: Icon, children }: { id: string; icon?: typeof CalendarDays; children: ReactNode }) {
+  return (
+    <h2 id={id} className="flex items-center gap-2 text-[16px] font-semibold leading-6 text-[#0F172A]">
+      {Icon && <Icon className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />}
+      {children}
+    </h2>
+  );
+}
+
+/**
+ * The scheduling form as ONE card with three divided sections (details, schedule, location), shared by create and edit.
+ * `wide` is true when the card is wide enough for date, start and end on one row.
+ */
+function SchedulingCard({
   values,
   errors,
   set,
   scheduleLocked,
   minDate,
+  wide,
 }: {
   values: Values;
   errors: Errors;
   set: <K extends keyof Values>(key: K) => (value: Values[K]) => void;
   scheduleLocked: boolean;
   minDate?: string;
+  wide: boolean;
 }) {
+  const minutes = durationMinutes(values.startTime, values.endTime);
   return (
-    <div className="min-w-0 space-y-4">
-      <FormCard id="s-sec-details" title="Session details">
+    <div className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 max-sm:p-4">
+      {/* 1. Session details */}
+      <section aria-labelledby="s-sec-details" className="space-y-3.5">
+        <SectionHeading id="s-sec-details">Session details</SectionHeading>
         <FormField id="s-title" label="Session title" required error={errors.title}>
           {(p) => (
             <Input
@@ -165,7 +201,6 @@ function DetailsCard({
             />
           )}
         </FormField>
-
         <FormField id="s-desc" label="Topic or description" optional error={errors.description}>
           {(p) => (
             <Textarea
@@ -173,41 +208,46 @@ function DetailsCard({
               aria-describedby={p.describedBy}
               aria-invalid={p.invalid}
               error={p.invalid}
-              rows={4}
+              rows={3}
               maxLength={2000}
               placeholder="What will this session cover?"
               value={values.description}
               onChange={(e) => set("description")(e.target.value)}
-              className="h-[104px] min-h-[96px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
+              className="h-20 min-h-[72px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
             />
           )}
         </FormField>
-      </FormCard>
+      </section>
 
-      <FormCard id="s-sec-when" title="Date and time" className="[animation-delay:40ms]">
+      {/* 2. Schedule */}
+      <section aria-labelledby="s-sec-when" className="mt-5 space-y-3.5 border-t border-[#F1F5F9] pt-5">
+        <SectionHeading id="s-sec-when" icon={CalendarDays}>
+          Schedule
+        </SectionHeading>
         {scheduleLocked && (
-          <p className="flex items-start gap-2 rounded-[6px] bg-[#F1F5F9] px-2.5 py-2 text-[12.5px] leading-5 text-[#475569]">
+          <p className="flex items-start gap-2 rounded-[6px] bg-[#F1F5F9] px-2.5 py-2 text-[12px] leading-5 text-[#475569]">
             <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             Attendance has been finalised, so the date and time are locked. You can still update the other details.
           </p>
         )}
-
-        <FormField id="s-date" label="Session date" required error={errors.sessionDate}>
-          {(p) => (
-            <DatePicker
-              id={p.id}
-              describedBy={p.describedBy}
-              invalid={p.invalid}
-              disabled={scheduleLocked}
-              value={values.sessionDate}
-              min={minDate}
-              placeholder="Select a date"
-              onChange={set("sessionDate")}
-            />
-          )}
-        </FormField>
-
-        <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2">
+        <div className={cn("grid gap-3", wide ? "grid-cols-3" : "grid-cols-1 min-[420px]:grid-cols-2")}>
+          <div className={cn("min-w-0", !wide && "min-[420px]:col-span-2")}>
+            <FormField id="s-date" label="Session date" required error={errors.sessionDate}>
+              {(p) => (
+                <DatePicker
+                  id={p.id}
+                  describedBy={p.describedBy}
+                  invalid={p.invalid}
+                  disabled={scheduleLocked}
+                  value={values.sessionDate}
+                  min={minDate}
+                  placeholder="Select a date"
+                  onChange={set("sessionDate")}
+                  className={pickerCls}
+                />
+              )}
+            </FormField>
+          </div>
           <FormField id="s-start" label="Start time" required error={errors.startTime}>
             {(p) => (
               <TimeInput
@@ -218,6 +258,7 @@ function DetailsCard({
                 disabled={scheduleLocked}
                 value={values.startTime}
                 onChange={set("startTime")}
+                className={pickerCls}
               />
             )}
           </FormField>
@@ -231,33 +272,40 @@ function DetailsCard({
                 disabled={scheduleLocked}
                 value={values.endTime}
                 onChange={set("endTime")}
+                className={pickerCls}
               />
             )}
           </FormField>
         </div>
-      </FormCard>
+        {minutes !== null && (
+          <p className="flex items-center gap-1.5 text-[12px] leading-4 text-[#64748B]" aria-live="polite">
+            <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+            Session duration: {formatDuration(minutes)}
+          </p>
+        )}
+      </section>
 
-      <FormCard id="s-sec-where" title="Session location" className="[animation-delay:70ms]">
-        <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2">
+      {/* 3. Session location */}
+      <section aria-labelledby="s-sec-where" className="mt-5 space-y-3.5 border-t border-[#F1F5F9] pt-5">
+        <SectionHeading id="s-sec-where" icon={MapPin}>
+          Session location
+        </SectionHeading>
+        <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
           <FormField id="s-venue" label="Venue" optional error={errors.venue}>
             {(p) => (
-              <div className="relative">
-                <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
-                <Input
-                  id={p.id}
-                  aria-describedby={p.describedBy}
-                  aria-invalid={p.invalid}
-                  error={p.invalid}
-                  maxLength={300}
-                  placeholder="Room, lab or location"
-                  value={values.venue}
-                  onChange={(e) => set("venue")(e.target.value)}
-                  className={`${controlCls} min-w-0 truncate pl-9`}
-                />
-              </div>
+              <Input
+                id={p.id}
+                aria-describedby={p.describedBy}
+                aria-invalid={p.invalid}
+                error={p.invalid}
+                maxLength={300}
+                placeholder="Room, lab or location"
+                value={values.venue}
+                onChange={(e) => set("venue")(e.target.value)}
+                className={`${controlCls} min-w-0 truncate`}
+              />
             )}
           </FormField>
-
           <FormField id="s-link" label="Meeting link" optional error={errors.meetingLink}>
             {(p) => (
               <div className="relative">
@@ -279,8 +327,91 @@ function DetailsCard({
             )}
           </FormField>
         </div>
-      </FormCard>
+      </section>
     </div>
+  );
+}
+
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+/** Compact live summary of the form. Reads the current form state only; no request, no hardcoded values. */
+function SessionPreview({
+  values,
+  courseName,
+  batchNames,
+}: {
+  values: Values;
+  courseName: string;
+  batchNames: string[];
+}) {
+  const dateOk = YMD.test(values.sessionDate);
+  const day = dateOk ? new Date(`${values.sessionDate}T00:00:00Z`) : null;
+  const minutes = durationMinutes(values.startTime, values.endTime);
+  const time =
+    values.startTime && values.endTime
+      ? timeRange({ startTime: values.startTime, endTime: values.endTime })
+      : values.startTime
+      ? timeRange({ startTime: values.startTime, endTime: null })
+      : "";
+  const venue = values.venue.trim();
+  const link = values.meetingLink.trim();
+  const placeholder = "text-[#64748B]";
+
+  return (
+    <section aria-labelledby="s-sec-preview" className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 [animation-delay:60ms] max-sm:p-4">
+      <h2 id="s-sec-preview" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+        Session preview
+      </h2>
+      <div className="mt-3 flex min-w-0 items-start gap-3">
+        <div
+          aria-hidden="true"
+          className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[8px] bg-[#FDF3F0] leading-none text-[#8C4438]"
+        >
+          <span className="text-[10.5px] font-semibold tracking-wide">{day ? MONTHS[day.getUTCMonth()] : "—"}</span>
+          <span className="my-0.5 text-[20px] font-semibold tabular-nums">{day ? day.getUTCDate() : "--"}</span>
+          <span className="text-[10px] font-medium text-[#DE896A]">{day ? WEEKDAYS[day.getUTCDay()] : ""}</span>
+        </div>
+        <div className="min-w-0">
+          <p className={cn("break-words text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]", values.title.trim() ? "text-[#142B49]" : placeholder)}>
+            {values.title.trim() || "Session title"}
+          </p>
+          <p className={cn("mt-0.5 text-[12px] leading-4", time ? "text-[#475569]" : placeholder)}>
+            {time || "Choose a date and time"}
+          </p>
+          {minutes !== null && <p className="text-[12px] leading-4 text-[#64748B]">{formatDuration(minutes)}</p>}
+        </div>
+      </div>
+
+      <dl className="mt-4 space-y-2 border-t border-[#F1F5F9] pt-3 text-[12px] leading-4 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-right [&_dd]:font-medium [&_dd]:text-[#142B49] [&_dt]:shrink-0 [&_dt]:text-[#64748B] [&>div]:flex [&>div]:justify-between [&>div]:gap-3">
+        <div>
+          <dt>Course</dt>
+          <dd className={cn(!courseName && "font-normal text-[#64748B]")}>{courseName || "Not selected"}</dd>
+        </div>
+        <div>
+          <dt>{batchNames.length === 1 ? "Batch" : "Selected batches"}</dt>
+          <dd className={cn(batchNames.length === 0 && "font-normal text-[#64748B]")}>
+            {batchNames.length === 0
+              ? "None selected"
+              : batchNames.length <= 2
+              ? batchNames.join(", ")
+              : `${batchNames.length} batches`}
+          </dd>
+        </div>
+        {venue && (
+          <div>
+            <dt>Venue</dt>
+            <dd>{venue}</dd>
+          </div>
+        )}
+        {link && (
+          <div>
+            <dt>Meeting link</dt>
+            <dd className="truncate">{link}</dd>
+          </div>
+        )}
+      </dl>
+    </section>
   );
 }
 
@@ -441,11 +572,18 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   };
 
   const twoColumn = layoutWidth >= 960;
+  const wideSchedule = (twoColumn ? layoutWidth * 0.62 : layoutWidth) - 56 >= 440;
+  const previewCourse = (() => {
+    const c = courses.find((item) => item.id === scope.courseId);
+    return c ? String(c.courseName || c.name || "") : "";
+  })();
+  const previewBatches = batches
+    .filter((b) => scope.batchIds.includes(b.id))
+    .map((b) => String(b.batchName || b.name || "Batch"));
 
   return (
     <Shell
       title="Create session"
-      subtitle="Schedule a session for one or more of your batches."
       onBack={() => void leave()}
       actions={
         <>
@@ -469,10 +607,11 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
         {loadError && <ErrorBanner message={loadError} details={[]} />}
         <div
           ref={layoutRef}
-          className={`grid items-start gap-4 ${twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1"}`}
+          className={`grid items-start gap-4 ${twoColumn ? "grid-cols-[minmax(0,62fr)_minmax(0,38fr)]" : "grid-cols-1"}`}
         >
-          <DetailsCard values={values} errors={errors} set={set} scheduleLocked={false} minDate={today} />
-          <FormCard id="s-sec-scope" title="Academic scope" className="[animation-delay:30ms]">
+          <SchedulingCard values={values} errors={errors} set={set} scheduleLocked={false} minDate={today} wide={wideSchedule} />
+          <div className="flex min-w-0 flex-col gap-4">
+          <FormCard id="s-sec-scope" title="Academic scope" plain className="[animation-delay:30ms]">
             {/* One primary eligibility message; per-batch reasons appear under the selectors once a course is chosen. */}
             {!loading && !loadError && !hasEligible && !scope.courseId && (
               <div role="alert" className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]">
@@ -502,6 +641,8 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
               />
             )}
           </FormCard>
+          <SessionPreview values={values} courseName={previewCourse} batchNames={previewBatches} />
+          </div>
         </div>
       </form>
     </Shell>
@@ -621,11 +762,9 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     }
   };
 
-  const subtitle = "Update the details or reschedule. Attendance already recorded is kept.";
-
   if (loadState.loading) {
     return (
-      <Shell title="Edit session" subtitle={subtitle} onBack={() => void leave()}>
+      <Shell title="Edit session" onBack={() => void leave()}>
         <div role="status" aria-label="Loading session" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Skeleton className="h-[460px] w-full rounded-[8px]" />
           <Skeleton className="h-[260px] w-full rounded-[8px]" />
@@ -636,7 +775,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
 
   if (loadState.error || !session) {
     return (
-      <Shell title="Edit session" subtitle={subtitle} onBack={() => void leave()}>
+      <Shell title="Edit session" onBack={() => void leave()}>
         <div role="alert" className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
           <p className="text-[15px] font-semibold text-[#142B49]">
             {loadState.notFound ? "Session not found" : "The session could not be loaded"}
@@ -658,7 +797,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
 
   if (!session.canEdit) {
     return (
-      <Shell title="Edit session" subtitle={subtitle} onBack={() => void leave()}>
+      <Shell title="Edit session" onBack={() => void leave()}>
         <div role="alert" className="flex flex-col items-center gap-2 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
           <Lock className="h-5 w-5 text-[#64748B]" aria-hidden="true" />
           <p className="text-[15px] font-semibold text-[#142B49]">You can’t edit this session</p>
@@ -678,7 +817,6 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   return (
     <Shell
       title="Edit session"
-      subtitle={subtitle}
       onBack={() => void leave()}
       actions={
         <>
@@ -695,18 +833,20 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
         {errors.form && <ErrorBanner message={errors.form} details={serverDetails} />}
         <div
           ref={layoutRef}
-          className={`grid items-start gap-4 ${layoutWidth >= 960 ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1"}`}
+          className={`grid items-start gap-4 ${layoutWidth >= 960 ? "grid-cols-[minmax(0,62fr)_minmax(0,38fr)]" : "grid-cols-1"}`}
         >
-          <DetailsCard
+          <SchedulingCard
             values={values}
             errors={errors}
             set={set}
             scheduleLocked={scheduleLocked}
             minDate={values.sessionDate && values.sessionDate < today ? values.sessionDate : today}
+            wide={(layoutWidth >= 960 ? layoutWidth * 0.62 : layoutWidth) - 56 >= 440}
           />
 
-          <FormCard id="s-sec-scope" title="Academic scope" description="Batches can’t be changed. Cancel and re-create the session to move it." className="[animation-delay:30ms]">
-            <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2.5">
+          <div className="flex min-w-0 flex-col gap-4">
+          <FormCard id="s-sec-scope" title="Academic scope" plain aside="Batches can’t be changed" className="[animation-delay:30ms]">
+            <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2">
               <div className="flex gap-2">
                 <dt className="w-24 shrink-0 text-[#64748B]">Course</dt>
                 <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.courseName}</dd>
@@ -766,6 +906,16 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
               </p>
             )}
           </FormCard>
+          <SessionPreview
+            values={values}
+            courseName={session.courseName}
+            batchNames={
+              session.groupSize > 1 && editScope === "GROUP"
+                ? editableGroup.map((g) => g.batchName)
+                : [session.batchName]
+            }
+          />
+          </div>
         </div>
       </form>
     </Shell>
