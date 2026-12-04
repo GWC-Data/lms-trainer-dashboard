@@ -38,6 +38,7 @@ export interface AssignmentRecord {
   eligibleCount?: number;
   evaluatedCount?: number;
   createdBy?: string;
+  hasActivity?: boolean;
 }
 
 export interface AssignmentListSummary {

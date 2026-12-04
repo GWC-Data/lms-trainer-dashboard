@@ -801,7 +801,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             canDelete &&
             Boolean(row.batchId) &&
             String(row.createdBy ?? "") === currentUserId &&
-            num(row.submissionCount) === 0;
+            row.hasActivity === false;
           const hasQuestions = num(row.questionCount) > 0;
           const showSubmissions = isAssignment && (row.status !== "DRAFT" || num(row.submissionCount) > 0);
           const isBusy = busyId === id;

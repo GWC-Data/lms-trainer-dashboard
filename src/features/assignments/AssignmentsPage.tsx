@@ -410,7 +410,7 @@ export default function AssignmentsPage() {
               canDelete &&
               Boolean(r.batchId) &&
               String(r.createdBy ?? "") === currentUserId &&
-              Number(r.evaluatedCount ?? 0) === 0;
+              r.hasActivity === false;
             return (
               <div className="flex items-center justify-end gap-1">
                 {canUpdate && (

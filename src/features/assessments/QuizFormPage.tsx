@@ -228,7 +228,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
       canDelete &&
       quiz.batchId &&
       String(quiz.createdBy ?? "") === currentUserId &&
-      Number(quiz.submissionCount ?? 0) === 0
+      quiz.hasActivity === false
   );
 
   const confirmDeleteQuiz = async () => {

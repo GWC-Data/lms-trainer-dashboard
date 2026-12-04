@@ -260,7 +260,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
     canDelete &&
     Boolean(assignment.batchId) &&
     String(assignment.createdBy ?? "") === currentUserId &&
-    register.summary.evaluated === 0;
+    assignment.hasActivity === false;
   const editable = canEvaluate && !isDraft;
   const hasRoster = rows.length > 0;
   const instructions = assignment.description?.trim() ?? "";
