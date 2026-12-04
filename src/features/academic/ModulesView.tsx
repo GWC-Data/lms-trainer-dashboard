@@ -3,21 +3,109 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Boxes, Building2, Globe, Plus, RefreshCw, SearchX, Users } from "lucide-react";
+import { ArrowRight, Boxes, Building2, Globe, Lock, MoreHorizontal, Plus, RefreshCw, SearchX, Users } from "lucide-react";
+import { toast } from "sonner";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { SharedDataGrid, type SharedGridColumn } from "@/components/data/SharedDataGrid";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { listAll } from "@/features/workspace/api";
+import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { isBatchCancelled } from "@/lib/batchStatus";
 import { onDataChanged } from "@/lib/dataEvents";
 import { useAppSelector } from "@/store/hooks";
+import {
+  CustomizeModuleDialog,
+  HideModuleDialog,
+  ResetModuleDialog,
+  useCourseBatches,
+} from "./ModuleOverrideDialogs";
+import {
+  SHARED_TOOLTIP,
+  isCustomisedCopy,
+  isSharedModule,
+  moduleBadgeKind,
+  resettableBatches,
+  toBatchRefs,
+  type BatchRef,
+} from "./moduleOverrides";
 import styles from "./ModulesView.module.css";
+
+type RowAction = "edit" | "hide" | "reset" | "delete";
+
+const BADGE_TEXT = { admin: "Admin version", customised: "Customised for this batch", trainer: "Trainer created" } as const;
+const chip = "inline-flex max-w-full items-center rounded-[5px] px-2 py-0.5 text-[11.5px] font-medium leading-4";
+
+/** Opens the dialog for one row action; the trainer's batches of the row's course load only while it is open. */
+function RowActionDialogs({
+  state,
+  scopeBatchId,
+  onClose,
+}: {
+  state: { row: Row; action: RowAction } | null;
+  scopeBatchId: string;
+  onClose: () => void;
+}) {
+  const action = state?.action ?? null;
+  const open = Boolean(state);
+  const last = useRef<{ row: Row; action: RowAction } | null>(null);
+  if (state) last.current = state;
+  const shown = state ?? last.current;
+  const { batches, loading } = useCourseBatches(String(shown?.row.courseId ?? ""), open && (action === "edit" || action === "hide"));
+  const [deleting, setDeleting] = useState(false);
+  if (!shown) return null;
+
+  const resetBatches: BatchRef[] = resettableBatches(shown.row).filter((b) => !scopeBatchId || b.batchId === scopeBatchId);
+  // A customised copy is one batch's module: removing it only concerns that batch.
+  const hideBatches: BatchRef[] = isCustomisedCopy(shown.row)
+    ? [{ batchId: String(shown.row.batchId), batchName: String(shown.row.batchName ?? "Batch") }]
+    : batches;
+  const close = (next: boolean) => {
+    if (!next) onClose();
+  };
+
+  return (
+    <>
+      <CustomizeModuleDialog open={open && action === "edit"} onOpenChange={close} module={shown.row} batches={batches} loading={loading} onDone={onClose} />
+      <HideModuleDialog open={open && action === "hide"} onOpenChange={close} module={shown.row} batches={hideBatches} loading={loading && !isCustomisedCopy(shown.row)} onDone={onClose} />
+      <ResetModuleDialog open={open && action === "reset"} onOpenChange={close} module={shown.row} batches={resetBatches} onDone={onClose} />
+      <ConfirmDialog
+        open={open && action === "delete"}
+        onOpenChange={close}
+        title="Delete module"
+        description={`Delete ${String(shown.row.title ?? "module")}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={async () => {
+          if (deleting) return;
+          setDeleting(true);
+          try {
+            await mutate("delete", `/modules/${encodeURIComponent(String(shown.row.id))}`);
+            toast.success("Module deleted.");
+            onClose();
+          } catch (cause) {
+            toast.error(apiErrorMessage(cause, "Could not delete module."));
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
+    </>
+  );
+}
 
 const ALL_COURSES = "ALL";
 const ALL_SCOPES = "ALL";
@@ -50,6 +138,11 @@ export function ModulesPage() {
   const canReadCourses = permissions.includes("course:read");
   const canReadBatches = permissions.includes("batch:read");
   const canCreateModules = permissions.includes("module:create");
+  const canUpdateModules = permissions.includes("module:update");
+  const canDeleteModules = permissions.includes("module:delete");
+  const currentUserId = String(useAppSelector((state) => state.auth.user?.id ?? ""));
+  const [rowAction, setRowAction] = useState<{ row: Row; action: RowAction } | null>(null);
+  const [batchModules, setBatchModules] = useState<Row[] | null>(null);
 
   const [courses, setCourses] = useState<Row[]>([]);
   const [batches, setBatches] = useState<Row[]>([]);
@@ -240,11 +333,37 @@ export function ModulesPage() {
       ? scopePick
       : ALL_SCOPES;
 
+  // With one batch chosen the list is that batch's EFFECTIVE view (admin version, its own copy, its own modules and,
+  // greyed, the admin modules it removed) instead of the raw rows of the course.
+  const scopeBatch = useMemo(() => batches.find((b) => String(b.id) === scopeFilter) ?? null, [batches, scopeFilter]);
+  useEffect(() => {
+    if (!scopeBatch || !canReadModules) {
+      setBatchModules(null);
+      return;
+    }
+    let cancelled = false;
+    const courseId = String(scopeBatch.courseId ?? "");
+    const course = courses.find((c) => String(c.id) === courseId);
+    listAll(`/courses/${encodeURIComponent(courseId)}/modules`, { batchId: String(scopeBatch.id), includeHidden: "true" }, reloadNonce > 0)
+      .then((rows) => {
+        if (!cancelled) setBatchModules(rows.map((mod): Row => ({ ...mod, courseId, courseName: String(course?.name ?? "—") })));
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setBatchModules([]);
+          setModulesError(parseApiError(cause, "Unable to load modules.").message);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scopeBatch, courses, canReadModules, reloadNonce]);
+
   const searchTerm = search.trim().toLowerCase();
 
   // Filter strictly before pagination while preserving shared + batch-specific visibility.
   const filteredModules = useMemo(() => {
-    const list = allModules.filter((mod) => {
+    const list = (scopeBatch && batchModules ? batchModules : allModules).filter((mod) => {
       const modCourseId = String(mod.courseId ?? "");
       if (institutions.length > 0 && !institutionCourseIdSet.has(modCourseId)) {
         return false;
@@ -284,6 +403,8 @@ export function ModulesPage() {
     });
   }, [
     allModules,
+    batchModules,
+    scopeBatch,
     batches,
     institutionFilter,
     institutions.length,
@@ -398,11 +519,59 @@ export function ModulesPage() {
               <span className="truncate">{String(row.batchName ?? "Batch")}</span>
             </span>
           ) : (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[12px] font-medium text-[#475569]">
-              <Globe className="h-3 w-3 shrink-0 text-[#64748B]" aria-hidden="true" />
-              <span className="truncate">Shared · All batches</span>
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-[12px] font-medium text-[#475569]">
+                  <Globe className="h-3 w-3 shrink-0 text-[#64748B]" aria-hidden="true" />
+                  <span className="truncate">Shared · All batches</span>
+                  <Lock className="h-3 w-3 shrink-0 text-[#64748B]" aria-label="Shared curriculum" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{SHARED_TOOLTIP}</TooltipContent>
+            </Tooltip>
           ),
+      },
+      {
+        key: "version",
+        header: "Version",
+        minWidth: 210,
+        flex: 1.3,
+        tooltipValue: (row) => {
+          const customised = toBatchRefs(row.customisedBatches).map((b) => b.batchName);
+          const hidden = toBatchRefs(row.hiddenBatches).map((b) => b.batchName);
+          return [
+            customised.length ? `Customised in: ${customised.join(", ")}` : "",
+            hidden.length ? `Hidden in: ${hidden.join(", ")}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined;
+        },
+        cell: (row) => {
+          const kind = moduleBadgeKind(row);
+          const customised = toBatchRefs(row.customisedBatches).map((b) => b.batchName);
+          const hidden = toBatchRefs(row.hiddenBatches).map((b) => b.batchName);
+          return (
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-1">
+              {row.isHiddenForBatch ? (
+                <span className={`${chip} bg-[#F1F5F9] text-[#475569]`}>Removed from this batch</span>
+              ) : (
+                <span className={`${chip} ${kind === "admin" ? "border border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]" : "border border-[#F5D0C5] bg-[#FDF3F0] text-[#8C4438]"}`}>
+                  {BADGE_TEXT[kind]}
+                </span>
+              )}
+              {customised.length > 0 && (
+                <span className={`${chip} bg-[#FDF3F0] text-[#8C4438]`}>
+                  <span className="truncate">Customised in: {customised.join(", ")}</span>
+                </span>
+              )}
+              {hidden.length > 0 && (
+                <span className={`${chip} bg-[#F1F5F9] text-[#475569]`}>
+                  <span className="truncate">Hidden in: {hidden.join(", ")}</span>
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: "durationHours",
@@ -692,29 +861,83 @@ export function ModulesPage() {
           onRowClick={(row) => router.push(moduleHref(row))}
           containerClassName="[&_.ag-header-cell-label]:text-[12.5px] [&_.ag-header-cell-label]:font-medium [&_.ag-header-cell-text]:text-[12.5px] [&_.ag-header-cell-text]:font-medium [&_.ag-row:hover]:!bg-[#FDF8F6]/70"
           footerClassName="py-2 text-[12px]"
-          actionsWidth={96}
-          actionsMinWidth={88}
-          actionsMaxWidth={104}
+          actionsWidth={140}
+          actionsMinWidth={130}
+          actionsMaxWidth={150}
           actionsHeaderClass="ag-right-aligned-header"
-          actions={(row) => (
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] transition-colors duration-150 hover:bg-[#FDF3F0] hover:text-[#3F1C16] focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-            >
-              <Link
-                href={moduleHref(row)}
-                aria-label={`Open module ${String(row.title ?? "")}`}
-              >
-                <span>Open</span>
-                <ArrowRight
-                  className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
-                  aria-hidden="true"
-                />
-              </Link>
-            </Button>
-          )}
+          actions={(row) => {
+            const shared = isSharedModule(row);
+            const copy = isCustomisedCopy(row);
+            const own = !shared && !copy && String(row.createdBy ?? "") === currentUserId;
+            const hidden = Boolean(row.isHiddenForBatch);
+            const canEdit = canUpdateModules && !hidden && (shared || copy ? true : own);
+            const canRemove = canDeleteModules && !hidden && (shared || copy ? true : own);
+            const canReset =
+              canUpdateModules &&
+              resettableBatches(row).filter((b) => !scopeFilter || scopeFilter === ALL_SCOPES || b.batchId === scopeFilter).length > 0;
+            const label = String(row.title ?? "");
+            return (
+              <div className="flex items-center justify-end gap-0.5">
+                <Button
+                  asChild
+                  variant="ghost"
+                  size="sm"
+                  className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] transition-colors duration-150 hover:bg-[#FDF3F0] hover:text-[#3F1C16] focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                >
+                  <Link href={moduleHref(row)} aria-label={`Open module ${label}`}>
+                    <span>Open</span>
+                    <ArrowRight
+                      className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
+                      aria-hidden="true"
+                    />
+                  </Link>
+                </Button>
+                {(canEdit || canRemove || canReset) && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`More actions for ${label}`}
+                        onClick={(event) => event.stopPropagation()}
+                        className="h-[30px] w-[30px] rounded-[6px] text-[#64748B] max-sm:h-11 max-sm:w-11"
+                      >
+                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+                      {canEdit && (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            shared
+                              ? setRowAction({ row, action: "edit" })
+                              : router.push(`${moduleHref(row)}/edit`)
+                          }
+                        >
+                          Edit
+                        </DropdownMenuItem>
+                      )}
+                      {canRemove && (
+                        <DropdownMenuItem
+                          onSelect={() => setRowAction({ row, action: shared || copy ? "hide" : "delete" })}
+                          className="text-red-600 focus:text-red-700"
+                        >
+                          Remove
+                        </DropdownMenuItem>
+                      )}
+                      {canReset && (canEdit || canRemove) && <DropdownMenuSeparator />}
+                      {canReset && (
+                        <DropdownMenuItem onSelect={() => setRowAction({ row, action: "reset" })}>
+                          Reset to admin version
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            );
+          }}
           page={safePage}
           totalPages={totalPages}
           totalRecords={totalRecords}
@@ -726,6 +949,11 @@ export function ModulesPage() {
           }}
         />
       )}
+      <RowActionDialogs
+        state={rowAction}
+        scopeBatchId={scopeFilter === ALL_SCOPES ? "" : scopeFilter}
+        onClose={() => setRowAction(null)}
+      />
     </div>
   );
 }
