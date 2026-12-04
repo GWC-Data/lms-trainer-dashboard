@@ -95,7 +95,9 @@ const materialMeta = (row: Row): string => {
 };
 
 export default function MaterialsPage() {
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canRead = permissions.includes("material:read");
   const canCreate = permissions.includes("material:create");
   const canUpdate = permissions.includes("material:update");
@@ -636,8 +638,11 @@ export default function MaterialsPage() {
           setPage(1);
         }}
         actions={(row) => {
-          const showArchive = canArchive && row.status !== "ARCHIVED";
-          const hasMenu = canUpdate || showArchive;
+          const isOwnBatchMaterial =
+            Boolean(row.batchId) && String(row.uploadedBy ?? "") === currentUserId;
+          const showEdit = canUpdate && isOwnBatchMaterial;
+          const showArchive = canArchive && isOwnBatchMaterial && row.status !== "ARCHIVED";
+          const hasMenu = showEdit || showArchive;
 
           return (
             <div className="flex w-full items-center justify-end gap-2 whitespace-nowrap">
@@ -677,7 +682,7 @@ export default function MaterialsPage() {
                     <TooltipContent>More actions</TooltipContent>
                   </Tooltip>
                   <DropdownMenuContent align="end">
-                    {canUpdate && (
+                    {showEdit && (
                       <DropdownMenuItem
                         onClick={() =>
                           rememberAndGo(`/trainer/content/documents/${encodeURIComponent(String(row.id))}/edit`)
