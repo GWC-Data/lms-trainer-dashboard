@@ -65,7 +65,11 @@ const buildCoursesList = (
     set.add(b.id);
   }
 
-  for (const s of upcomingSessions) {
+  const ordered = [...upcomingSessions].sort((p, q) =>
+    `${p.sessionDate} ${p.startTime ?? ""}`.localeCompare(`${q.sessionDate} ${q.startTime ?? ""}`)
+  );
+
+  for (const s of ordered) {
     const key = s.courseId || s.courseName || "";
     const labelTime = s.startTime ? formatTime12(s.startTime) : "";
     const label = [formatDateShort(s.sessionDate), labelTime].filter(Boolean).join(" · ");
