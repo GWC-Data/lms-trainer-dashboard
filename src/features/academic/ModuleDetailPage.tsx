@@ -236,9 +236,9 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                 <div
                   key={label}
                   className={`flex min-w-0 items-center gap-3 px-5 py-4 max-sm:px-4 ${
-                    index > 0 ? "min-[900px]:border-l min-[900px]:border-[#EEF0F3]" : ""
-                  } ${index % 2 === 1 ? "border-l border-[#EEF0F3] min-[900px]:border-l" : ""} ${
-                    index >= 2 ? "border-t border-[#EEF0F3] min-[900px]:border-t-0" : ""
+                    index > 0 ? "min-[900px]:border-l min-[900px]:border-[#F1F5F9]" : ""
+                  } ${index % 2 === 1 ? "border-l border-[#F1F5F9] min-[900px]:border-l" : ""} ${
+                    index >= 2 ? "border-t border-[#F1F5F9] min-[900px]:border-t-0" : ""
                   }`}
                 >
                   <span
@@ -249,7 +249,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                   </span>
                   <div className="min-w-0">
                     <dt className="text-[12px] leading-4 text-[#64748B]">{label}</dt>
-                    <dd className="mt-0.5 break-words text-[14px] font-semibold leading-5 text-[#1F2937]">{value}</dd>
+                    <dd className="mt-0.5 break-words text-[14px] font-semibold leading-5 text-[#142B49]">{value}</dd>
                     {note && <p className="text-[11.5px] leading-4 text-[#64748B]">{note}</p>}
                   </div>
                 </div>
@@ -258,7 +258,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
           </section>
 
           <section aria-labelledby="mod-about" className={card}>
-            <h2 id="mod-about" className="text-[16px] font-semibold leading-6 text-[#1F2937]">
+            <h2 id="mod-about" className="text-[16px] font-semibold leading-6 text-[#142B49]">
               About this module
             </h2>
             {description ? (
@@ -270,7 +270,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
 
           <section aria-labelledby="mod-materials" className={card}>
             <div className="flex items-baseline gap-2">
-              <h2 id="mod-materials" className="text-[16px] font-semibold leading-6 text-[#1F2937]">
+              <h2 id="mod-materials" className="text-[16px] font-semibold leading-6 text-[#142B49]">
                 Learning materials
               </h2>
               <span className="text-[12px] tabular-nums text-[#64748B]">
@@ -288,7 +288,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
             )}
 
             {materials.length > 0 ? (
-              <ul className="mt-2 divide-y divide-[#EEF0F3]">
+              <ul className="mt-2 divide-y divide-[#F1F5F9]">
                 {materials.map((m) => {
                   const kind = kindOf(m);
                   const Glyph = iconFor(m, kind);
@@ -311,7 +311,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                         onClick={() => choose(String(m.id))}
                         className="min-w-0 flex-1 basis-40 rounded-[6px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
                       >
-                        <span className="block break-words text-[14px] font-medium leading-5 text-[#1F2937]">
+                        <span className="block break-words text-[14px] font-medium leading-5 text-[#142B49]">
                           {String(m.title ?? "Untitled material")}
                         </span>
                         {detail && <span className="block truncate text-[12px] leading-4 text-[#64748B]">{detail}</span>}

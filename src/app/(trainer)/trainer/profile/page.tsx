@@ -36,7 +36,7 @@ function InfoField({ label, children }: { label: string; children: React.ReactNo
   return (
     <div className="min-w-0">
       <dt className="text-[12px] font-medium leading-4 text-[#64748B]">{label}</dt>
-      <dd className="mt-1 break-words text-[14px] font-medium leading-5 text-[#1F2937] [overflow-wrap:anywhere]">
+      <dd className="mt-1 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]">
         {children}
       </dd>
     </div>
@@ -77,7 +77,7 @@ function ActionRow({
           <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[14px] font-semibold leading-5 text-[#1F2937]">{title}</p>
+          <p className="text-[14px] font-semibold leading-5 text-[#142B49]">{title}</p>
           <p className="text-[12.5px] leading-[18px] text-[#64748B]">{description}</p>
         </div>
       </div>
@@ -149,7 +149,7 @@ export default function TrainerProfilePage() {
     <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4">
       {/* One page container: heading, navigation and every tab share this width and alignment */}
       <header className="form-enter">
-        <h1 className="text-[24px] font-semibold leading-8 text-[#1F2937]">Account Settings</h1>
+        <h1 className="text-[24px] font-semibold leading-8 text-[#142B49]">Account Settings</h1>
       </header>
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as SettingsTab)} className="flex min-w-0 flex-col gap-4">
@@ -190,12 +190,12 @@ export default function TrainerProfilePage() {
                 <Avatar
                   initials={getInitials(fullName)}
                   src={avatarSrc}
-                  className="h-[80px] w-[80px] shrink-0 bg-[#FDEEE8] text-[28px] font-semibold text-[#D9694A]"
+                  className="h-[80px] w-[80px] shrink-0 bg-[#FDF3F0] text-[28px] font-semibold text-[#8C4438]"
                 />
-                <h2 className="mt-4 max-w-full break-words text-[20px] font-semibold leading-7 text-[#1F2937] [overflow-wrap:anywhere]">
+                <h2 className="mt-4 max-w-full break-words text-[20px] font-semibold leading-7 text-[#142B49] [overflow-wrap:anywhere]">
                   {fullName}
                 </h2>
-                <span className="mt-3 inline-flex h-6 items-center rounded-[4px] bg-[#FDEEE8] px-2.5 text-[12px] font-medium uppercase tracking-wide text-[#C4553A]">
+                <span className="mt-3 inline-flex h-6 items-center rounded-[4px] bg-[#FDF3F0] px-2.5 text-[12px] font-medium uppercase tracking-wide text-[#8C4438]">
                   {role}
                 </span>
               </div>
@@ -218,7 +218,7 @@ export default function TrainerProfilePage() {
             <div className="flex min-w-0 flex-col gap-4">
               <section aria-labelledby="account-info-heading" className={cn(CARD, "p-5")}>
                 <div className="flex items-center justify-between gap-3">
-                  <h2 id="account-info-heading" className="text-[16px] font-semibold leading-6 text-[#1F2937]">
+                  <h2 id="account-info-heading" className="text-[16px] font-semibold leading-6 text-[#142B49]">
                     Account information
                   </h2>
                   <span className="shrink-0 rounded-[4px] bg-[#F1F5F9] px-2 py-1 text-[12px] font-medium leading-4 text-[#64748B]">
@@ -235,10 +235,10 @@ export default function TrainerProfilePage() {
               </section>
 
               <section aria-labelledby="security-heading" className={cn(CARD, "p-5")}>
-                <h2 id="security-heading" className="mb-4 text-[16px] font-semibold leading-6 text-[#1F2937]">
+                <h2 id="security-heading" className="mb-4 text-[16px] font-semibold leading-6 text-[#142B49]">
                   Security &amp; access
                 </h2>
-                <div className="divide-y divide-[#EEF0F3]">
+                <div className="divide-y divide-[#F1F5F9]">
                   <ActionRow
                     icon={KeyRound}
                     tone="brand"
@@ -294,7 +294,7 @@ export default function TrainerProfilePage() {
               <Lock className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <DialogTitle className="text-[18px] leading-6 text-[#1F2937]">Change password</DialogTitle>
+              <DialogTitle className="text-[18px] leading-6 text-[#142B49]">Change password</DialogTitle>
               <DialogDescription className="mt-0">Update your account password securely.</DialogDescription>
             </div>
           </DialogHeader>

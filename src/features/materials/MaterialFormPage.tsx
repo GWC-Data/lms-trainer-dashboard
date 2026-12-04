@@ -32,7 +32,6 @@ function MaterialFormShell({
   children,
   onBack,
   actionsRef,
-  card = false,
 }: {
   title: string;
   subtitle: string;
@@ -40,11 +39,9 @@ function MaterialFormShell({
   children: React.ReactNode;
   onBack: () => void;
   actionsRef?: (node: HTMLDivElement | null) => void;
-  /** Edit layout: compact white header card on a light neutral surface. */
-  card?: boolean;
 }) {
   return (
-    <div className={card ? "flex w-full min-w-0 flex-col gap-4 rounded-[12px] bg-[#F8F9FB] p-3 sm:p-4" : "flex w-full min-w-0 flex-col gap-4"}>
+    <div className="flex w-full min-w-0 flex-col gap-4">
       <FormPageHeader
         backHref={LIST_PATH}
         backLabel="Back to Learning Materials"
@@ -53,7 +50,7 @@ function MaterialFormShell({
         badge={badge}
         onBack={onBack}
         actionsRef={actionsRef}
-        card={card}
+        plain
       />
       {children}
     </div>
@@ -135,7 +132,7 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
 
   if (loading) {
     return (
-      <MaterialFormShell card title="Edit learning material" subtitle={subtitle} onBack={() => void leave()}>
+      <MaterialFormShell title="Edit learning material" subtitle={subtitle} onBack={() => void leave()}>
         <div
           role="status"
           aria-label="Loading material"
@@ -150,7 +147,7 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
 
   if (error || !material) {
     return (
-      <MaterialFormShell card title="Edit learning material" subtitle={subtitle} onBack={() => void leave()}>
+      <MaterialFormShell title="Edit learning material" subtitle={subtitle} onBack={() => void leave()}>
         <div
           role="alert"
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
@@ -175,7 +172,6 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
 
   return (
     <MaterialFormShell
-      card
       title="Edit learning material"
       subtitle={subtitle}
       badge={material.status != null ? <StatusBadge status={material.status} showDot /> : null}

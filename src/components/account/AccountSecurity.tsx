@@ -315,8 +315,8 @@ export function ChangePasswordForm({
           </div>
 
           {/* Live requirements panel, directly beneath the new password field */}
-          <div className="rounded-[6px] border border-[#EEF0F3] bg-[#F8FAFC] px-3.5 py-3">
-          <p id="new-password-rules-title" className="mb-2 text-[13px] font-semibold leading-4 text-[#1F2937]">
+          <div className="rounded-[6px] border border-[#F1F5F9] bg-[#F8FAFC] px-3.5 py-3">
+          <p id="new-password-rules-title" className="mb-2 text-[13px] font-semibold leading-4 text-[#142B49]">
             Password requirements
           </p>
           <ul
@@ -407,7 +407,7 @@ export function ChangePasswordForm({
           type="submit"
           isLoading={saving}
           disabled={saving || !currentPassword || !newPassword || !confirm}
-          className="h-10 w-full rounded-[6px] px-5 text-[14px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 disabled:border-0 disabled:bg-[#F8D5CA] disabled:text-[#A9654F] disabled:opacity-100 max-sm:min-h-11"
+          className="h-10 w-full rounded-[6px] px-5 text-[14px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100 max-sm:min-h-11"
         >
           {saving ? "Updating..." : "Update password"}
         </Button>

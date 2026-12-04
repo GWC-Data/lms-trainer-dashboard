@@ -374,7 +374,7 @@ export default function FeedbackReceivedPage() {
                 <Button
                   type="button"
                   variant="ghost"
-                  className="form-reveal h-8 self-start rounded-[6px] px-2.5 text-[13px] font-medium text-[#64748B] hover:text-[#1F2937] max-sm:min-h-11"
+                  className="form-reveal h-8 self-start rounded-[6px] px-2.5 text-[13px] font-medium text-[#64748B] hover:text-[#142B49] max-sm:min-h-11"
                   onClick={() => {
                     setPage(1);
                     setFilters({});
@@ -390,7 +390,7 @@ export default function FeedbackReceivedPage() {
           <section aria-labelledby="feedback-list" aria-busy={state.status === "loading" || undefined} className="min-w-0">
             {hasCompletedDelivery && totalUnfiltered > 0 && !(filtered && result.totalRecords === 0) && (
               <div className="mb-3 flex items-baseline justify-between gap-3">
-                <h2 id="feedback-list" className="text-[14px] font-semibold leading-5 text-[#1F2937]">
+                <h2 id="feedback-list" className="text-[14px] font-semibold leading-5 text-[#142B49]">
                   Learner feedback
                 </h2>
                 <span className="text-[12px] tabular-nums text-[#64748B]">
@@ -451,7 +451,7 @@ export default function FeedbackReceivedPage() {
                           <MessageSquareText className="h-[18px] w-[18px] stroke-[1.75]" />
                         </span>
                         <div className="min-w-0">
-                          <h3 className="break-words text-[15px] font-semibold leading-5 text-[#1F2937] [overflow-wrap:anywhere]">
+                          <h3 className="break-words text-[15px] font-semibold leading-5 text-[#142B49] [overflow-wrap:anywhere]">
                             {categoryLabel(item.category)}
                           </h3>
                           <time dateTime={item.createdAt} className="mt-0.5 block text-[12px] leading-4 tabular-nums text-[#64748B]">
@@ -462,17 +462,17 @@ export default function FeedbackReceivedPage() {
                       <div className="flex shrink-0 items-start gap-3 max-[519px]:pl-12">
                         <Stars value={item.rating} size="sm" />
                         <div className="text-right leading-none">
-                          <p className="text-[14px] font-semibold tabular-nums text-[#1F2937]">{item.rating}/5</p>
+                          <p className="text-[14px] font-semibold tabular-nums text-[#142B49]">{item.rating}/5</p>
                           <p className="mt-1 text-[11.5px] text-[#64748B]">{RATING_WORD[item.rating]}</p>
                         </div>
                       </div>
                     </div>
 
-                    <p className="mt-3 whitespace-pre-line break-words text-[14px] leading-6 text-[#1F2937] [overflow-wrap:anywhere]">
+                    <p className="mt-3 whitespace-pre-line break-words text-[14px] leading-6 text-[#142B49] [overflow-wrap:anywhere]">
                       {item.comment}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-[#EEF0F3] pt-3 text-[12px] text-[#64748B]">
+                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-[#F1F5F9] pt-3 text-[12px] text-[#64748B]">
                       <span className="inline-flex min-w-0 items-start gap-1.5">
                         <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 break-words">{item.courseName ?? "Course not available"}</span>

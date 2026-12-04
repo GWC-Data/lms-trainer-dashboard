@@ -886,7 +886,7 @@ export default function ModuleForm({
             {courseOptions.length === 1 ? (
               <div className="min-w-0">
                 <p className="text-[12.5px] leading-4 text-[#64748B]">Course</p>
-                <p id="mod-course" className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#172033]">
+                <p id="mod-course" className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]">
                   {courseOptions[0].name}
                 </p>
               </div>

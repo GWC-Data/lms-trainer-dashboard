@@ -982,18 +982,18 @@ export default function MaterialForm({
       </FormField>
       {descriptionField}
 
-      <div className="border-t border-[#EEF0F3] pt-4" role="presentation" />
-      <h3 className="-mt-1 text-[17px] font-semibold leading-6 text-[#172033]">Resource</h3>
+      <div className="border-t border-[#F1F5F9]" role="presentation" />
+      <h3 className="text-[16px] font-semibold leading-6 text-[#142B49]">Resource</h3>
       {hasStoredFile && (
-        <div className="flex min-w-0 items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-2.5">
           <span
             aria-hidden="true"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FDEFEA] text-[11px] font-semibold uppercase text-[#DE6A45]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[11px] font-semibold uppercase text-[#DE896A]"
           >
             {typeLabel.length > 4 ? typeLabel.slice(0, 4) : typeLabel}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-semibold leading-5 text-[#172033]" title={String(row?.fileName ?? "")}>
+            <p className="truncate text-[14px] font-semibold leading-5 text-[#142B49]" title={String(row?.fileName ?? "")}>
               {String(row?.fileName ?? "Attached file")}
             </p>
             <p className="text-[12px] leading-4 text-[#64748B]">Stored attachment</p>
@@ -1005,12 +1005,12 @@ export default function MaterialForm({
   );
 
   const statusDot =
-    values.status === "ACTIVE" ? "bg-[#16A34A]" : values.status === "INACTIVE" ? "bg-[#94A3B8]" : "bg-[#D97706]";
+    values.status === "ACTIVE" ? "bg-emerald-600" : values.status === "INACTIVE" ? "bg-[#94A3B8]" : "bg-amber-600";
 
   const editScopeCard = (
     <FormCard id="m-sec-scope" title="Academic scope" plain aside="Read-only" className="[animation-delay:70ms]">
       <p className="sr-only">Academic scope is fixed after creation</p>
-      <dl className="space-y-3">
+      <dl className="space-y-2.5">
         {[
           ["Institution", row?.institutionName ? String(row.institutionName) : undefined],
           ["Course", String(row?.courseName ?? "—")],
@@ -1019,7 +1019,7 @@ export default function MaterialForm({
           value ? (
             <div key={label}>
               <dt className="text-[12.5px] leading-4 text-[#64748B]">{label}</dt>
-              <dd className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#172033]">{value}</dd>
+              <dd className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]">{value}</dd>
             </div>
           ) : null
         )}

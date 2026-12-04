@@ -151,7 +151,7 @@ export function InstitutionPanel({
       <div className="min-w-0 space-y-1.5">
         <p className="text-[13px] font-medium leading-[18px] text-[#142B49]">Institution</p>
         <div className="flex min-w-0 items-start justify-between gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
-          <p className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#1F2937]">{only.name}</p>
+          <p className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49]">{only.name}</p>
           <span className={rowMeta}>
             {only.batches.length} eligible {only.batches.length === 1 ? "batch" : "batches"}
           </span>
