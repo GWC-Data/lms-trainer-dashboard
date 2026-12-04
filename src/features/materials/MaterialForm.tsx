@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   AlertCircle,
+  Info,
   File as FileIcon,
   FileText,
   Image as ImageIcon,
@@ -204,13 +205,12 @@ export default function MaterialForm({
   const institutionPresetRef = useRef(false);
 
   const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(!row);
+  const [loadingOptions, setLoadingOptions] = useState(true);
   const [optionsError, setOptionsError] = useState("");
   const [optionsTick, setOptionsTick] = useState(0);
 
   // Load all active assigned batches across institutions; never filtered by the URL institutionId param.
   useEffect(() => {
-    if (editing) return;
     let cancelled = false;
     setLoadingOptions(true);
     setOptionsError("");
@@ -259,6 +259,8 @@ export default function MaterialForm({
       const instId = String(b.institutionId ?? "");
       const batchId = String(b.id ?? "");
       if (!instId || !batchId) continue;
+      // Edit: the material's own batch is its current assignment (shown separately); only OTHER batches can be added.
+      if (editing && batchId === String(row?.batchId ?? "")) continue;
       let group = map.get(instId);
       if (!group) {
         group = { id: instId, name: String(b.institutionName ?? "Institution"), batches: [] };
@@ -269,7 +271,7 @@ export default function MaterialForm({
     const groups = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
     for (const g of groups) g.batches.sort((a, b) => a.name.localeCompare(b.name));
     return groups;
-  }, [batches, activeCourseId]);
+  }, [batches, activeCourseId, editing, row?.batchId]);
 
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -439,7 +441,8 @@ export default function MaterialForm({
       values.description !== initial.description ||
       values.externalUrl !== initial.externalUrl ||
       values.courseModuleId !== initial.courseModuleId ||
-      values.status !== initial.status
+      values.status !== initial.status ||
+      targetIds.length > 0
     : Boolean(selectedFile) ||
       values.title !== initial.title ||
       values.description !== initial.description ||
@@ -645,9 +648,15 @@ export default function MaterialForm({
           ...(trimmedUrl ? { externalUrl: trimmedUrl } : {}),
           ...(trimmedDesc ? { description: trimmedDesc } : {}),
           ...(values.courseModuleId ? { courseModuleId: values.courseModuleId } : {}),
+          // New assignments are saved in the same transaction as the edit; existing ones are never removed here.
+          ...(targetIds.length > 0 ? { addBatchIds: targetIds } : {}),
         });
         onDirtyChange?.(false);
-        toast.success("Material saved.");
+        toast.success(
+          targetIds.length > 0
+            ? `Material saved and added to ${targetIds.length} more ${targetIds.length === 1 ? "batch" : "batches"}.`
+            : "Material saved."
+        );
         onSaved();
         return;
       }
@@ -769,7 +778,6 @@ export default function MaterialForm({
   );
 
   // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
-  const twoColumn = formWidth >= 960; // Resource details (60) | Academic scope (40)
   const fieldText = "text-[14px]";
 
   const linkField = (label: string, optionalLink: boolean, bare = false) => (
@@ -818,7 +826,7 @@ export default function MaterialForm({
     radios[next === "UPLOAD" ? 0 : 1]?.focus();
   };
 
-  const sourceOption = (value: ResourceSource, title: string, hint: string, Icon: typeof UploadCloud) => {
+  const segmentOption = (value: ResourceSource, title: string, Icon: typeof UploadCloud) => {
     const active = values.source === value;
     return (
       <button
@@ -829,34 +837,12 @@ export default function MaterialForm({
         disabled={saving}
         onClick={() => selectSource(value)}
         className={cn(
-          "group flex min-w-0 items-center gap-3 rounded-[6px] border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-11 motion-reduce:transition-none",
-          active
-            ? "border-[#DE896A] bg-[#FDF8F6] shadow-[0_0_0_1px_#DE896A]"
-            : "border-[#E5E7EB] bg-white hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
+          "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[5px] px-3.5 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-11 motion-reduce:transition-none",
+          active ? "bg-white text-[#8C4438] ring-1 ring-[#DE896A]" : "text-[#64748B] hover:text-[#142B49]"
         )}
       >
-        <span
-          className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] transition-colors duration-150 motion-reduce:transition-none",
-            active ? "bg-[#DE896A] text-white" : "bg-[#F1F5F9] text-[#64748B] group-hover:bg-[#E2E8F0]"
-          )}
-          aria-hidden="true"
-        >
-          <Icon className="h-[18px] w-[18px] stroke-[1.75]" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-medium leading-5 text-[#141413]">{title}</span>
-          <span className="block truncate text-[12px] leading-4 text-[#64748B]">{hint}</span>
-        </span>
-        <span
-          aria-hidden="true"
-          className={cn(
-            "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-150 motion-reduce:transition-none",
-            active ? "border-[#DE896A] bg-[#DE896A]" : "border-[#CBD5E1] bg-white"
-          )}
-        >
-          <span className={cn("h-1.5 w-1.5 rounded-full bg-white transition-opacity duration-150", active ? "opacity-100" : "opacity-0")} />
-        </span>
+        <Icon className="h-4 w-4 shrink-0 stroke-[1.75]" aria-hidden="true" />
+        {title}
       </button>
     );
   };
@@ -875,214 +861,254 @@ export default function MaterialForm({
           placeholder="Optional summary or notes for trainees"
           value={values.description}
           onChange={(e) => setField("description")(e.target.value)}
-          className="h-[112px] min-h-[96px] leading-5"
+          className="h-[80px] min-h-[72px] leading-5"
         />
       )}
     </FormField>
   );
 
-  const resourceCard = (
-    <FormCard id="m-sec-details" title="Resource details">
-      <FormField id="m-title" label="Material title" required error={errors.title}>
-        {(p) => (
-          <Input
-            id={p.id}
-            aria-describedby={p.describedBy}
-            aria-invalid={p.invalid}
-            error={p.invalid}
-            maxLength={200}
-            disabled={saving}
-            placeholder="e.g. Week 2 study guide"
-            value={values.title}
-            onChange={(e) => setField("title")(e.target.value)}
-            className={fieldText}
-          />
-        )}
-      </FormField>
+  const typeLabel = storedFileTypeLabel(row) ?? "FILE";
+  const statusDot =
+    values.status === "ACTIVE" ? "bg-emerald-600" : values.status === "INACTIVE" ? "bg-[#94A3B8]" : "bg-amber-600";
 
+  const detailsCard = (
+    <FormCard id="m-sec-details" title="Material details" plain>
+      <div className={cn("grid gap-3.5", editing && formWidth >= 560 ? "grid-cols-[minmax(0,1fr)_200px]" : "grid-cols-1")}>
+        <FormField id="m-title" label="Material title" required error={errors.title}>
+          {(p) => (
+            <Input
+              id={p.id}
+              aria-describedby={p.describedBy}
+              aria-invalid={p.invalid}
+              error={p.invalid}
+              maxLength={200}
+              disabled={saving}
+              placeholder="e.g. Week 2 study guide"
+              value={values.title}
+              onChange={(e) => setField("title")(e.target.value)}
+              className={fieldText}
+            />
+          )}
+        </FormField>
+        {editing && (
+          <FormField id="m-status" label="Status">
+            {(p) => (
+              <div className="relative">
+                <span
+                  aria-hidden="true"
+                  className={cn("pointer-events-none absolute left-3 top-1/2 z-10 h-2 w-2 -translate-y-1/2 rounded-full", statusDot)}
+                />
+                <DropdownSelect
+                  id={p.id}
+                  describedBy={p.describedBy}
+                  invalid={p.invalid}
+                  disabled={saving}
+                  value={values.status}
+                  onValueChange={setField("status")}
+                  className={cn(fieldText, "pl-8")}
+                  options={[
+                    { value: "ACTIVE", label: "Active" },
+                    { value: "INACTIVE", label: "Inactive" },
+                    { value: "ARCHIVED", label: "Archived" },
+                  ]}
+                />
+              </div>
+            )}
+          </FormField>
+        )}
+      </div>
+      {descriptionField}
+    </FormCard>
+  );
+
+  const resourceCard = (
+    <FormCard id="m-sec-resource" title="Resource" plain>
       {!editing && (
         <div className="space-y-1.5">
           <span id="m-source-label" className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
             Resource source <span className="text-[#DE896A]">*</span>
           </span>
-          <div role="radiogroup" aria-labelledby="m-source-label" onKeyDown={onSourceKeyDown} className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2">
-            {sourceOption("UPLOAD", "Upload file", "PDF, Word, PowerPoint, text or images", UploadCloud)}
-            {sourceOption("LINK", "External link", "Website, Drive or SharePoint", Link2)}
+          <div
+            role="radiogroup"
+            aria-labelledby="m-source-label"
+            onKeyDown={onSourceKeyDown}
+            className="flex w-full gap-0.5 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5 sm:inline-flex sm:w-auto"
+          >
+            {segmentOption("UPLOAD", "Upload file", UploadCloud)}
+            {segmentOption("LINK", "External link", Link2)}
           </div>
         </div>
       )}
 
-      <div key={editing ? "edit" : values.source} className="form-reveal space-y-4">
-      {!editing && values.source === "UPLOAD" ? (
-        <AttachmentField
-          id="m-file"
-          label="Document file"
-          required
-          file={selectedFile}
-          fileIcon={SelectedFileIcon}
-          onFile={handleFileCandidate}
-          onRemove={() => {
-            setSelectedFile(null);
-            setErrors((prev) => ({ ...prev, file: undefined }));
-          }}
-          saving={saving}
-          uploadProgress={uploadProgress}
-          error={errors.file}
-          accept={ACCEPTED_EXTENSIONS}
-          supportedText={`PDF, Word, PowerPoint, Text or Images · Max ${formatFileSize(MAX_FILE_BYTES)}`}
-          savingLabel="Saving material…"
-        />
-      ) : editing && hasStoredFile ? (
-        <>
-          <div className="space-y-1.5">
-            <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">Attachment</span>
-            <div className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-3">
-              <FileInfoRow
-                name={String(row?.fileName ?? "Attached file")}
-                detail={[
-                  storedFileTypeLabel(row),
-                  typeof row?.sizeBytes === "number" && row.sizeBytes > 0 ? formatFileSize(row.sizeBytes) : null,
-                  "Stored file",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                icon={FileText}
-              />
-            </div>
-          </div>
-          {linkField("External link", true)}
-        </>
-      ) : (
-        linkField(editing ? "External link" : "Resource URL", false)
-      )}
+      <div key={editing ? "edit" : values.source} className="form-reveal space-y-3.5">
+        {!editing && values.source === "UPLOAD" ? (
+          <AttachmentField
+            id="m-file"
+            label="Document file"
+            required
+            file={selectedFile}
+            fileIcon={SelectedFileIcon}
+            onFile={handleFileCandidate}
+            onRemove={() => {
+              setSelectedFile(null);
+              setErrors((prev) => ({ ...prev, file: undefined }));
+            }}
+            saving={saving}
+            uploadProgress={uploadProgress}
+            error={errors.file}
+            accept={ACCEPTED_EXTENSIONS}
+            supportedText={`PDF, Word, PowerPoint, Text or Images · Max ${formatFileSize(MAX_FILE_BYTES)}`}
+            savingLabel="Saving material…"
+          />
+        ) : editing ? (
+          <>
+            {hasStoredFile && (
+              <div className="flex min-w-0 items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-2.5">
+                <span
+                  aria-hidden="true"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[11px] font-semibold uppercase text-[#DE896A]"
+                >
+                  {typeLabel.length > 4 ? typeLabel.slice(0, 4) : typeLabel}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-semibold leading-5 text-[#142B49]" title={String(row?.fileName ?? "")}>
+                    {String(row?.fileName ?? "Attached file")}
+                  </p>
+                  <p className="text-[12px] leading-4 text-[#64748B]">Stored attachment</p>
+                </div>
+              </div>
+            )}
+            {linkField("External link", hasStoredFile, true)}
+          </>
+        ) : (
+          linkField("Resource URL", false)
+        )}
+      </div>
+    </FormCard>
+  );
+
+  const editModuleField = canReadModules ? (
+    <FormField id="m-module" label="Module" optional error={errors.courseModuleId}>
+      {(p) => {
+        const sharedEdit = modules
+          .filter((m) => !m.batchId)
+          .map((m): DropdownOption => ({ value: String(m.id), label: moduleLabel(m), group: "Shared curriculum" }));
+        const batchEdit = modules
+          .filter((m) => Boolean(m.batchId))
+          .map((m): DropdownOption => ({
+            value: String(m.id),
+            label: moduleLabel(m),
+            group: row?.batchName ? `${String(row.batchName)} modules` : "Batch-specific modules",
+          }));
+        return (
+          <DropdownSelect
+            id={p.id}
+            describedBy={p.describedBy}
+            invalid={p.invalid}
+            disabled={saving || loadingModules || modules.length === 0}
+            value={values.courseModuleId}
+            onValueChange={setField("courseModuleId")}
+            placeholder={loadingModules ? "Loading modules..." : "No module"}
+            className={fieldText}
+            options={[{ value: "", label: loadingModules ? "Loading modules..." : "No module" }, ...sharedEdit, ...batchEdit]}
+          />
+        );
+      }}
+    </FormField>
+  ) : null;
+
+  const selectedModuleIsBatchOnly = Boolean(
+    values.courseModuleId && modules.some((m) => String(m.id) === values.courseModuleId && m.batchId)
+  );
+
+  const scopePanels =
+    activeCourseId && courseInstitutions.length > 0 ? (
+      <div className={cn("grid gap-4", formWidth >= 720 ? "grid-cols-2" : "grid-cols-1")}>
+        <div className="min-w-0 space-y-1.5">
+          <InstitutionPanel
+            institutions={courseInstitutions}
+            selectedIds={activeInstitutionIds}
+            locked={courseInstitutions.length === 1}
+            infoWhenLocked
+            disabled={saving}
+            invalid={Boolean(errors.institutionIds)}
+            onChange={handleInstitutionsChange}
+          />
+          {errors.institutionIds && (
+            <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
+              {errors.institutionIds}
+            </p>
+          )}
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <BatchPanel
+            institutions={visibleInstitutions}
+            selected={new Set(targetIds)}
+            added={new Set(added)}
+            failures={failures}
+            single={Boolean(lockedContext)}
+            disabled={saving}
+            invalid={Boolean(errors.batchId)}
+            onToggleBatch={toggleBatch}
+            onToggleInstitution={toggleInstitution}
+            onToggleAll={toggleAllBatches}
+          />
+          {errors.batchId && (
+            <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
+              {errors.batchId}
+            </p>
+          )}
+        </div>
+      </div>
+    ) : null;
+
+  const editScope = (
+    <>
+      <div className="min-w-0">
+        <p className="text-[12.5px] leading-4 text-[#64748B]">Course</p>
+        <p className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]">{String(row?.courseName ?? "—")}</p>
       </div>
 
-      {descriptionField}
-    </FormCard>
-  );
-
-  const typeLabel = storedFileTypeLabel(row) ?? "FILE";
-  const editDetailsCard = (
-    <FormCard id="m-sec-details" title="Material details" plain>
-      <FormField id="m-title" label="Material title" required error={errors.title}>
-        {(p) => (
-          <Input
-            id={p.id}
-            aria-describedby={p.describedBy}
-            aria-invalid={p.invalid}
-            error={p.invalid}
-            maxLength={200}
-            disabled={saving}
-            placeholder="e.g. Week 2 study guide"
-            value={values.title}
-            onChange={(e) => setField("title")(e.target.value)}
-            className={fieldText}
-          />
-        )}
-      </FormField>
-      {descriptionField}
-
-      <div className="border-t border-[#F1F5F9]" role="presentation" />
-      <h3 className="text-[16px] font-semibold leading-6 text-[#142B49]">Resource</h3>
-      {hasStoredFile && (
-        <div className="flex min-w-0 items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-2.5">
-          <span
-            aria-hidden="true"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[11px] font-semibold uppercase text-[#DE896A]"
-          >
-            {typeLabel.length > 4 ? typeLabel.slice(0, 4) : typeLabel}
+      <div className="min-w-0 space-y-1.5">
+        <p className="text-[13px] font-medium leading-[18px] text-[#142B49]">Current assignment</p>
+        <div className="flex min-w-0 items-start justify-between gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+          <p className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49]">
+            {[row?.institutionName, row?.batchId ? row?.batchName : "All batches"].filter(Boolean).map(String).join(" · ")}
+          </p>
+          <span className={cn("shrink-0 rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5 text-[12px] font-medium leading-4 text-[#64748B]")}>
+            Kept
           </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-semibold leading-5 text-[#142B49]" title={String(row?.fileName ?? "")}>
-              {String(row?.fileName ?? "Attached file")}
-            </p>
-            <p className="text-[12px] leading-4 text-[#64748B]">Stored attachment</p>
-          </div>
         </div>
+        <p className="text-[12px] leading-4 text-[#64748B]">
+          This assignment stays as it is. To take the material off a batch, delete it from that batch&apos;s Learning Materials.
+        </p>
+      </div>
+
+      {loadingOptions ? (
+        <div className="space-y-3" role="status" aria-label="Loading batches">
+          <Skeleton className="h-5 w-1/3 rounded-[6px]" />
+          <Skeleton className="h-24 w-full rounded-[6px]" />
+        </div>
+      ) : courseInstitutions.length > 0 ? (
+        <>
+          <p className="text-[13px] font-medium leading-[18px] text-[#142B49]">
+            Also add to <span className="text-[11.5px] font-normal text-[#64748B]">(optional)</span>
+          </p>
+          {scopePanels}
+          {targetIds.length > 0 && selectedModuleIsBatchOnly && (
+            <p className="text-[12px] leading-4 text-[#64748B]">
+              This material&apos;s module belongs to its own batch only, so the copies in the other batches are filed without a module.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
+          {optionsError || "No other eligible batches are available for this course."}
+        </p>
       )}
-      {linkField("External link", hasStoredFile, true)}
-    </FormCard>
-  );
 
-  const statusDot =
-    values.status === "ACTIVE" ? "bg-emerald-600" : values.status === "INACTIVE" ? "bg-[#94A3B8]" : "bg-amber-600";
-
-  const editScopeCard = (
-    <FormCard id="m-sec-scope" title="Academic scope" plain aside="Read-only" className="[animation-delay:70ms]">
-      <p className="sr-only">Academic scope is fixed after creation</p>
-      <dl className="space-y-2.5">
-        {[
-          ["Institution", row?.institutionName ? String(row.institutionName) : undefined],
-          ["Course", String(row?.courseName ?? "—")],
-          ["Batch", row?.batchId ? String(row?.batchName ?? "—") : "All batches"],
-        ].map(([label, value]) =>
-          value ? (
-            <div key={label}>
-              <dt className="text-[12.5px] leading-4 text-[#64748B]">{label}</dt>
-              <dd className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]">{value}</dd>
-            </div>
-          ) : null
-        )}
-      </dl>
-    </FormCard>
-  );
-
-  const editSettingsCard = (
-    <FormCard id="m-sec-settings" title="Material settings" plain className="[animation-delay:120ms]">
-      {canReadModules && (
-        <FormField id="m-module" label="Module" optional error={errors.courseModuleId}>
-          {(p) => {
-            const sharedEdit = modules
-              .filter((m) => !m.batchId)
-              .map((m): DropdownOption => ({ value: String(m.id), label: moduleLabel(m), group: "Shared curriculum" }));
-            const batchEdit = modules
-              .filter((m) => Boolean(m.batchId))
-              .map((m): DropdownOption => ({
-                value: String(m.id),
-                label: moduleLabel(m),
-                group: row?.batchName ? `${String(row.batchName)} modules` : "Batch-specific modules",
-              }));
-            return (
-              <DropdownSelect
-                id={p.id}
-                describedBy={p.describedBy}
-                invalid={p.invalid}
-                disabled={saving || loadingModules || modules.length === 0}
-                value={values.courseModuleId}
-                onValueChange={setField("courseModuleId")}
-                placeholder={loadingModules ? "Loading modules..." : "No module"}
-                className={fieldText}
-                options={[{ value: "", label: loadingModules ? "Loading modules..." : "No module" }, ...sharedEdit, ...batchEdit]}
-              />
-            );
-          }}
-        </FormField>
-      )}
-      <FormField id="m-status" label="Status">
-        {(p) => (
-          <div className="relative">
-            <span
-              aria-hidden="true"
-              className={cn("pointer-events-none absolute left-3 top-1/2 z-10 h-2 w-2 -translate-y-1/2 rounded-full", statusDot)}
-            />
-            <DropdownSelect
-              id={p.id}
-              describedBy={p.describedBy}
-              invalid={p.invalid}
-              disabled={saving}
-              value={values.status}
-              onValueChange={setField("status")}
-              className={cn(fieldText, "pl-8")}
-              options={[
-                { value: "ACTIVE", label: "Active" },
-                { value: "INACTIVE", label: "Inactive" },
-                { value: "ARCHIVED", label: "Archived" },
-              ]}
-            />
-          </div>
-        )}
-      </FormField>
-    </FormCard>
+      {editModuleField}
+    </>
   );
 
   const courseRow = (name: string) => (
@@ -1135,44 +1161,7 @@ export default function MaterialForm({
             No eligible batches available for this institution.
           </p>
         ) : activeCourseId ? (
-          <>
-            <div className="min-w-0 space-y-1.5">
-              <InstitutionPanel
-                institutions={courseInstitutions}
-                selectedIds={activeInstitutionIds}
-                locked={courseInstitutions.length === 1}
-                infoWhenLocked
-                disabled={saving}
-                invalid={Boolean(errors.institutionIds)}
-                onChange={handleInstitutionsChange}
-              />
-              {errors.institutionIds && (
-                <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
-                  {errors.institutionIds}
-                </p>
-              )}
-            </div>
-
-            <div className="min-w-0 space-y-1.5">
-              <BatchPanel
-                institutions={visibleInstitutions}
-                selected={new Set(targetIds)}
-                added={new Set(added)}
-                failures={failures}
-                single={Boolean(lockedContext)}
-                disabled={saving}
-                invalid={Boolean(errors.batchId)}
-                onToggleBatch={toggleBatch}
-                onToggleInstitution={toggleInstitution}
-                onToggleAll={toggleAllBatches}
-              />
-              {errors.batchId && (
-                <p role="alert" className="text-[12px] font-medium leading-4 text-destructive">
-                  {errors.batchId}
-                </p>
-              )}
-            </div>
-          </>
+          scopePanels
         ) : null}
 
         {/* Module: one grouped dropdown for a single batch; shared module + optional overrides for several */}
@@ -1251,9 +1240,9 @@ export default function MaterialForm({
         ) : null}
 
         {scopeState === "ready" && activeCourseId && (
-          <p className="rounded-[6px] bg-[#F1F5F9] px-3 py-2 text-[12.5px] font-medium tabular-nums text-[#475569]" aria-live="polite">
-            {activeInstitutionIds.length} {activeInstitutionIds.length === 1 ? "institution" : "institutions"} selected •{" "}
-            {targetIds.length} active {targetIds.length === 1 ? "batch" : "batches"} selected
+          <p className="flex items-start gap-1.5 text-[12px] leading-4 text-[#64748B]">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Only eligible batches within your authorized institutions can be selected.</span>
           </p>
         )}
       </>
@@ -1290,23 +1279,24 @@ export default function MaterialForm({
           </div>
         )}
 
-        {/* Same 60:40 layout for Add and Edit; cards keep their natural height. */}
-        {editing ? (
-          <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
-            {editDetailsCard}
-            <div className="flex min-w-0 flex-col gap-4">
-              {editScopeCard}
-              {editSettingsCard}
-            </div>
-          </div>
-        ) : (
-          <div className={cn("grid items-start gap-4 sm:gap-5", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
-            {resourceCard}
-            <FormCard id="m-sec-scope" title="Academic scope" className="[animation-delay:70ms]">
-              {createScope}
-            </FormCard>
-          </div>
-        )}
+        {/* One compact workspace for Add and Edit: details, academic scope, resource. */}
+        <div className="flex min-w-0 flex-col gap-4">
+          {detailsCard}
+          <FormCard
+            id="m-sec-scope"
+            title="Academic scope"
+            plain
+            aside={
+              scopeState === "ready" && activeCourseId
+                ? `${activeInstitutionIds.length} ${activeInstitutionIds.length === 1 ? "institution" : "institutions"} · ${targetIds.length} ${targetIds.length === 1 ? "batch" : "batches"}${editing ? " to add" : ""}`
+                : undefined
+            }
+            className="[animation-delay:70ms]"
+          >
+            {editing ? editScope : createScope}
+          </FormCard>
+          {resourceCard}
+        </div>
 
         {actionsContainer === undefined && <div className="flex flex-wrap justify-end gap-2.5 pt-1">{actions}</div>}
       </form>
