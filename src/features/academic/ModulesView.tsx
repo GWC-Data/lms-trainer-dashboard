@@ -449,7 +449,7 @@ export function ModulesPage() {
       {
         key: "title",
         header: "Module",
-        minWidth: 270,
+        minWidth: 235,
         flex: 2.8,
         tooltipValue: (row) => {
           const title = row.title ? String(row.title) : "Untitled module";
@@ -487,7 +487,7 @@ export function ModulesPage() {
       {
         key: "courseName",
         header: "Course",
-        minWidth: 165,
+        minWidth: 130,
         flex: 1.2,
         tooltipValue: (row) => (row.courseName ? String(row.courseName) : undefined),
         cell: (row) => {
@@ -506,7 +506,7 @@ export function ModulesPage() {
       {
         key: "batchName",
         header: "Scope",
-        minWidth: 165,
+        minWidth: 150,
         flex: 1.1,
         tooltipValue: (row) =>
           row.batchId
@@ -534,7 +534,7 @@ export function ModulesPage() {
       {
         key: "version",
         header: "Version",
-        minWidth: 210,
+        minWidth: 175,
         flex: 1.3,
         tooltipValue: (row) => {
           const customised = toBatchRefs(row.customisedBatches).map((b) => b.batchName);
