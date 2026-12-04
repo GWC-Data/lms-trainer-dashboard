@@ -847,18 +847,15 @@ export default function ModuleForm({
               placeholder="Describe the learning objectives or topics covered in this module..."
               value={values.description}
               onChange={(e) => setField("description")(e.target.value)}
-              className="h-[112px] min-h-[96px] leading-5"
+              className="h-[92px] min-h-[80px] leading-5"
             />
           )}
         </FormField>
 
-        <div className="border-t border-[#EEF0F3]" role="presentation" />
-        <h3 className="-mt-1 text-[17px] font-semibold leading-6 text-[#172033]">Attachment</h3>
         <AttachmentField
           id="mod-file"
           label="Module attachment"
           optional
-          dropzone
           file={selectedFile}
           fileIcon={SelectedFileIcon}
           onFile={handleFileCandidate}
@@ -960,11 +957,7 @@ export default function ModuleForm({
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <p className="rounded-[6px] bg-[#F1F5F9] px-3 py-2 text-[12.5px] font-medium tabular-nums text-[#475569]" aria-live="polite">
-                    {activeInstitutionIds.length} {activeInstitutionIds.length === 1 ? "institution" : "institutions"} selected •{" "}
-                    {targetIds.length} eligible {targetIds.length === 1 ? "batch" : "batches"} selected
-                  </p>
+                <div>
                   <p className="flex items-start gap-1.5 text-[12px] leading-4 text-[#64748B]">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
                     <span>Only enrolled trainees in the selected batches can access this module.</span>

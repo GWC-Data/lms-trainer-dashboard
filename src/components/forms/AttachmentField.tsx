@@ -61,7 +61,6 @@ export function AttachmentField({
   accept,
   supportedText,
   savingLabel = "Saving…",
-  dropzone = false,
 }: {
   id: string;
   label: string;
@@ -81,8 +80,6 @@ export function AttachmentField({
   accept: string[];
   supportedText: string;
   savingLabel?: string;
-  /** Empty state as a centred dropzone (icon, drag-and-drop text, Browse button, supported types). */
-  dropzone?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -148,29 +145,6 @@ export function AttachmentField({
         )}
       >
         <div key={file ? "file" : stored ? "stored" : "empty"} className="form-reveal">
-        {dropzone && !hasItem ? (
-          <div className="flex flex-col items-center gap-2 px-2 py-5 text-center">
-            <span
-              aria-hidden="true"
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FDF3F0] text-[#DE896A]"
-            >
-              <UploadCloud className="h-5 w-5 stroke-[1.75]" />
-            </span>
-            <p className="text-[14px] font-medium leading-5 text-[#1F2937]">Drag and drop a file here</p>
-            <Button
-              id={`${id}-browse`}
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={() => inputRef.current?.click()}
-              className="gap-1.5 active:translate-y-px max-sm:min-h-11"
-            >
-              <UploadCloud className="h-4 w-4" aria-hidden="true" />
-              Browse files
-            </Button>
-            <p className="max-w-full break-words text-[12px] leading-4 text-[#64748B]">{supportedText}</p>
-          </div>
-        ) : (
         <FileInfoRow
           name={file ? file.name : stored ? stored.name : "Drag and drop a file here"}
           detail={detail}
@@ -197,7 +171,6 @@ export function AttachmentField({
             </div>
           )}
         </FileInfoRow>
-        )}
         </div>
         {saving && file && (
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-[3px] bg-[#E5E7EB]" aria-hidden="true">

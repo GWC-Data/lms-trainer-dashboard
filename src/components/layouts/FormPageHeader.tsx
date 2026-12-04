@@ -48,7 +48,7 @@ export function FormPageHeader({
       }
     >
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className={cn("flex min-w-0 items-center", plain || card ? "gap-2" : "gap-3")}>
           <Link
             href={backHref}
             aria-label={backLabel}

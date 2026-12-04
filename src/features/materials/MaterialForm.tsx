@@ -929,7 +929,6 @@ export default function MaterialForm({
           uploadProgress={uploadProgress}
           error={errors.file}
           accept={ACCEPTED_EXTENSIONS}
-          dropzone
           supportedText={`PDF, Word, PowerPoint, Text or Images · Max ${formatFileSize(MAX_FILE_BYTES)}`}
           savingLabel="Saving material…"
         />

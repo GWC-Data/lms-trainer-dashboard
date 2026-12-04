@@ -30,13 +30,13 @@ export function FormCard({
   if (plain) {
     return (
       <section aria-labelledby={id} className={cn("form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 max-sm:p-4", className)}>
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-2.5 flex items-center justify-between gap-3">
           <h2 id={id} className="text-[17px] font-semibold leading-6 text-[#172033]">
             {title}
           </h2>
           {aside && <span className="shrink-0 text-[11.5px] leading-4 text-[#64748B]">{aside}</span>}
         </div>
-        <div className="space-y-4">{children}</div>
+        <div className="space-y-3.5">{children}</div>
       </section>
     );
   }
