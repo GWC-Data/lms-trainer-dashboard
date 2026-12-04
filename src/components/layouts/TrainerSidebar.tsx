@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   LayoutGrid,
   BookOpen,
@@ -91,7 +91,6 @@ const NAV_SECTIONS: NavSection[] = [
 
 export function TrainerSidebar() {
   const pathname = usePathname();
-  const router = useRouter();
   const dispatch = useAppDispatch();
   const isCollapsed = useAppSelector((state) => state.ui.isSidebarCollapsed);
   const isMobileOpen = useAppSelector((state) => state.ui.isMobileDrawerOpen);
@@ -114,7 +113,6 @@ export function TrainerSidebar() {
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
     await dispatch(logoutThunk());
-    router.replace("/login");
   };
 
   const closeMobile = useCallback(() => {

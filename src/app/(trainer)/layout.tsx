@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useAppSelector } from "@/store/hooks";
 import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
@@ -15,7 +14,6 @@ export default function TrainerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const { user, status, isBootstrapping } = useAppSelector((state) => state.auth);
   const [mounted, setMounted] = useState(false);
 
@@ -25,9 +23,9 @@ export default function TrainerLayout({
 
   useEffect(() => {
     if (!isBootstrapping && status === "UNAUTHENTICATED") {
-      router.replace("/login");
+      window.location.replace("/login");
     }
-  }, [status, isBootstrapping, router]);
+  }, [status, isBootstrapping]);
 
 
 
