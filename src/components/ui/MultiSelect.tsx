@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxIndicator } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -136,11 +136,9 @@ export function MultiSelect({
               <>
                 {enabledVisible.length > 1 && (
                   <CommandItem onSelect={() => toggleMany(visible)} className="border-b border-[#F1F5F9] font-medium">
-                    <Checkbox
+                    <CheckboxIndicator
                       checked={allVisibleSelected}
                       indeterminate={!allVisibleSelected && enabledVisible.some((o) => selectedSet.has(o.value))}
-                      tabIndex={-1}
-                      aria-hidden="true"
                     />
                     <span>{query ? `${allLabel} (matching)` : allLabel}</span>
                   </CommandItem>
@@ -155,11 +153,9 @@ export function MultiSelect({
                           onSelect={() => toggleMany(items)}
                           className="py-1.5 text-[12px] font-medium text-[#8C4438]"
                         >
-                          <Checkbox
+                          <CheckboxIndicator
                             checked={every}
                             indeterminate={!every && enabled.some((o) => selectedSet.has(o.value))}
-                            tabIndex={-1}
-                            aria-hidden="true"
                           />
                           <span>All in {group}</span>
                         </CommandItem>
@@ -174,7 +170,7 @@ export function MultiSelect({
                           onSelect={() => toggle(o.value)}
                           className={cn(group && "pl-5", o.disabled && "cursor-not-allowed opacity-50")}
                         >
-                          <Checkbox checked={selectedSet.has(o.value)} tabIndex={-1} aria-hidden="true" disabled={o.disabled} />
+                          <CheckboxIndicator checked={selectedSet.has(o.value)} disabled={o.disabled} />
                           <span className="min-w-0 flex-1">
                             <span className="block break-words font-medium">{o.label}</span>
                             {o.description && <span className="block text-[12px] text-[#64748B]">{o.description}</span>}
