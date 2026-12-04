@@ -16,7 +16,6 @@ import {
   UserCheck,
   Users,
   BarChart3,
-  Settings,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -83,10 +82,6 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/trainer/feedback", label: "Feedback", icon: MessageSquareHeart },
     ],
   },
-  {
-    label: "Account",
-    items: [{ href: "/trainer/profile", label: "Settings", icon: Settings }],
-  },
 ];
 
 export function TrainerSidebar() {
@@ -109,6 +104,8 @@ export function TrainerSidebar() {
   /** Desktop icon-rail: collapsed and not the mobile drawer. */
   const railMode = isCollapsed && !isMobileOpen;
   const trainerRole = user?.role || "TRAINER";
+  const isProfileActive =
+    pathname === "/trainer/profile" || pathname.startsWith("/trainer/profile/");
 
   const handleLogout = async () => {
     setShowLogoutConfirm(false);
@@ -323,41 +320,75 @@ export function TrainerSidebar() {
         <div className={cn("shrink-0 px-3 pb-3 pt-2", railMode && "md:px-3")}>
           <div
             className={cn(
-              "flex items-center gap-2.5 rounded-[6px] border border-[#E5E7EB] bg-white p-2 transition-colors",
-              railMode && "md:flex-col md:justify-center md:gap-1.5 md:p-1.5"
+              "flex items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white p-1.5 transition-colors",
+              railMode && "md:flex-col md:justify-center md:gap-1.5"
             )}
           >
-            {railMode ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <div className="relative shrink-0" tabIndex={0} aria-label={`${trainerName}, ${trainerRole}`}>
+            {(() => {
+              const profileLink = (
+                <Link
+                  href="/trainer/profile"
+                  onClick={closeMobile}
+                  aria-label="Open account settings"
+                  aria-current={isProfileActive ? "page" : undefined}
+                  title={railMode ? "Account settings" : undefined}
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center gap-2.5 rounded-[6px] p-1 transition-colors duration-150 motion-reduce:transition-none",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
+                    railMode && "md:flex-none md:justify-center",
+                    isProfileActive
+                      ? "bg-primary-500 font-medium text-white shadow-glow-sm"
+                      : "text-[#141413] hover:bg-primary-50 hover:text-[#141413]"
+                  )}
+                >
+                  <div className="relative shrink-0">
                     <Avatar initials={trainerInitials} className="h-8 w-8 shrink-0 text-xs font-medium" />
-                    <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#10B981] ring-2 ring-white" />
+                    <span
+                      className={cn(
+                        "absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#10B981] ring-2",
+                        isProfileActive ? "ring-primary-500" : "ring-white"
+                      )}
+                    />
                   </div>
-                </TooltipTrigger>
-                <TooltipContent side="right">
-                  {trainerName} · {trainerRole}
-                </TooltipContent>
-              </Tooltip>
-            ) : (
-              <>
-                <div className="relative shrink-0">
-                  <Avatar initials={trainerInitials} className="h-8 w-8 shrink-0 text-xs font-medium" />
-                  <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#10B981] ring-2 ring-white" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-[#142B49]">{trainerName}</p>
-                  <p className="truncate text-[10.5px] font-medium uppercase tracking-wide text-[#64748B]">{trainerRole}</p>
-                </div>
-              </>
-            )}
+                  {!railMode && (
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={cn(
+                          "truncate text-[13px] font-medium",
+                          isProfileActive ? "text-white" : "text-[#142B49]"
+                        )}
+                      >
+                        {trainerName}
+                      </p>
+                      <p
+                        className={cn(
+                          "truncate text-[10.5px] font-medium uppercase tracking-wide",
+                          isProfileActive ? "text-white/90" : "text-[#64748B]"
+                        )}
+                      >
+                        {trainerRole}
+                      </p>
+                    </div>
+                  )}
+                </Link>
+              );
+
+              return railMode ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>{profileLink}</TooltipTrigger>
+                  <TooltipContent side="right">Account settings</TooltipContent>
+                </Tooltip>
+              ) : (
+                profileLink
+              );
+            })()}
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   type="button"
                   onClick={() => setShowLogoutConfirm(true)}
                   aria-label="Log out"
-                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-primary-50 hover:text-[#141413] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-primary-50 hover:text-[#141413] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
                 >
                   <LogOut className="h-[18px] w-[18px] shrink-0" />
                 </button>
