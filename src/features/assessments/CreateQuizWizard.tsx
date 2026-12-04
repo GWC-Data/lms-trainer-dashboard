@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -286,8 +287,10 @@ export function CreateQuizWizard({
   );
   const [errors, setErrors] = useState<WizardErrors>({});
 
-  // Single shared query (`GET /batches`, cached 60s via listAll) supplies courses, institutions, and batches.
+  // Shared cached queries (`GET /batches`, `GET /courses` via listAll) supply courses, minScorePct, institutions, and batches.
   const [batches, setBatches] = useState<Row[]>([]);
+  const [courses, setCourses] = useState<Row[]>([]);
+  const [passingMarksTouched, setPassingMarksTouched] = useState(false);
   const [loadingOptions, setLoadingOptions] = useState(!editing);
   const [optionsError, setOptionsError] = useState("");
   const [optionsTick, setOptionsTick] = useState(0);
@@ -331,20 +334,22 @@ export function CreateQuizWizard({
     window.requestAnimationFrame(() => scrollNearestContainerToTop(formRef.current));
   }, []);
 
-  // Load authorized non-cancelled batches once in Create mode
+  // Load authorized non-cancelled batches + courses (for minScorePct default) once in Create mode
   useEffect(() => {
     if (editing) return;
     let cancelled = false;
     setLoadingOptions(true);
     setOptionsError("");
-    listAll("/batches")
-      .then((rows) => {
+    Promise.all([listAll("/batches"), listAll("/courses").catch(() => [] as Row[])])
+      .then(([batchRows, courseRows]) => {
         if (cancelled) return;
-        setBatches(rows.filter((b) => !isBatchCancelled(b)));
+        setBatches(batchRows.filter((b) => !isBatchCancelled(b)));
+        setCourses(courseRows);
       })
       .catch((cause) => {
         if (cancelled) return;
         setBatches([]);
+        setCourses([]);
         setOptionsError(parseApiError(cause, "Unable to load your assigned courses and batches.").message);
       })
       .finally(() => {
@@ -473,6 +478,33 @@ export function CreateQuizWizard({
     () => sortedQuestions.reduce((sum, q) => sum + Number(q.marks || 0), 0),
     [sortedQuestions]
   );
+
+  const courseMinScorePct = useMemo(() => {
+    if (editing || !activeCourseId) return null;
+    const course = courses.find((c) => String(c.id ?? "") === activeCourseId);
+    if (!course || course.minScorePct == null || course.minScorePct === "") return null;
+    const num = Number(course.minScorePct);
+    return Number.isFinite(num) && num >= 0 ? num : null;
+  }, [editing, courses, activeCourseId]);
+
+  const coursePassTarget = useMemo(() => {
+    if (editing || courseMinScorePct === null || calculatedTotalMarks <= 0) return null;
+    const raw = Math.round(((calculatedTotalMarks * courseMinScorePct) / 100) * 100) / 100;
+    return Math.min(calculatedTotalMarks, Math.max(0.01, raw));
+  }, [editing, courseMinScorePct, calculatedTotalMarks]);
+
+  const belowCoursePassMark = useMemo(() => {
+    if (editing || coursePassTarget === null) return false;
+    const entered = parsePassingMarks(values.passingMarks);
+    return entered !== null && toHundredths(entered) < toHundredths(coursePassTarget);
+  }, [editing, coursePassTarget, values.passingMarks]);
+
+  // In Create mode only, default/recompute passing marks from course minScorePct until manually edited.
+  useEffect(() => {
+    if (editing || passingMarksTouched) return;
+    const nextValue = coursePassTarget !== null ? formatMarks(coursePassTarget) : "";
+    setValues((prev) => (prev.passingMarks === nextValue ? prev : { ...prev, passingMarks: nextValue }));
+  }, [editing, passingMarksTouched, coursePassTarget]);
 
   const passingPercentage = useMemo(() => {
     const num = parsePassingMarks(values.passingMarks);
@@ -1669,13 +1701,33 @@ export function CreateQuizWizard({
                             placeholder="Enter marks"
                             disabled={isReadOnly || saving}
                             value={values.passingMarks}
-                            onChange={(e) => setField("passingMarks")(e.target.value)}
+                            onChange={(e) => {
+                              setPassingMarksTouched(true);
+                              setField("passingMarks")(e.target.value);
+                            }}
                             className={cn(inputCls, "w-32 tabular-nums")}
                           />
                           <span className="text-[14px] text-[#64748B]">
                             out of <span className="font-medium tabular-nums text-[#142B49]">{formatMarks(calculatedTotalMarks)}</span> marks
                           </span>
                         </div>
+                        {!editing && courseMinScorePct !== null && coursePassTarget !== null && (
+                          <div className="space-y-1.5">
+                            <p className="text-[12.5px] leading-[18px] text-[#64748B]">
+                              Course pass mark is {formatMarks(courseMinScorePct)}% ({formatMarks(coursePassTarget)} of{" "}
+                              {formatMarks(calculatedTotalMarks)})
+                            </p>
+                            {belowCoursePassMark && (
+                              <p
+                                role="status"
+                                className="inline-flex items-center gap-1.5 rounded-[6px] border border-amber-200 bg-amber-50 px-2.5 py-1 text-[12.5px] font-medium text-amber-800"
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                                Below the course pass mark
+                              </p>
+                            )}
+                          </div>
+                        )}
                         {passingPercentage !== null && (
                           <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[#E5E7EB]">
                             <div
