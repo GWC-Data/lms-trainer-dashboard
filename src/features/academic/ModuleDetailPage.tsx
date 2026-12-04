@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, FileText, LayoutList, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ChevronDown, FileText, LayoutList, PanelLeftClose, PanelLeftOpen, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -15,12 +18,14 @@ import {
   kindOf,
   materialMetaLine,
 } from "@/features/materials/MaterialViewer";
+import { mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { getModule, listModuleMaterials } from "@/services/api/moduleViewerApi";
+import { useAppSelector } from "@/store/hooks";
 import styles from "./ModuleDetailPage.module.css";
 
 export { MaterialViewer, formatSize, kindOf };
@@ -49,6 +54,12 @@ function BackLink() {
 }
 
 export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
+  const router = useRouter();
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
+  const canDelete = permissions.includes("module:delete");
+
   const [mod, setModule] = useState<Row | null>(null);
   const [materials, setMaterials] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +69,8 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const [navOpen, setNavOpen] = useState(false); // stacked (mobile) layout only
   const [navCollapsed, setNavCollapsed] = useState(false); // split layout only
   const [tick, setTick] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [workspaceRef, width] = useElementWidth<HTMLDivElement>();
 
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
@@ -151,6 +164,9 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
       ? ""
       : `${Number(mod.durationHours)} ${Number(mod.durationHours) === 1 ? "hr" : "hrs"}`;
   const materialCount = `${materials.length} ${materials.length === 1 ? "material" : "materials"}`;
+  const canDeleteModule = Boolean(
+    canDelete && mod.batchId && String(mod.createdBy ?? "") === currentUserId
+  );
 
   const info: Array<[string, string]> = [
     ["Course", String(mod.courseName ?? "")],
@@ -248,20 +264,33 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
     <div className="flex min-w-0 flex-col gap-4 pb-6">
       <div className="space-y-2">
         <BackLink />
-        <header className="min-w-0">
-          <h1 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="min-w-0 break-words text-[24px] font-semibold leading-8 tracking-[-0.015em] text-[#0F172A]">
-              {String(mod.title ?? "Module")}
-            </span>
-            {mod.status != null && <StatusBadge status={mod.status} showDot />}
-          </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-5 text-[#64748B]">
-            {mod.courseName ? <span>{String(mod.courseName)}</span> : null}
-            {mod.batchId ? <span>· {String(mod.batchName ?? "Batch")}</span> : null}
-            {mod.sequence != null && <span>· Module {Number(mod.sequence)}</span>}
-            {duration && <span>· {duration}</span>}
-            <span>· {materialCount}</span>
-          </p>
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="min-w-0 break-words text-[24px] font-semibold leading-8 tracking-[-0.015em] text-[#0F172A]">
+                {String(mod.title ?? "Module")}
+              </span>
+              {mod.status != null && <StatusBadge status={mod.status} showDot />}
+            </h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-5 text-[#64748B]">
+              {mod.courseName ? <span>{String(mod.courseName)}</span> : null}
+              {mod.batchId ? <span>· {String(mod.batchName ?? "Batch")}</span> : null}
+              {mod.sequence != null && <span>· Module {Number(mod.sequence)}</span>}
+              {duration && <span>· {duration}</span>}
+              <span>· {materialCount}</span>
+            </p>
+          </div>
+          {canDeleteModule && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteOpen(true)}
+              className="h-9 shrink-0 gap-1.5 rounded-[6px] border-red-200 px-3.5 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Delete
+            </Button>
+          )}
         </header>
       </div>
 
@@ -416,6 +445,32 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setDeleteOpen(false);
+        }}
+        title="Delete module"
+        description={`Delete ${String(mod.title ?? "module")}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={async () => {
+          if (deleting) return;
+          setDeleting(true);
+          try {
+            await mutate("delete", `/modules/${encodeURIComponent(moduleId)}`);
+            toast.success("Module deleted.");
+            setDeleteOpen(false);
+            router.replace(LIST_PATH);
+          } catch (cause) {
+            toast.error(apiErrorMessage(cause, "Could not delete module."));
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

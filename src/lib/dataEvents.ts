@@ -16,6 +16,7 @@ const ALSO_AFFECTS: Record<string, string[]> = {
   attendance: ["trainees", "enrollments"],
   assessments: ["trainees"],
   certificates: ["trainees"],
+  modules: ["courses"],
 };
 
 export const affects = (writeRoot: string, listRoot: string): boolean =>
