@@ -771,19 +771,23 @@ export default function BatchDetailView({ id }: { id: string }) {
           actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
           actionsWidth={canCreateAttendance ? 156 : 140}
           actionsMinWidth={132}
-          actions={() => (
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#3F1C16]"
-            >
-              <Link href="/trainer/attendance">
-                <span>{canCreateAttendance ? "Take attendance" : "View attendance"}</span>
-                <ArrowRight className="ml-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              </Link>
-            </Button>
-          )}
+          actions={(row) => {
+            const closed = ["CLOSED", "CANCELLED"].includes(String(row.status ?? "").toUpperCase());
+            const label = canCreateAttendance && !closed ? "Take attendance" : "View attendance";
+            return (
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#3F1C16]"
+              >
+                <Link href="/trainer/attendance">
+                  <span>{label}</span>
+                  <ArrowRight className="ml-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </Link>
+              </Button>
+            );
+          }}
           emptyTitle="No class sessions scheduled"
           emptyHint="Class sessions created for this batch will appear here."
           emptyState={
