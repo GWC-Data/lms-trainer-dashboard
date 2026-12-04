@@ -164,18 +164,21 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
   const today = sessionDateToYmd(new Date().toISOString());
   const thirtyDaysAgo = daysAgoYmd(30);
 
-  const [v1, rawBatches, sres, subRes] = await Promise.all([
+  const [v1, rawBatches, sres] = await Promise.all([
     deduplicatedGet<{ data: Record<string, unknown> }>("/dashboard/overview"),
     listAll("/batches").catch(() => null),
     deduplicatedGet<{ data?: Array<Record<string, unknown>> }>(
       `/attendance/sessions?startDate=${thirtyDaysAgo}&limit=100`
     ).catch(() => null),
-    deduplicatedGet<{ data?: Array<Record<string, unknown>> }>(
-      "/assessment-submissions?submissionStatus=SUBMITTED&limit=100"
-    ).catch(() => null),
   ]);
 
   const d = (v1?.data ?? {}) as Record<string, unknown>;
+  const subRes =
+    toNum(d.submissionsAwaitingEvaluation) > 0
+      ? await deduplicatedGet<{ data?: Array<Record<string, unknown>> }>(
+          "/assessment-submissions?submissionStatus=SUBMITTED&limit=100"
+        ).catch(() => null)
+      : null;
   const overviewBatches = Array.isArray(d.batches) ? (d.batches as Array<Record<string, unknown>>) : [];
 
   const normalizedBatches: DashboardBatchItem[] = (
