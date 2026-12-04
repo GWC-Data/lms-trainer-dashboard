@@ -234,7 +234,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       rows.map((row) => {
         const fixed = row.errors.filter((e) => !EDITABLE_CODES.has(e.code));
         const live: Array<{ code: string; message: string }> = [];
-        if (!row.status) live.push({ code: "BLANK_STATUS", message: "Attendance status is required" });
+        if (!row.status) {
+          const serverInvalid = row.errors.find((e) => e.code === "INVALID_STATUS");
+          live.push(serverInvalid ?? { code: "BLANK_STATUS", message: "Attendance status is required" });
+        }
         if (row.remarks.length > REMARKS_MAX) {
           live.push({ code: "REMARKS_TOO_LONG", message: `Remarks cannot exceed ${REMARKS_MAX} characters` });
         }
