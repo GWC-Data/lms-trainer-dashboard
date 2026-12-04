@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   SearchX,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
@@ -51,7 +52,7 @@ import reviewStyles from "@/features/workspace/SubmissionReview.module.css";
 import assessmentsStyles from "./Assessments.module.css";
 import type { Row } from "@/features/workspace/resources";
 import { formatDateOnly } from "@/lib/dateOnly";
-import { parseApiError } from "@/lib/apiErrors";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { deduplicatedGet } from "@/services/api/apiClient";
 import AssessmentForm, { type AssessmentKind } from "./AssessmentForm";
@@ -119,12 +120,15 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const router = useRouter();
   const isQuiz = kind === "QUIZ";
   const isAssignment = kind === "ASSIGNMENT";
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canRead = permissions.includes("assessment:read");
   const canReadCourses = permissions.includes("course:read");
   const canReadBatches = permissions.includes("batch:read");
   const canCreate = permissions.includes("assessment:create");
   const canUpdate = permissions.includes("assessment:update");
+  const canDelete = permissions.includes("assessment:delete");
   const canEvaluate = permissions.includes("assessment:evaluate");
 
   const [page, setPage] = useState(1);
@@ -152,6 +156,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [submissionsPageSize, setSubmissionsPageSize] = useState(10);
   const [reviewing, setReviewing] = useState<Row | null>(null);
   const [publishTarget, setPublishTarget] = useState<Row | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
   const [busyId, setBusyId] = useState("");
 
   useEffect(() => {
@@ -325,6 +330,24 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
       setPublishTarget(null);
     } catch (cause) {
       toast.error(parseApiError(cause, "Unable to publish.").message);
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const targetId = String(deleteTarget.id);
+    setBusyId(targetId);
+    try {
+      await mutate("delete", `/assessments/${encodeURIComponent(targetId)}`);
+      if (questionsFor && String(questionsFor.id) === targetId) setQuestionsFor(null);
+      if (submissionsFor && String(submissionsFor.id) === targetId) setSubmissionsFor(null);
+      list.reload();
+      toast.success(`${copy.noun === "quiz" ? "Quiz" : "Assignment"} deleted.`);
+      setDeleteTarget(null);
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, `Unable to delete ${copy.noun}.`));
     } finally {
       setBusyId("");
     }
@@ -774,6 +797,11 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           const id = String(row.id);
           const title = String(row.title ?? copy.noun);
           const canPublishDraft = canUpdate && row.status === "DRAFT";
+          const canDeleteRow =
+            canDelete &&
+            Boolean(row.batchId) &&
+            String(row.createdBy ?? "") === currentUserId &&
+            row.hasActivity === false;
           const hasQuestions = num(row.questionCount) > 0;
           const showSubmissions = isAssignment && (row.status !== "DRAFT" || num(row.submissionCount) > 0);
           const isBusy = busyId === id;
@@ -879,6 +907,20 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
                           </span>
                         )}
                       </div>
+                    </DropdownMenuItem>
+                  </>
+                )}
+
+                {canDeleteRow && (
+                  <>
+                    <DropdownMenuSeparator className="my-1 bg-[#F1F5F9]" />
+                    <DropdownMenuItem
+                      disabled={isBusy}
+                      className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-red-600 hover:bg-red-50 hover:text-red-600 focus:bg-red-50 focus:text-red-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-red-300"
+                      onSelect={() => setDeleteTarget(row)}
+                    >
+                      <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Delete {copy.noun}</span>
                     </DropdownMenuItem>
                   </>
                 )}
@@ -1093,6 +1135,19 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         confirmLabel="Publish"
         busy={Boolean(publishTarget && busyId === String(publishTarget.id))}
         onConfirm={confirmPublish}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+        title={`Delete ${copy.noun}`}
+        description={`Delete ${String(deleteTarget?.title ?? copy.noun)}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={Boolean(deleteTarget && busyId === String(deleteTarget.id))}
+        onConfirm={confirmDelete}
       />
     </div>
   );

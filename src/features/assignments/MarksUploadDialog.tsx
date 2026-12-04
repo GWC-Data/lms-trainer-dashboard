@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { Check, Download, FileSpreadsheet, Loader2 } from "lucide-react";
 import { AttachmentDropzone } from "@/components/forms/AttachmentDropzone";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { formatFileSize } from "@/components/ui/FileDropzone";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { fireThemeAlert } from "@/lib/confirmDiscard";
+import { fireThemeAlert, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { cn } from "@/lib/utils";
 import { marksTemplatePath, previewMarks, saveMarks, type MarksPreview } from "@/services/api/assignmentsApi";
 
@@ -55,6 +56,7 @@ export function MarksUploadDialog({
   const [preview, setPreview] = useState<MarksPreview | null>(null);
   const [busy, setBusy] = useState<Busy>("");
   const [downloaded, setDownloaded] = useState(false);
+  const [confirmPartialOpen, setConfirmPartialOpen] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -65,6 +67,7 @@ export function MarksUploadDialog({
       setError("");
       setBusy("");
       setDownloaded(false);
+      setConfirmPartialOpen(false);
     }
   }, [open]);
 
@@ -109,28 +112,16 @@ export function MarksUploadDialog({
     }
   };
 
-  const confirm = async () => {
-    if (!preview || busy || preview.entries.length === 0) return;
-
-    if ((preview.summary?.invalid ?? 0) > 0) {
-      const ask = await fireThemeAlert({
-        title: "Save valid marks only?",
-        text: `${preview.summary.invalid} row(s) are invalid and will be skipped. Save marks for ${preview.entries.length} valid trainee(s)?`,
-        showCancelButton: true,
-        confirmButtonText: `Save ${preview.entries.length} valid`,
-        cancelButtonText: "Review file",
-        reverseButtons: true,
-        focusCancel: true,
-      });
-      if (!ask.isConfirmed) return;
-    }
-
+  const performSave = async () => {
+    if (!preview || busy === "save" || preview.entries.length === 0) return;
     setBusy("save");
     setError("");
     try {
       const result = await saveMarks(assignmentId, preview.entries, "EXCEL");
+      setConfirmPartialOpen(false);
       onSaved();
       onClose();
+      await waitForBodyPointerEvents();
       void fireThemeAlert({
         title: "Marks saved",
         text: `Updated marks for ${result.saved} trainee${result.saved === 1 ? "" : "s"}.`,
@@ -141,6 +132,15 @@ export function MarksUploadDialog({
     } finally {
       setBusy("");
     }
+  };
+
+  const confirm = () => {
+    if (!preview || busy || preview.entries.length === 0) return;
+    if ((preview.summary?.invalid ?? 0) > 0) {
+      setConfirmPartialOpen(true);
+      return;
+    }
+    void performSave();
   };
 
   const s = preview?.summary;
@@ -453,6 +453,20 @@ export function MarksUploadDialog({
           </div>
         </DialogFooter>
       </DialogContent>
+      <ConfirmDialog
+        open={confirmPartialOpen}
+        onOpenChange={setConfirmPartialOpen}
+        title="Save valid marks only?"
+        description={
+          preview
+            ? `${preview.summary?.invalid ?? 0} row(s) are invalid and will be skipped. Save marks for ${preview.entries.length} valid trainee(s)?`
+            : ""
+        }
+        confirmLabel={`Save ${preview?.entries.length ?? 0} valid`}
+        cancelLabel="Review file"
+        busy={busy === "save"}
+        onConfirm={() => void performSave()}
+      />
     </Dialog>
   );
 }

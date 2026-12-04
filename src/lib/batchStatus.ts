@@ -112,6 +112,16 @@ export const isBatchCancelled = (batch: BatchStatusLike | null | undefined): boo
 export const isBatchCompleted = (batch: BatchStatusLike | null | undefined): boolean =>
   resolveBatchStatus(batch) === "COMPLETED";
 
+/**
+ * Whether a batch can still receive NEW content (modules, materials). Uses the resolved lifecycle status, never a
+ * label or date guess: COMPLETED and CANCELLED batches are excluded. Only for creation / assignment pickers - history,
+ * reports, attendance and existing views keep showing completed batches.
+ */
+export const isBatchSelectable = (batch: BatchStatusLike | null | undefined): boolean => {
+  const status = resolveBatchStatus(batch);
+  return status !== "COMPLETED" && status !== "CANCELLED";
+};
+
 /** True when a batch has started or finished running (excludes PLANNED and CANCELLED). */
 export const isBatchLiveOrPast = (batch: BatchStatusLike | null | undefined): boolean => {
   const status = resolveBatchStatus(batch);

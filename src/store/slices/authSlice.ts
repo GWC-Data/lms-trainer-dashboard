@@ -16,6 +16,7 @@ export interface AuthState {
   accessToken: string | null;
   status: ApiStateStatus | "OTP_REQUIRED";
   isBootstrapping: boolean;
+  isLoggingOut: boolean;
   requiresOtp: boolean;
   verificationId: string | null;
   error: ApiErrorInfo | null;
@@ -26,10 +27,37 @@ const initialState: AuthState = {
   accessToken: null,
   status: "IDLE",
   isBootstrapping: true,
+  isLoggingOut: false,
   requiresOtp: false,
   verificationId: null,
   error: null,
 };
+
+const LOGGED_OUT_STORAGE_KEY = "trainer.loggedOut";
+
+/** Marks an explicit sign-out so the post-redirect /login mount skips redundant refresh calls. */
+export function markExplicitLogout(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(LOGGED_OUT_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage errors (e.g., restricted cookies/storage mode)
+  }
+}
+
+/** Reads and clears the one-shot explicit sign-out marker on client startup. */
+export function consumeExplicitLogout(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const active = window.sessionStorage.getItem(LOGGED_OUT_STORAGE_KEY) === "1";
+    if (active) {
+      window.sessionStorage.removeItem(LOGGED_OUT_STORAGE_KEY);
+    }
+    return active;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Normalizes backend user profile ensuring fullName is computed from firstName and lastName.
@@ -109,13 +137,34 @@ export const restoreSessionThunk = createAsyncThunk(
   }
 );
 
+export interface LogoutOptions {
+  allDevices?: boolean;
+  redirect?: boolean;
+}
+
 export const logoutThunk = createAsyncThunk(
   "auth/logout",
-  async (_, { dispatch }) => {
+  async (options: LogoutOptions | undefined, { dispatch }) => {
+    const shouldRedirect = options?.redirect !== false;
     try {
-      await authApi.logout();
+      if (options?.allDevices) {
+        await authApi.logoutAll();
+      } else {
+        await authApi.logout();
+      }
+    } catch {
+      // Never block client sign-out if /auth/logout fails, returns 401, or hits the 2s timeout.
     } finally {
-      dispatch(authSlice.actions.clearSession());
+      setApiClientToken(null);
+      if (shouldRedirect && typeof window !== "undefined") {
+        markExplicitLogout();
+        window.addEventListener("pagehide", () => dispatch(authSlice.actions.clearSession()), {
+          once: true,
+        });
+        window.location.replace("/login");
+      } else {
+        dispatch(authSlice.actions.clearSession());
+      }
     }
   }
 );
@@ -135,6 +184,7 @@ export const authSlice = createSlice({
       state.verificationId = null;
       state.error = null;
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       setApiClientToken(action.payload.accessToken);
     },
     clearSession: (state) => {
@@ -145,6 +195,7 @@ export const authSlice = createSlice({
       state.verificationId = null;
       state.error = null;
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       setApiClientToken(null);
     },
     setBootstrapping: (state, action: PayloadAction<boolean>) => {
@@ -219,6 +270,7 @@ export const authSlice = createSlice({
       state.accessToken = data.accessToken;
       state.status = "SUCCESS";
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       state.error = null;
       setApiClientToken(data.accessToken);
     });
@@ -228,7 +280,13 @@ export const authSlice = createSlice({
       state.accessToken = null;
       state.status = "UNAUTHENTICATED";
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       setApiClientToken(null);
+    });
+
+    // Explicit Logout (keep in-memory access token until POST /auth/logout finishes in finally)
+    builder.addCase(logoutThunk.pending, (state) => {
+      state.isLoggingOut = true;
     });
   },
 });

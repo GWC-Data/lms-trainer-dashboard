@@ -19,13 +19,12 @@ import { DataTable, type Column } from "@/components/data/DataTable";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { useListQuery } from "@/hooks/useListQuery";
-import { listAll, type Envelope } from "@/features/workspace/api";
+import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
-import { BATCH_STATUS_FILTER_OPTIONS, resolveBatchStatus } from "@/lib/batchStatus";
+import { BATCH_STATUS_FILTER_OPTIONS, isBatchActive, resolveBatchStatus } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { onDataChanged } from "@/lib/dataEvents";
 import { parseApiError } from "@/lib/apiErrors";
-import { deduplicatedGet } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
 export { CoursesPage } from "./CoursesView";
@@ -51,6 +50,7 @@ export function BatchesPage() {
 
   // The trainer's own authorised batches (GET /batches is scoped to their assignments); filter options come from here.
   const [allBatches, setAllBatches] = useState<Row[]>([]);
+  const [batchesSettled, setBatchesSettled] = useState(!canRead);
   const [coursesError, setCoursesError] = useState("");
   const [counts, setCounts] = useState<BatchSummaryCounts | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
@@ -82,6 +82,9 @@ export function BatchesPage() {
         if (!cancelled) {
           setCoursesError(parseApiError(cause, "Unable to load filter options.").message);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -133,32 +136,15 @@ export function BatchesPage() {
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      const [allRes, activeRes, allBatchRows] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }),
-        deduplicatedGet<Envelope<Row[]>>("/batches", {
-          params: { effectiveStatus: "ACTIVE", page: 1, limit: 1 },
-        }),
-        listAll("/batches").catch(() => null),
-      ]);
-
-      const assigned = allRes?.pagination?.totalRecords;
-      const active = activeRes?.pagination?.totalRecords;
-      if (typeof assigned !== "number" || typeof active !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-        return;
-      }
-
-      let enrolments: number | null = null;
-      if (assigned === 0) {
-        enrolments = 0;
-      } else if (
-        allBatchRows &&
-        allBatchRows.length === assigned &&
-        allBatchRows.every((row) => row.enrolledCount != null && Number.isFinite(Number(row.enrolledCount)))
-      ) {
-        enrolments = allBatchRows.reduce((sum, row) => sum + Number(row.enrolledCount), 0);
-      }
+      const allBatchRows = await listAll("/batches");
+      const assigned = allBatchRows.length;
+      const active = allBatchRows.filter((row) => isBatchActive(row)).length;
+      const enrolments =
+        assigned === 0
+          ? 0
+          : allBatchRows.every((row) => row.enrolledCount != null && Number.isFinite(Number(row.enrolledCount)))
+          ? allBatchRows.reduce((sum, row) => sum + Number(row.enrolledCount), 0)
+          : null;
 
       setCounts({ assigned, active, enrolments });
     } catch {
@@ -183,7 +169,7 @@ export function BatchesPage() {
     },
     page,
     pageSize,
-    canRead
+    canRead && batchesSettled
   );
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || statusFilter);

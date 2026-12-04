@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Download, ExternalLink, Maximize2, Minimize2 } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { StatusBadge, humanize } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
   MaterialViewer,
@@ -15,13 +17,14 @@ import {
   kindOf,
   useMaterialAsset,
 } from "@/features/materials/MaterialViewer";
-import type { Envelope } from "@/features/workspace/api";
+import { mutate, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { deduplicatedGet } from "@/services/api/apiClient";
 import { getModule } from "@/services/api/moduleViewerApi";
+import { useAppSelector } from "@/store/hooks";
 import styles from "./MaterialViewer.module.css";
 
 /**
@@ -31,11 +34,17 @@ import styles from "./MaterialViewer.module.css";
  */
 export default function MaterialDetailPage({ materialId }: { materialId: string }) {
   const router = useRouter();
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const canDelete = (authUser?.permissions ?? []).includes("material:delete");
+
   const [material, setMaterial] = useState<Row | null>(null);
   const [moduleTitle, setModuleTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [tick, setTick] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const asset = useMaterialAsset(material);
   usePublishCrumbTitle(materialId, material?.title ? String(material.title) : undefined);
@@ -174,6 +183,9 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
   const canPreviewOpen = asset.previewable;
   const rawTitle = String(material.title ?? "Material");
   const description = material.description ? String(material.description).trim() : "";
+  const canDeleteMaterial = Boolean(
+    canDelete && material.batchId && String(material.uploadedBy ?? "") === currentUserId
+  );
 
   return (
     <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-2.5 pb-2 lg:pb-0")}>
@@ -262,6 +274,19 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
                 <span>Download</span>
               </Button>
             )}
+
+            {canDeleteMaterial && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteOpen(true)}
+                className="h-8 gap-1.5 rounded-[6px] border-red-200 px-3 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Delete</span>
+              </Button>
+            )}
           </div>
         </header>
       </div>
@@ -297,6 +322,32 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
       >
         <MaterialViewer material={material} asset={asset} hideTitle hideHeaderActions />
       </section>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setDeleteOpen(false);
+        }}
+        title="Delete material"
+        description={`Delete ${rawTitle}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={async () => {
+          if (deleting) return;
+          setDeleting(true);
+          try {
+            await mutate("delete", `/materials/${encodeURIComponent(materialId)}`);
+            toast.success("Material deleted.");
+            setDeleteOpen(false);
+            router.replace("/trainer/content/documents");
+          } catch (cause) {
+            toast.error(apiErrorMessage(cause, "Could not delete material."));
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

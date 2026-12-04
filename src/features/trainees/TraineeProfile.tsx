@@ -14,10 +14,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   GraduationCap,
-  Hash,
   IdCard,
-  Mail,
-  Phone,
   TrendingUp,
   Users,
 } from "lucide-react";
@@ -52,9 +49,11 @@ interface TraineeBatchEnrolment {
 
 type IconType = ComponentType<{ className?: string }>;
 
-/** Content-width breakpoints (main area after the sidebar): compact phone layout, and 30:70 side-by-side workspace. */
+/** Content-width breakpoints (main area after the sidebar): compact phone layout, and the information grid columns. */
 const COMPACT_BELOW = 640;
-const TWO_COLUMN_FROM = 960;
+const INFO_TWO_COLUMNS_FROM = 520;
+const INFO_THREE_COLUMNS_FROM = 820;
+const METRICS_STACK_BELOW = 420;
 
 const CARD = "min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white";
 
@@ -104,12 +103,11 @@ function Collapse({ open, children, id }: { open: boolean; children: ReactNode; 
   );
 }
 
-function InfoRow({ icon: Icon, label, children }: { icon: IconType; label: string; children: ReactNode }) {
+function InfoField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[20px_88px_minmax(0,1fr)] items-start gap-x-2 py-2.5 sm:grid-cols-[20px_96px_minmax(0,1fr)]">
-      <Icon className="mt-0.5 h-4 w-4 text-[#64748B]" aria-hidden="true" />
-      <dt className="text-[13px] leading-5 text-[#64748B]">{label}</dt>
-      <dd className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere]">
+    <div className="min-w-0">
+      <dt className="text-[12px] font-medium leading-4 text-[#64748B]">{label}</dt>
+      <dd className="mt-1 break-words text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere]">
         {children}
       </dd>
     </div>
@@ -147,7 +145,9 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
   const tabsRef = useRef<HTMLDivElement>(null);
 
   const isCompact = width > 0 && width < COMPACT_BELOW;
-  const twoColumn = width >= TWO_COLUMN_FROM;
+  const infoGrid =
+    width >= INFO_THREE_COLUMNS_FROM ? "grid-cols-3" : width >= INFO_TWO_COLUMNS_FROM ? "grid-cols-2" : "grid-cols-1";
+  const stackMetrics = width > 0 && width < METRICS_STACK_BELOW;
 
   useEffect(() => {
     let cancelled = false;
@@ -218,7 +218,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
               <Skeleton className="h-4 w-4/5 max-w-[300px] rounded-[6px]" />
             </div>
           </div>
-          <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-t border-[#E5E7EB] bg-[#F8FAFC]">
+          <div className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-t border-[#E5E7EB]">
             {[0, 1, 2].map((i) => (
               <div key={i} className="space-y-1.5 px-3 py-3 sm:px-5">
                 <Skeleton className="h-3.5 w-14 rounded-[6px]" />
@@ -227,14 +227,10 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
             ))}
           </div>
         </div>
-        <div
-          className={cn("grid items-start gap-3 sm:gap-4", twoColumn ? "grid-cols-[minmax(0,3fr)_minmax(0,7fr)]" : "grid-cols-1")}
-        >
-          <Skeleton className={cn("w-full rounded-[8px]", isCompact ? "h-11" : "h-72")} />
-          <div className="space-y-3 sm:space-y-4">
-            <Skeleton className="h-28 w-full rounded-[8px]" />
-            <Skeleton className="h-64 w-full rounded-[8px]" />
-          </div>
+        <div className="space-y-3 sm:space-y-4">
+          <Skeleton className="h-40 w-full rounded-[8px]" />
+          <Skeleton className="h-24 w-full rounded-[8px]" />
+          <Skeleton className="h-64 w-full rounded-[8px]" />
         </div>
       </div>
     );
@@ -297,28 +293,14 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
     { label: "Active enrolments", value: activeEnrolmentsDisplay, icon: Users },
   ];
 
-  const profileRows = (
-    <dl className="divide-y divide-[#F1F5F9]">
-      <InfoRow icon={IdCard} label="Registration no.">
-        {regNo || "—"}
-      </InfoRow>
-      {!isEmployee && (
-        <InfoRow icon={Hash} label="Roll no.">
-          {rollNo || "—"}
-        </InfoRow>
-      )}
-      <InfoRow icon={Building2} label="Institution">
-        {resolvedInstitution || "—"}
-      </InfoRow>
-      <InfoRow icon={isEmployee ? Briefcase : GraduationCap} label={deptLabel}>
-        {departmentOrDesignation ? String(departmentOrDesignation) : "—"}
-      </InfoRow>
-      <InfoRow icon={Mail} label="Email">
-        {row.email ? String(row.email) : "—"}
-      </InfoRow>
-      <InfoRow icon={Phone} label="Phone">
-        {row.phone ? String(row.phone) : "—"}
-      </InfoRow>
+  const profileFields = (
+    <dl className={cn("grid gap-x-8 gap-y-4", infoGrid)}>
+      <InfoField label="Registration number">{regNo || "—"}</InfoField>
+      {!isEmployee && <InfoField label="Roll number">{rollNo || "—"}</InfoField>}
+      <InfoField label="Email address">{row.email ? String(row.email) : "—"}</InfoField>
+      <InfoField label="Phone number">{row.phone ? String(row.phone) : "—"}</InfoField>
+      <InfoField label={deptLabel}>{departmentOrDesignation ? String(departmentOrDesignation) : "—"}</InfoField>
+      <InfoField label="Institution">{resolvedInstitution || "—"}</InfoField>
     </dl>
   );
 
@@ -330,15 +312,15 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
 
       {/* 1. Identity + academic performance summary */}
       <section aria-label="Trainee summary" className={cn(CARD, "form-enter overflow-hidden")}>
-        <div className="flex items-start gap-3 p-4 sm:gap-4 sm:p-5">
+        <div className="flex items-start gap-3 p-4 sm:gap-4">
           <Avatar
             initials={getInitials(fullName)}
             src={photoSrc}
-            className="h-12 w-12 shrink-0 bg-[#FFF2ED] text-[15px] font-semibold text-[#FF6E40] sm:h-14 sm:w-14 sm:text-[17px]"
+            className="h-14 w-14 shrink-0 bg-[#FFF2ED] text-[17px] font-semibold text-[#FF6E40] sm:h-16 sm:w-16 sm:text-[19px]"
           />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h1 className="min-w-0 break-words text-[20px] font-semibold leading-7 tracking-tight text-[#0F172A] [overflow-wrap:anywhere] sm:text-[24px] sm:leading-8">
+              <h1 className="min-w-0 break-words text-[22px] font-semibold leading-7 text-[#0F172A] [overflow-wrap:anywhere] sm:text-[24px] sm:leading-8">
                 {fullName}
               </h1>
               {row.status != null && <StatusBadge status={row.status} showDot />}
@@ -380,30 +362,28 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
           </div>
         </div>
 
-        <dl className="grid grid-cols-3 divide-x divide-[#E5E7EB] border-t border-[#E5E7EB] bg-[#F8FAFC]">
+        <dl
+          className={cn(
+            "grid border-t border-[#E5E7EB]",
+            stackMetrics ? "grid-cols-1 divide-y divide-[#E5E7EB]" : "grid-cols-3 divide-x divide-[#E5E7EB]"
+          )}
+        >
           {metrics.map(({ label, value, note, icon: Icon }) => (
-            <div key={label} className="flex min-w-0 items-center gap-3 px-3 py-3 sm:px-5">
-              <span
-                aria-hidden="true"
-                className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-white text-[#8C4438] ring-1 ring-[#E5E7EB] min-[480px]:flex"
-              >
-                <Icon className="h-[18px] w-[18px] stroke-[1.75]" />
-              </span>
-              <div className="min-w-0">
-                <dt className="text-[12px] leading-4 text-[#64748B] [overflow-wrap:anywhere]">{label}</dt>
-                <dd className="text-[20px] font-semibold leading-7 tabular-nums text-[#0F172A] sm:text-[24px] sm:leading-8">
-                  {value}
-                </dd>
-                {note && <p className="text-[12px] leading-4 text-[#64748B]">{note}</p>}
-              </div>
+            <div key={label} className="min-w-0 px-4 py-3 sm:px-5">
+              <dt className="flex items-center gap-1.5 text-[12px] leading-4 text-[#64748B]">
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+              </dt>
+              <dd className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                <span className="text-[22px] font-medium leading-7 tabular-nums text-[#0F172A]">{value}</span>
+                {note && <span className="text-[12px] leading-4 text-[#64748B]">{note}</span>}
+              </dd>
             </div>
           ))}
         </dl>
       </section>
 
-      <div
-        className={cn("grid items-start gap-3 sm:gap-4", twoColumn ? "grid-cols-[minmax(0,3fr)_minmax(0,7fr)]" : "grid-cols-1")}
-      >
+      <div className="grid grid-cols-1 items-start gap-3 sm:gap-4">
         {/* 2. Profile information (collapsible on phones; nothing is removed) */}
         <section aria-labelledby="profile-info-heading" className={cn(CARD, "form-enter [animation-delay:50ms]")}>
           {isCompact ? (
@@ -426,7 +406,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
               />
             </button>
           ) : (
-            <div className="border-b border-[#F1F5F9] px-4 py-2.5 sm:px-5">
+            <div className="border-b border-[#F1F5F9] px-4 py-3 sm:px-5">
               <h2 id="profile-info-heading" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
                 Profile information
               </h2>
@@ -434,10 +414,10 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
           )}
 
           <Collapse open={panelOpen} id="profile-info-body">
-            <div className={cn("px-4 sm:px-5", isCompact && "border-t border-[#F1F5F9]")}>
-              {profileRows}
+            <div className={cn("px-4 pb-4 pt-4 sm:px-5", isCompact && "border-t border-[#F1F5F9]")}>
+              {profileFields}
               {additionalFields.length > 0 && (
-                <div className="border-t border-[#F1F5F9]">
+                <div className="mt-4 border-t border-[#F1F5F9] pt-1">
                   <button
                     type="button"
                     aria-expanded={moreOpen}
@@ -460,14 +440,11 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                     />
                   </button>
                   <Collapse open={moreOpen} id="profile-more-body">
-                    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 pb-3 pt-1 min-[420px]:grid-cols-2">
+                    <dl className={cn("grid gap-x-8 gap-y-4 pb-1 pt-3", infoGrid)}>
                       {additionalFields.map((item) => (
-                        <div key={item.label} className="min-w-0">
-                          <dt className="text-[12px] font-medium leading-4 text-[#64748B]">{item.label}</dt>
-                          <dd className="mt-0.5 break-words text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere]">
-                            {item.value}
-                          </dd>
-                        </div>
+                        <InfoField key={item.label} label={item.label}>
+                          {item.value}
+                        </InfoField>
                       ))}
                     </dl>
                   </Collapse>
@@ -480,11 +457,11 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
         <div className="min-w-0 space-y-3 sm:space-y-4">
           {/* 3. Course enrolments */}
           <section aria-labelledby="enrolments-heading" className={cn(CARD, "form-enter [animation-delay:90ms]")}>
-            <div className="flex items-center justify-between gap-3 border-b border-[#F1F5F9] px-4 py-2.5 sm:px-5">
+            <div className="flex items-center justify-between gap-3 border-b border-[#F1F5F9] px-4 py-3 sm:px-5">
               <h2 id="enrolments-heading" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
                 Course enrolments
               </h2>
-              <span className="shrink-0 text-[13px] tabular-nums text-[#64748B]">
+              <span className="shrink-0 text-[12px] tabular-nums text-[#64748B]">
                 {batches.length} {batches.length === 1 ? "enrolment" : "enrolments"}
               </span>
             </div>
@@ -503,19 +480,19 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                     <li key={`${b.batchId}-${b.courseId ?? ""}`}>
                       <Link
                         href={targetHref}
-                        className="group flex min-h-14 items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] focus-visible:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FF6E40]/40 motion-reduce:transition-none sm:px-5"
+                        className="group flex min-h-12 items-center gap-3 px-4 py-2.5 transition-colors duration-150 hover:bg-[#F8FAFC] focus-visible:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FF6E40]/40 motion-reduce:transition-none sm:px-5"
                       >
                         <span
                           aria-hidden="true"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FFF2ED] text-[#FF6E40]"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FFF2ED] text-[#FF6E40]"
                         >
-                          <BookOpen className="h-[18px] w-[18px]" />
+                          <BookOpen className="h-4 w-4" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block break-words text-[14px] font-semibold leading-5 text-[#0F172A] [overflow-wrap:anywhere]">
+                          <span className="block break-words text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere]">
                             {b.courseName || "—"}
                           </span>
-                          <span className="block break-words text-[13px] leading-5 text-[#64748B] [overflow-wrap:anywhere]">
+                          <span className="block break-words text-[12px] leading-4 text-[#64748B] [overflow-wrap:anywhere]">
                             {b.batchName || "—"}
                             {b.institutionName ? ` · ${b.institutionName}` : ""}
                           </span>
@@ -549,7 +526,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                 "form-enter overflow-hidden [animation-delay:130ms] [&_.ag-header-cell-text]:text-[12.5px] [&_.ag-header-cell-text]:font-medium [&_.ag-header-cell-text]:text-[#64748B] [&_.ag-center-aligned-header_.ag-header-cell-label]:justify-center [&_.ag-center-aligned-header_.ag-header-cell-label]:text-center"
               )}
             >
-              <div className="px-4 pb-0 pt-2.5 sm:px-5">
+              <div className="px-4 pb-0 pt-3 sm:px-5">
                 <h2 id="academic-records-heading" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
                   Academic records
                 </h2>

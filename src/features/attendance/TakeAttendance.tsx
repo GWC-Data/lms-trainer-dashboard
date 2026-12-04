@@ -127,9 +127,24 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   const today = dateOnly(new Date());
   const batchStart = batch ? dateOnly(batch.startDate) : "";
   const batchEnd = batch ? dateOnly(batch.endDate) : "";
+  // Earliest day anyone was enrolled (a new field on the batch). A day before it has an empty roster, so it is not offered.
+  const firstEnrolledOn = batch?.firstEnrolledOn ? dateOnly(batch.firstEnrolledOn) : "";
+  const minDate = firstEnrolledOn && firstEnrolledOn > batchStart ? firstEnrolledOn : batchStart;
   const notStarted = Boolean(batchStart && batchStart > today);
   const maxDate = batchEnd && batchEnd < today ? batchEnd : today;
-  const dateValid = Boolean(sessionDate) && !notStarted && sessionDate >= batchStart && sessionDate <= maxDate;
+  const dateValid = Boolean(sessionDate) && !notStarted && sessionDate >= minDate && sessionDate <= maxDate;
+
+  /** ROSTER_EMPTY gets a message that says what to do; every other failure keeps its own message. */
+  const attendanceErrorMessage = (cause: unknown, fallback?: string): string => {
+    if (parseApiError(cause).code === "ROSTER_EMPTY") {
+      return (
+        `No trainees were enrolled in this batch on ${formatDateOnly(effectiveDate)}. ` +
+        (firstEnrolledOn ? `Trainees were enrolled from ${formatDateOnly(firstEnrolledOn)}. ` : "") +
+        "Pick a date on or after that, or ask your admin to correct the enrollment date."
+      );
+    }
+    return apiErrorMessage(cause, fallback);
+  };
   const effectiveDate = dateValid ? sessionDate : "";
 
   const timesFilled = Boolean(startTime && endTime);
@@ -192,7 +207,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       setRows(data.rows.map((r, i) => ({ ...r, key: `${r.rowNumber}-${i}` })));
     } catch (cause) {
       if (seq !== requestSeq.current) return;
-      setPreviewError(apiErrorMessage(cause, "The file could not be validated."));
+      setPreviewError(attendanceErrorMessage(cause, "The file could not be validated."));
     } finally {
       if (seq === requestSeq.current) setPreviewing(false);
     }
@@ -222,7 +237,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
         attendanceTemplateFileName({ code: batch?.code, name: batch?.name }, effectiveDate, startTime)
       );
     } catch (cause) {
-      toast.error("Template could not be downloaded", { description: apiErrorMessage(cause) });
+      toast.error("Template could not be downloaded", { description: attendanceErrorMessage(cause) });
     } finally {
       setDownloading(false);
     }
@@ -234,7 +249,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       rows.map((row) => {
         const fixed = row.errors.filter((e) => !EDITABLE_CODES.has(e.code));
         const live: Array<{ code: string; message: string }> = [];
-        if (!row.status) live.push({ code: "BLANK_STATUS", message: "Attendance status is required" });
+        if (!row.status) {
+          const serverInvalid = row.errors.find((e) => e.code === "INVALID_STATUS");
+          live.push(serverInvalid ?? { code: "BLANK_STATUS", message: "Attendance status is required" });
+        }
         if (row.remarks.length > REMARKS_MAX) {
           live.push({ code: "REMARKS_TOO_LONG", message: `Remarks cannot exceed ${REMARKS_MAX} characters` });
         }
@@ -273,7 +291,11 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       const res = await apiClient.get<{ data?: Row[] }>("/attendance/sessions", {
         params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50, t: Date.now() },
       });
-      const found = (res.data?.data ?? []).find((s) => String(s.startTime ?? "").slice(0, 5) === startTime);
+      const found = (res.data?.data ?? []).find(
+        (s) =>
+          String(s.status ?? "").toUpperCase() !== "CANCELLED" &&
+          String(s.startTime ?? "").slice(0, 5) === startTime
+      );
       if (found) {
         setResult({
           sessionId: String(found.id),
@@ -465,7 +487,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
               id="att-date"
               value={effectiveDate}
               onChange={setSessionDate}
-              min={batchStart || undefined}
+              min={minDate || undefined}
               max={maxDate}
               disabled={!effectiveBatchId || notStarted}
               placeholder="Select date"
@@ -503,7 +525,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
         )}
         {batch && !notStarted && (
           <p className="mt-3 text-[12px] text-[#64748B]">
-            Selectable dates: {formatDateOnly(batchStart)} – {formatDateOnly(maxDate)} (batch dates, no future days).
+            Selectable dates: {formatDateOnly(minDate)} – {formatDateOnly(maxDate)}
+            {minDate > batchStart
+              ? ` (from the first enrollment, ${formatDateOnly(firstEnrolledOn)}; no future days).`
+              : " (batch dates, no future days)."}
           </p>
         )}
       </section>

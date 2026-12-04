@@ -186,6 +186,7 @@ export default function TraineesPage() {
   const [batchPick, setBatchPick] = useState(initialBatch);
   const [status, setStatus] = useState("");
   const [batches, setBatches] = useState<Row[]>([]);
+  const [batchesSettled, setBatchesSettled] = useState(!canReadBatches);
   const [batchesError, setBatchesError] = useState("");
   const [batchesTick, setBatchesTick] = useState(0);
 
@@ -229,6 +230,9 @@ export default function TraineesPage() {
       .catch((cause) => {
         if (!cancelled)
           setBatchesError(parseApiError(cause, "Unable to load batch filter options.").message);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -243,12 +247,10 @@ export default function TraineesPage() {
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      const [traineesRes, batchesRes, overviewRes] = await Promise.all([
+      const [traineesRes, allBatchesRes, overviewRes] = await Promise.all([
         deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1 } }),
         canReadBatches
-          ? deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }).catch(
-              () => null
-            )
+          ? listAll("/batches").catch(() => null)
           : Promise.resolve(null),
         canReadDashboard
           ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
@@ -264,10 +266,7 @@ export default function TraineesPage() {
         return;
       }
 
-      const assignedBatches =
-        typeof batchesRes?.pagination?.totalRecords === "number"
-          ? batchesRes.pagination.totalRecords
-          : null;
+      const assignedBatches = Array.isArray(allBatchesRes) ? allBatchesRes.length : null;
 
       const rawAttendance = overviewRes?.data?.averageAttendancePct;
       // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
@@ -377,15 +376,25 @@ export default function TraineesPage() {
     },
     page,
     pageSize,
-    canRead
+    canRead && (!canReadBatches || batchesSettled)
   );
+
+  // Under 1280px the long "Pending activation" label is shortened (full text in the tooltip) to save width.
+  const [compactStatus, setCompactStatus] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1279px)");
+    const apply = () => setCompactStatus(query.matches);
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, []);
 
   const columnDefs = useMemo<ColDef<Row>[]>(
     () => [
       {
         colId: "name",
         headerName: "Trainee",
-        minWidth: 280,
+        minWidth: 220,
         flex: 1.25,
         cellRenderer: TraineeCellRenderer,
       },
@@ -419,7 +428,7 @@ export default function TraineesPage() {
       {
         colId: "batch",
         headerName: "Batches",
-        minWidth: 250,
+        minWidth: 190,
         flex: 1,
         cellRenderer: (params: ICellRendererParams<Row>) => (
           <BatchCellRenderer
@@ -433,8 +442,8 @@ export default function TraineesPage() {
       {
         colId: "attendancePct",
         headerName: "Attendance",
-        width: 105,
-        minWidth: 100,
+        width: 110,
+        minWidth: 110,
         maxWidth: 110,
         headerClass: "ag-center-aligned-header",
         cellStyle: {
@@ -465,9 +474,9 @@ export default function TraineesPage() {
       {
         colId: "overallProgressPct",
         headerName: "Progress",
-        width: 96,
-        minWidth: 90,
-        maxWidth: 100,
+        width: 110,
+        minWidth: 110,
+        maxWidth: 110,
         headerClass: "ag-center-aligned-header",
         cellStyle: {
           display: "flex",
@@ -490,25 +499,26 @@ export default function TraineesPage() {
       {
         colId: "status",
         headerName: "Status",
-        width: 96,
-        minWidth: 90,
-        maxWidth: 100,
-        headerClass: "ag-center-aligned-header",
+        // Wide enough for "Pending activation" (the longest label) so the badge is never clipped; the compact
+        // "Pending" label under 1280px needs less.
+        width: compactStatus ? 120 : 170,
+        minWidth: compactStatus ? 120 : 170,
+        maxWidth: compactStatus ? 130 : 190,
         cellStyle: {
           display: "flex",
           alignItems: "center",
-          justifyContent: "center",
+          justifyContent: "flex-start",
           lineHeight: "1.4",
         },
         cellRenderer: ({ data }: ICellRendererParams<Row>) => (
           <StatusBadge
             status={data?.status}
-            className="inline-flex h-[22px] w-fit items-center self-center rounded-[6px] px-2 text-[12px] font-medium leading-4"
+            label={compactStatus && String(data?.status).toUpperCase() === "PENDING_ACTIVATION" ? "Pending" : undefined}
           />
         ),
       },
     ],
-    [batchId, courseId, institutionBatchIds]
+    [batchId, courseId, institutionBatchIds, compactStatus]
   );
 
   if (!canRead) {
@@ -805,9 +815,10 @@ export default function TraineesPage() {
           setPageSize(size);
           setPage(1);
         }}
-        actionsWidth={108}
-        actionsMinWidth={96}
-        actionsMaxWidth={110}
+        actionsWidth={132}
+        actionsMinWidth={132}
+        actionsMaxWidth={140}
+        actionsPinned
         actionsHeaderClass="ag-right-aligned-header"
         actions={(row) => (
           <Button

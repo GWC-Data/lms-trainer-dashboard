@@ -19,6 +19,7 @@ function CourseDetailInner() {
     <RecordDetail
       path="/courses"
       id={id}
+      resourceLabel="course"
       titleKey="name"
       subtitleKeys={["code", "categoryName"]}
       backHref={backHref}

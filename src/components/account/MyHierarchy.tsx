@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type ComponentType, type CSSProperties } from "react";
 import {
   Building2,
   Check,
+  ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
+  GraduationCap,
   Landmark,
   Layers,
+  Network,
   RefreshCw,
-  School,
-  UserCheck,
+  User,
   Waypoints,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
-import { Avatar, getInitials } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import {
   Command,
@@ -120,12 +122,8 @@ interface PathNode {
 
 const MOTION_CSS = `
 @keyframes hx-rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-@keyframes hx-draw{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-@keyframes hx-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 .hx-rise{animation:hx-rise 220ms ease-out both}
-.hx-draw{transform-origin:left center;animation:hx-draw 200ms ease-out both}
-.hx-grow{transform-origin:top center;animation:hx-grow 200ms ease-out both}
-@media (prefers-reduced-motion: reduce){.hx-rise,.hx-draw,.hx-grow{animation:none}}
+@media (prefers-reduced-motion: reduce){.hx-rise{animation:none}}
 `;
 
 const STEP = 55;
@@ -139,7 +137,7 @@ const buildHierarchyPath = (
   platformName: string
 ): PathNode[] => {
   const nodes: PathNode[] = [
-    { key: "platform", level: "Platform", name: platformName, tone: "platform" },
+    { key: "platform", level: "Platform", name: platformName, icon: Layers, tone: "platform" },
   ];
 
   if (branch.organizations.length > 0) {
@@ -167,7 +165,7 @@ const buildHierarchyPath = (
       key: `cat-${category.code}`,
       level: index === 0 ? "Category" : "Sub-category",
       name: category.name,
-      icon: Layers,
+      icon: GraduationCap,
       tone: "category",
     })
   );
@@ -177,7 +175,7 @@ const buildHierarchyPath = (
     level: "Institution",
     name: branch.institution.name,
     meta: branch.institution.district ?? undefined,
-    icon: School,
+    icon: Landmark,
     tone: "institution",
   });
 
@@ -186,162 +184,111 @@ const buildHierarchyPath = (
     level: "You are here",
     name: trainerName,
     meta: "Trainer",
-    icon: UserCheck,
+    icon: User,
     tone: "you",
   });
 
   return nodes;
 };
 
-const CHART_NODE_MIN = 132;
-const CHART_GAP = 28;
+/** Soft tint per level: card surface and border, icon colour. */
+const TONES: Record<Tone, { card: string; icon: string }> = {
+  platform: { card: "border-[#F8DECF] bg-[#FFF8F4]", icon: "text-[#DE896A]" },
+  org: { card: "border-[#D8E5FF] bg-[#EEF4FF]", icon: "text-[#2F5BD3]" },
+  category: { card: "border-[#E3DCFF] bg-[#F4F1FF]", icon: "text-[#6D4ED8]" },
+  institution: { card: "border-[#F6CFBC] bg-[#FFF5EF]", icon: "text-[#D9674A]" },
+  you: { card: "border-[1.5px] border-[#F0A585] bg-[#FFF3EC]", icon: "text-[#DE896A]" },
+};
 
-/** A compact node surface. Institution and trainer carry restrained brand emphasis; the trainer shows avatar and role. */
-function ChartNode({ node, index, photoSrc }: { node: PathNode; index: number; photoSrc?: string }) {
-  const isYou = node.tone === "you";
-  const isPlatform = node.tone === "platform";
-  const isInstitution = node.tone === "institution";
+function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
+  const tone = TONES[node.tone];
   const Glyph = node.icon;
+  const isYou = node.tone === "you";
+  const isInstitution = node.tone === "institution";
+  // The institution's city is not on the card; it is part of the tooltip.
+  const tooltip = isYou ? undefined : [node.name, node.meta].filter(Boolean).join(" · ");
 
   return (
     <div
-      style={delay(index * STEP)}
+      style={delay(delayMs)}
+      title={tooltip}
       className={cn(
-        "hx-rise h-full min-w-0 rounded-[8px] border px-3 py-2.5",
-        isYou
-          ? "border-[#DE896A] bg-[#FDF3F0]"
-          : isInstitution
-          ? "border-[#EBC2B2] bg-[#FFFCFB]"
-          : "border-[#E5E7EB] bg-white"
+        "hx-rise flex min-h-[76px] min-w-0 flex-1 flex-col justify-center rounded-[14px] border px-4 py-3",
+        "shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_12px_rgba(0,0,0,0.04)]",
+        tone.card
       )}
     >
-      {isYou ? (
-        <div className="flex items-start gap-2.5">
-          <Avatar
-            initials={getInitials(node.name)}
-            src={photoSrc}
-            className="h-8 w-8 shrink-0 bg-white text-[12px] font-semibold text-[#8C4438]"
-          />
-          <div className="min-w-0">
-            <p className="text-[12px] font-medium leading-4 text-[#8C4438]">{node.level}</p>
-            <p className="break-words text-[14px] font-semibold leading-5 text-[#142B49] [overflow-wrap:anywhere]">
-              {node.name}
-            </p>
-            {node.meta && <p className="text-[12px] leading-4 text-[#64748B]">{node.meta}</p>}
-          </div>
+      <div className="flex items-center gap-2">
+        {Glyph && <Glyph className={cn("h-4 w-4 shrink-0", tone.icon)} aria-hidden="true" />}
+        {isYou ? (
+          <span className="rounded-full bg-[#FFE4D6] px-2.5 py-0.5 text-[11px] font-medium leading-4 text-[#C4532F]">
+            You are here
+          </span>
+        ) : (
+          <span className="text-[12px] font-medium leading-4 text-[#64748B]">{node.level}</span>
+        )}
+      </div>
+      {node.tone === "platform" ? (
+        <div className="mt-1.5">
+          <span className="inline-flex rounded-[10px] border border-[#F8DECF] bg-white px-3 py-1.5">
+            <BrandLogo height={20} />
+          </span>
+          <span className="sr-only">{node.name}</span>
         </div>
       ) : (
-        <>
-          <p
-            className={cn(
-              "flex items-center gap-1.5 text-[12px] font-medium leading-4",
-              isInstitution ? "text-[#8C4438]" : "text-[#64748B]"
-            )}
-          >
-            {Glyph && <Glyph className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-            {node.level}
-          </p>
-          {isPlatform ? (
-            <div className="mt-1.5">
-              <BrandLogo height={20} />
-              <span className="sr-only">{node.name}</span>
-            </div>
-          ) : (
-            <p className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49] [overflow-wrap:anywhere]">
-              {node.name}
-            </p>
+        <p
+          className={cn(
+            "mt-1 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]",
+            isInstitution && "uppercase"
           )}
-          {node.meta && <p className="break-words text-[12px] leading-4 text-[#64748B]">{node.meta}</p>}
-        </>
+        >
+          {node.name}
+        </p>
       )}
+      {isYou && node.meta && <p className="mt-0.5 text-[12px] font-normal leading-4 text-[#64748B]">{node.meta}</p>}
     </div>
   );
 }
 
-/** Wide layout: nodes side by side with short connectors that draw in. */
-function PathDiagram({ nodes, label, photoSrc }: { nodes: PathNode[]; label: string; photoSrc?: string }) {
+/** Decorative link between two cards: a thin line with a round chevron button; a down chevron when stacked. */
+function PathConnector() {
   return (
-    <ol aria-label={label} className="flex items-stretch" style={{ gap: CHART_GAP }}>
-      {nodes.map((node, index) => (
-        <li
-          key={node.key}
-          aria-current={node.tone === "you" ? "location" : undefined}
-          className="relative min-w-0 flex-1 basis-0"
-          style={{ maxWidth: 230 }}
-        >
-          {index > 0 && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1/2 flex -translate-y-1/2 items-center"
-              style={{ left: -CHART_GAP, width: CHART_GAP }}
-            >
-              <span className="hx-draw block h-px flex-1 bg-[#CBD5E1]" style={delay(index * STEP)} />
-              <span
-                className="hx-rise -ml-[5px] block h-[6px] w-[6px] rotate-45 border-r border-t border-[#94A3B8]"
-                style={delay(index * STEP + 120)}
-              />
-            </span>
-          )}
-          <ChartNode node={node} index={index} photoSrc={photoSrc} />
-        </li>
-      ))}
-    </ol>
+    <span aria-hidden="true" className="relative flex h-9 shrink-0 items-center justify-center sm:h-auto sm:w-9">
+      <span className="absolute inset-y-0 left-1/2 w-px bg-[#F3D6C8] sm:inset-x-0 sm:inset-y-auto sm:left-auto sm:top-1/2 sm:h-px sm:w-auto" />
+      <span className="relative flex h-7 w-7 items-center justify-center rounded-full border border-[#F6CFBC] bg-[#FFEDE4]">
+        <ChevronDown className="h-3.5 w-3.5 text-[#DE896A] sm:hidden" />
+        <ChevronRight className="hidden h-3.5 w-3.5 text-[#DE896A] sm:block" />
+      </span>
+    </span>
   );
 }
 
-/** Narrow layout: the same path as a compact vertical timeline. */
-function PathTimeline({ nodes, label, photoSrc }: { nodes: PathNode[]; label: string; photoSrc?: string }) {
+/**
+ * The reporting path. A single row when it fits; from 640px the same row scrolls horizontally with faded edges when the
+ * cards would drop below their minimum width; under 640px the cards stack with down connectors.
+ */
+function ReportingPath({ nodes, label }: { nodes: PathNode[]; label: string }) {
   return (
-    <ol aria-label={label}>
-      {nodes.map((node, index) => {
-        const isYou = node.tone === "you";
-        const Glyph = node.icon;
-        const last = index === nodes.length - 1;
-        return (
+    <div
+      className={cn(
+        "sm:-mx-3 sm:snap-x sm:overflow-x-auto sm:px-3 sm:py-2",
+        "sm:[mask-image:linear-gradient(to_right,transparent,#000_12px,#000_calc(100%-12px),transparent)]",
+        "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      )}
+    >
+      <ol aria-label={label} className="flex flex-col sm:w-full sm:min-w-[994px] sm:flex-row sm:items-stretch">
+        {nodes.map((node, index) => (
           <li
             key={node.key}
-            aria-current={isYou ? "location" : undefined}
-            className="relative flex gap-3 pb-3 last:pb-0"
+            aria-current={index === nodes.length - 1 ? "step" : undefined}
+            className="flex min-w-0 flex-1 flex-col sm:snap-start sm:flex-row sm:items-stretch"
           >
-            {!last && (
-              <span
-                aria-hidden="true"
-                className="hx-grow absolute bottom-0.5 left-[18px] top-[40px] w-px bg-[#D5DBE3]"
-                style={delay(index * STEP + 90)}
-              />
-            )}
-            <span
-              style={delay(index * STEP)}
-              className={cn(
-                "hx-rise flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border",
-                isYou ? "border-[#DE896A] bg-[#FDF3F0] text-[#8C4438]" : "border-[#E5E7EB] bg-white text-[#475569]"
-              )}
-            >
-              {isYou ? (
-                <Avatar
-                  initials={getInitials(node.name)}
-                  src={photoSrc}
-                  className="h-7 w-7 bg-white text-[11px] font-semibold text-[#8C4438]"
-                />
-              ) : node.tone === "platform" ? (
-                <BrandLogo collapsed height={20} />
-              ) : (
-                Glyph && <Glyph className="h-4 w-4" aria-hidden="true" />
-              )}
-            </span>
-            <div style={delay(index * STEP)} className="hx-rise min-w-0 flex-1">
-              <p className={cn("text-[12px] font-medium leading-4", isYou ? "text-[#8C4438]" : "text-[#64748B]")}>
-                {node.level}
-              </p>
-              <p className="break-words text-[14px] font-semibold leading-5 text-[#142B49] [overflow-wrap:anywhere]">
-                {node.name}
-              </p>
-              {node.meta && <p className="break-words text-[12px] leading-4 text-[#64748B]">{node.meta}</p>}
-            </div>
+            {index > 0 && <PathConnector />}
+            <PathCard node={node} delayMs={index * STEP} />
           </li>
-        );
-      })}
-    </ol>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -436,10 +383,10 @@ function InstitutionSelector({
 export function MyHierarchy({
   trainerName,
   platformName = "TeqCertify",
-  photoSrc,
 }: {
   trainerName: string;
   platformName?: string;
+  /** Accepted for compatibility; the reporting path no longer shows an avatar. */
   photoSrc?: string;
 }) {
   const [state, setState] = useState<{ data: MyHierarchyData | null; error: string; loading: boolean }>({
@@ -449,8 +396,6 @@ export function MyHierarchy({
   });
   const [tick, setTick] = useState(0);
   const [selected, setSelected] = useState("");
-  const [width, setWidth] = useState(0);
-  const root = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -470,15 +415,6 @@ export function MyHierarchy({
       });
     return () => controller.abort();
   }, [tick]);
-
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    setWidth(el.clientWidth);
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   const branches = useMemo(() => dedupeBranches(state.data?.branches), [state.data?.branches]);
   const active = branches.find((b) => b.institution.id === selected) ?? branches[0];
@@ -512,12 +448,10 @@ export function MyHierarchy({
     </div>
   );
 
-  // Horizontal diagram only when every node keeps a readable width inside the card (≈42px of padding and border).
-  const horizontal = nodes.length > 0 && width - 42 >= nodes.length * CHART_NODE_MIN + (nodes.length - 1) * CHART_GAP;
   const pathLabel = active ? `Organisational path to ${active.institution.name}` : "Organisational path";
 
   return (
-    <section ref={root} aria-label="Organisational hierarchy and teaching assignments" className="min-w-0 space-y-4">
+    <section aria-label="Organisational hierarchy and teaching assignments" className="min-w-0 space-y-4">
       <style>{MOTION_CSS}</style>
 
       {/* Section header: the institution selected here scopes both the path and the assignments below */}
@@ -557,14 +491,14 @@ export function MyHierarchy({
         ) : (
           <div key={active.institution.id} className="divide-y divide-[#E5E7EB]">
             <section aria-labelledby="my-hierarchy-title" className="p-4 sm:p-5">
-              <h3 id="my-hierarchy-title" className="mb-3 text-[14px] font-semibold leading-5 text-[#142B49]">
+              <h3
+                id="my-hierarchy-title"
+                className="mb-3 flex items-center gap-2 text-[16px] font-semibold leading-6 text-[#142B49]"
+              >
+                <Network className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
                 Reporting path
               </h3>
-              {horizontal ? (
-                <PathDiagram key={pathSignature} nodes={nodes} photoSrc={photoSrc} label={pathLabel} />
-              ) : (
-                <PathTimeline key={pathSignature} nodes={nodes} photoSrc={photoSrc} label={pathLabel} />
-              )}
+              <ReportingPath key={pathSignature} nodes={nodes} label={pathLabel} />
             </section>
 
             <section aria-labelledby="teaching-assignments-heading" className="p-4 sm:p-5">

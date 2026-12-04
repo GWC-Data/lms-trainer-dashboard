@@ -12,7 +12,7 @@ export default function RootPage() {
   useEffect(() => {
     if (!isBootstrapping) {
       if (status === "SUCCESS" && user) {
-        if (user.role === "TRAINER" || user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
+        if (user.role === "TRAINER") {
           router.replace("/trainer/dashboard");
         } else {
           router.replace("/login");

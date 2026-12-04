@@ -151,7 +151,7 @@ export default function TrainerDashboardPage() {
       (s) => s.institutionId === effectiveInstitutionId || scopedBatchIds.has(s.batchId)
     );
     const upcomingSessions = scopedSessions.filter(
-      (s) => s.sessionDate >= today && s.status.toUpperCase() !== "CLOSED"
+      (s) => s.sessionDate >= today && !["CLOSED", "CANCELLED"].includes(s.status.toUpperCase())
     );
     const scopedCourses = buildDashboardCoursesFromBatches(scopedBatches, upcomingSessions);
     const scopedSchedule = mapUpcomingSchedule(scopedSessions, today).slice(0, 6);

@@ -33,6 +33,23 @@ const LABELS: Record<string, string> = {
   edit: "Edit",
 };
 
+/**
+ * Routes that have a page (a `page.tsx`), as /trainer/... paths with `*` for a dynamic segment. A parent crumb is only a
+ * link when its path is in this list; anything else (e.g. /trainer/calendar/<id>, /trainer/content, /trainer/projects/assignments)
+ * is plain text so the browser never prefetches a URL that 404s. Keep in sync with src/app/(trainer)/trainer.
+ */
+const PAGE_ROUTES = new Set([
+  "assessments", "assignments", "assignments/*", "assignments/*/attachment", "assignments/*/edit", "assignments/create",
+  "attendance", "batches", "batches/*", "calendar", "calendar/*/edit", "calendar/create",
+  "content/documents", "content/documents/*", "content/documents/*/edit", "content/documents/create",
+  "content/modules", "content/modules/*", "content/modules/*/edit", "content/modules/create",
+  "courses", "courses/*", "dashboard", "feedback", "profile", "projects", "projects/*", "projects/assignments/*",
+  "quizzes", "quizzes/*/edit", "quizzes/create", "reports", "reports/quiz", "reports/quiz/*", "settings", "trainees", "trainees/*",
+]);
+
+const routeExists = (segments: string[]): boolean =>
+  PAGE_ROUTES.has(segments.map((s) => (UUID_SEGMENT.test(s) ? "*" : s)).join("/"));
+
 function CrumbLabel({ href, className, children }: { href?: string; className?: string; children: React.ReactNode }) {
   return href ? <Link href={href} className={className}>{children}</Link> : <span className={className} aria-current="page">{children}</span>;
 }
@@ -81,7 +98,7 @@ export function TrainerTopbar() {
             <span key={i} className="flex min-w-0 items-center gap-1.5">
               <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B]/60" aria-hidden="true" />
               <CrumbLabel
-                href={i < crumbs.length - 1 && displaySegments[i] !== "content" ? "/" + ["trainer", ...displaySegments.slice(0, i + 1)].join("/") : undefined}
+                href={i < crumbs.length - 1 && routeExists(displaySegments.slice(0, i + 1)) ? "/" + ["trainer", ...displaySegments.slice(0, i + 1)].join("/") : undefined}
                 className={
                   i === crumbs.length - 1
                     ? "max-w-[260px] font-medium text-[#142B49] text-[13px] truncate"

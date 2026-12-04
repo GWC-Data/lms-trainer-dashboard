@@ -125,7 +125,8 @@ apiClient.interceptors.response.use(
       originalRequest &&
       !originalRequest._retry &&
       !originalRequest.url?.includes("/auth/refresh") &&
-      !originalRequest.url?.includes("/auth/login")
+      !originalRequest.url?.includes("/auth/login") &&
+      !originalRequest.url?.includes("/auth/logout")
     ) {
       if (isRefreshing) {
         return new Promise<string>((resolve, reject) => {
@@ -146,7 +147,7 @@ apiClient.interceptors.response.use(
         const newAccessToken = refreshData?.accessToken;
 
         const refreshedRole = String(refreshData?.user?.role ?? "").toUpperCase();
-        if (newAccessToken && refreshedRole && !["TRAINER", "ADMIN", "SUPER_ADMIN"].includes(refreshedRole)) {
+        if (newAccessToken && refreshedRole && refreshedRole !== "TRAINER") {
           // The shared browser cookie now belongs to another portal's account: end this tab's session locally only.
           throw new Error("The browser session belongs to a different portal.");
         }

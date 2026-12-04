@@ -3,17 +3,19 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, MapPin, CheckCircle2, ClipboardCheck, ClipboardList, FileText, Pencil, Plus, RefreshCw, SearchX } from "lucide-react";
+import { ArrowRight, MapPin, CheckCircle2, ClipboardCheck, ClipboardList, FileText, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { listAll } from "@/features/workspace/api";
+import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { isBatchCancelled } from "@/lib/batchStatus";
@@ -37,10 +39,16 @@ const centered = "[&_.ag-header-cell-label]:justify-center";
  */
 export default function AssignmentsPage() {
   const router = useRouter();
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canRead = permissions.includes("assessment:read");
   const canCreate = permissions.includes("assessment:create");
   const canUpdate = permissions.includes("assessment:update");
+  const canDelete = permissions.includes("assessment:delete");
+
+  const [deleteTarget, setDeleteTarget] = useState<AssignmentRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [batches, setBatches] = useState<Row[]>([]);
   const [institutionPick, setInstitutionPick] = useState("");
@@ -161,6 +169,20 @@ export default function AssignmentsPage() {
   }, [canRead, batchesState, batchesError, institutionId, courseId, batchId, status, term, page, size, tick]);
 
   const hasFilters = Boolean(courseId || batchId || status || term);
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await mutate("delete", `/assignments/${encodeURIComponent(deleteTarget.id)}`);
+      toast.success("Assignment deleted.");
+      setDeleteTarget(null);
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "Could not delete assignment."));
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const columns: Column<AssignmentRecord>[] = [
     {
@@ -381,32 +403,53 @@ export default function AssignmentsPage() {
           emptyTitle={hasFilters ? "No matching assignments" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No assignments yet"}
           emptyHint={hasFilters ? "Try adjusting your search or clearing the filters." : scopeReady && institutions.length === 0 ? "You are not assigned to any batch yet. Ask your administrator to assign you." : "Create an assignment for one of your batches to get started."}
           emptyIcon={hasFilters ? SearchX : ClipboardList}
-          actionsWidth={canUpdate ? 150 : 100}
+          actionsWidth={canUpdate || canDelete ? 178 : 100}
           actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
-          actions={(r) => (
-            <div className="flex items-center justify-end gap-1">
-              {canUpdate && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-[#64748B]"
-                  aria-label={`Edit ${r.title}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    router.push(`/trainer/assignments/${encodeURIComponent(r.id)}/edit`);
-                  }}
-                >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
+          actions={(r) => {
+            const canDeleteRow =
+              canDelete &&
+              Boolean(r.batchId) &&
+              String(r.createdBy ?? "") === currentUserId &&
+              r.hasActivity === false;
+            return (
+              <div className="flex items-center justify-end gap-1">
+                {canUpdate && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-[#64748B]"
+                    aria-label={`Edit ${r.title}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      router.push(`/trainer/assignments/${encodeURIComponent(r.id)}/edit`);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                )}
+                {canDeleteRow && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-red-600 hover:bg-red-50 hover:text-red-700"
+                    aria-label={`Delete ${r.title}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setDeleteTarget(r);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                )}
+                <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
+                  <Link href={`/trainer/assignments/${encodeURIComponent(r.id)}`} aria-label={`Open ${r.title}`} onClick={(event) => event.stopPropagation()}>
+                    <span>Open</span>
+                    <ArrowRight className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+                  </Link>
                 </Button>
-              )}
-              <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
-                <Link href={`/trainer/assignments/${encodeURIComponent(r.id)}`} aria-label={`Open ${r.title}`} onClick={(event) => event.stopPropagation()}>
-                  <span>Open</span>
-                  <ArrowRight className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-                </Link>
-              </Button>
-            </div>
-          )}
+              </div>
+            );
+          }}
           page={pagination.page}
           totalPages={pagination.totalPages}
           totalRecords={pagination.totalRecords}
@@ -415,6 +458,19 @@ export default function AssignmentsPage() {
           onPageSize={setSize}
         />
       </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+        title="Delete assignment"
+        description={`Delete ${deleteTarget?.title ?? "assignment"}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

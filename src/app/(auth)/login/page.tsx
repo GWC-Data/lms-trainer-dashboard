@@ -136,7 +136,7 @@ function LoginContent() {
         setSubmitError(
           "This is the Trainer dashboard. Please sign in with a Trainer account."
         );
-        void dispatch(logoutThunk());
+        void dispatch(logoutThunk({ redirect: false }));
       }
     }
   }, [user, status, isBootstrapping, router, dispatch]);

@@ -2,8 +2,23 @@
   animation: md-fade 180ms ease-out both;
 }
 
+.pageEnter {
+  animation: md-page-in 180ms ease-out both;
+}
+
 .dialogEnter {
   animation: md-dialog-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes md-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes md-fade {
@@ -28,6 +43,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .panelFade,
+  .pageEnter,
   .dialogEnter {
     animation: none;
   }

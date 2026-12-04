@@ -50,6 +50,7 @@ function MaterialFormShell({
         badge={badge}
         onBack={onBack}
         actionsRef={actionsRef}
+        plain
       />
       {children}
     </div>

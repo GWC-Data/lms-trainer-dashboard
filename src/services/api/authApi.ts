@@ -12,6 +12,19 @@ import {
 } from "../types/auth.types";
 import { ApiResponse } from "../types/common.types";
 
+const LOGOUT_TIMEOUT_MS = 2000;
+
+async function postLogoutWithTimeout(endpoint: "/auth/logout" | "/auth/logout-all"): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS);
+  try {
+    await apiClient.post(endpoint, {}, { signal: controller.signal, timeout: LOGOUT_TIMEOUT_MS });
+  } finally {
+    clearTimeout(timer);
+    setApiClientToken(null);
+  }
+}
+
 /**
  * Real API authentication service connecting to verified backend endpoints.
  * All tokens are managed strictly in-memory and via secure httpOnly cookies.
@@ -84,14 +97,17 @@ export const authApi = {
   },
 
   /**
-   * Logs out from server: POST /auth/logout
+   * Logs out from server: POST /auth/logout (bounded by a hard 2000 ms timeout)
    */
   async logout(): Promise<void> {
-    try {
-      await apiClient.post("/auth/logout", {});
-    } finally {
-      setApiClientToken(null);
-    }
+    await postLogoutWithTimeout("/auth/logout");
+  },
+
+  /**
+   * Logs out from all devices on server: POST /auth/logout-all (bounded by a hard 2000 ms timeout)
+   */
+  async logoutAll(): Promise<void> {
+    await postLogoutWithTimeout("/auth/logout-all");
   },
 
   /**

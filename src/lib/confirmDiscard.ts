@@ -16,6 +16,14 @@ const THEME_CLASSES = {
     "inline-flex h-9 cursor-pointer items-center justify-center rounded-[6px] bg-[#DE896A] px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-[#ce7758] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
 };
 
+export async function waitForBodyPointerEvents(): Promise<void> {
+  if (typeof document === "undefined") return;
+  for (let i = 0; i < 15; i += 1) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (document.body.style.pointerEvents !== "none") return;
+  }
+}
+
 export function fireThemeAlert(options: SweetAlertOptions) {
   return Swal.fire({
     background: "#FFFFFF",

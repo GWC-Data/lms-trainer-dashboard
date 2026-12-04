@@ -18,6 +18,7 @@ import { useAppSelector } from "@/store/hooks";
 import { AssignmentReportPanel } from "./AssignmentReportPanel";
 import { AttendanceMatrixTable } from "./AttendanceMatrixTable";
 import { CertificatesReportPanel, ProgressReportPanel } from "./BatchReports";
+import { ProjectReportPanel } from "./ProjectReportPanel";
 import { QuizReportPanel } from "./QuizReportPanel";
 import {
   AcademicScopeFields,
@@ -97,6 +98,17 @@ export default function ReportsPage() {
     router.push(`/trainer/reports/quiz/${encodeURIComponent(submissionId)}`);
   };
 
+  // Opening a submitted project leaves Reports; coming back restores this tab and its filters.
+  const openProject = (submissionId: string) => {
+    writeJson(REPORTS_STATE_KEY, { tab: "projects" });
+    try {
+      sessionStorage.setItem(REPORTS_RESTORE_FLAG, "1");
+    } catch {
+      /* ignore */
+    }
+    router.push(`/trainer/projects/${encodeURIComponent(submissionId)}`);
+  };
+
   // Attendance tab filter & matrix state
   const [attInstitutionId, setAttInstitutionId] = useState("");
   const [attCourseId, setAttCourseId] = useState("");
@@ -113,6 +125,7 @@ export default function ReportsPage() {
   const tabs = [
     has("assessment:read") && { id: "submissions", label: "Quiz" },
     has("assessment:read") && { id: "assignments", label: "Assignments" },
+    has("assessment:read") && { id: "projects", label: "Projects" },
     has("trainee:read") && { id: "progress", label: "Progress" },
     has("attendance:read") && { id: "attendance", label: "Attendance" },
     has("certificate:read") && { id: "certificates", label: "Certificates" },
@@ -178,8 +191,13 @@ export default function ReportsPage() {
   const attNotStarted = Boolean(attMin && attMin > todayYmd);
   const attMax = attEnd ? (attEnd < todayYmd ? attEnd : todayYmd) : todayYmd;
   const attSevenDaysBack = attMax ? addDaysYmd(attMax, -6) : "";
+  const attBatchEnded = Boolean(attEnd && attEnd < todayYmd);
   const attDefaultFrom =
-    attMin && attSevenDaysBack && attSevenDaysBack < attMin ? attMin : attSevenDaysBack;
+    attBatchEnded && attMin
+      ? attMin
+      : attMin && attSevenDaysBack && attSevenDaysBack < attMin
+      ? attMin
+      : attSevenDaysBack;
   const attRangeReady = Boolean(attBatchEff) && !attNotStarted && Boolean(attMax);
 
   const attFromEff = !attRangeReady
@@ -317,6 +335,19 @@ export default function ReportsPage() {
               batchesError={batchesError}
               onRetryBatches={retryBatches}
               refreshKey={countsTick}
+            />
+          </TabsContent>
+        )}
+
+        {has("assessment:read") && (
+          <TabsContent value="projects" className="tab-fade mt-0">
+            <ProjectReportPanel
+              batches={batches}
+              batchesLoaded={batchesLoaded}
+              batchesError={batchesError}
+              onRetryBatches={retryBatches}
+              refreshKey={countsTick}
+              onOpenSubmission={openProject}
             />
           </TabsContent>
         )}

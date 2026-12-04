@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxIndicator } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,8 @@ export interface MultiSelectOption {
   /** Options sharing a group are listed under one heading with a select-all toggle. */
   group?: string;
   disabled?: boolean;
+  /** Small status chip shown after the label (e.g. "Active"). */
+  badge?: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export function MultiSelect({
   disabled,
   invalid,
   describedBy,
+  className,
   allLabel = "Select all",
 }: {
   id?: string;
@@ -46,6 +49,8 @@ export function MultiSelect({
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
+  /** Extra classes for the trigger button (e.g. a different height). */
+  className?: string;
   allLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -111,7 +116,8 @@ export function MultiSelect({
           aria-describedby={describedBy}
           className={cn(
             "flex h-9 w-full items-center justify-between gap-2 rounded-[6px] border bg-white px-3 text-left text-[14px] text-[#142B49] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:text-[#64748B] max-sm:min-h-11",
-            invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]"
+            invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]",
+            className
           )}
         >
           <span className={cn("min-w-0 truncate", selected.length === 0 && "text-[#64748B]")}>{triggerText}</span>
@@ -136,11 +142,9 @@ export function MultiSelect({
               <>
                 {enabledVisible.length > 1 && (
                   <CommandItem onSelect={() => toggleMany(visible)} className="border-b border-[#F1F5F9] font-medium">
-                    <Checkbox
+                    <CheckboxIndicator
                       checked={allVisibleSelected}
                       indeterminate={!allVisibleSelected && enabledVisible.some((o) => selectedSet.has(o.value))}
-                      tabIndex={-1}
-                      aria-hidden="true"
                     />
                     <span>{query ? `${allLabel} (matching)` : allLabel}</span>
                   </CommandItem>
@@ -155,11 +159,9 @@ export function MultiSelect({
                           onSelect={() => toggleMany(items)}
                           className="py-1.5 text-[12px] font-medium text-[#8C4438]"
                         >
-                          <Checkbox
+                          <CheckboxIndicator
                             checked={every}
                             indeterminate={!every && enabled.some((o) => selectedSet.has(o.value))}
-                            tabIndex={-1}
-                            aria-hidden="true"
                           />
                           <span>All in {group}</span>
                         </CommandItem>
@@ -174,9 +176,16 @@ export function MultiSelect({
                           onSelect={() => toggle(o.value)}
                           className={cn(group && "pl-5", o.disabled && "cursor-not-allowed opacity-50")}
                         >
-                          <Checkbox checked={selectedSet.has(o.value)} tabIndex={-1} aria-hidden="true" disabled={o.disabled} />
+                          <CheckboxIndicator checked={selectedSet.has(o.value)} disabled={o.disabled} />
                           <span className="min-w-0 flex-1">
-                            <span className="block break-words font-medium">{o.label}</span>
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="break-words font-medium">{o.label}</span>
+                              {o.badge && (
+                                <span className="inline-flex h-[18px] items-center rounded-[4px] border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 text-[11px] font-medium leading-none text-[#475569]">
+                                  {o.badge}
+                                </span>
+                              )}
+                            </span>
                             {o.description && <span className="block text-[12px] text-[#64748B]">{o.description}</span>}
                           </span>
                         </CommandItem>

@@ -25,7 +25,7 @@ import { BatchPanel, InstitutionPanel } from "./ModuleScopePanels";
 import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
+import { isBatchSelectable } from "@/lib/batchStatus";
 import { emitDataChanged } from "@/lib/dataEvents";
 import {
   DOCUMENT_ACCEPTED_EXTENSIONS,
@@ -138,7 +138,7 @@ export default function ModuleForm({
     listAll("/batches")
       .then((rows) => {
         if (cancelled) return;
-        setBatches(rows.filter((b) => !isBatchCancelled(b)));
+        setBatches(rows.filter(isBatchSelectable));
       })
       .catch((cause) => {
         if (cancelled) return;
@@ -756,7 +756,7 @@ export default function ModuleForm({
   );
 
   // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
-  const twoColumn = formWidth >= 960; // Module information (60) | Academic scope (40)
+  const twoColumn = formWidth >= 960; // Module details (65) | Academic scope (35)
   const pairedFields = twoColumn || formWidth >= 480; // order and duration side by side
   const locked = disabledFields;
   // Shared Input / Select / Textarea already give 36px height, 12px padding, 6px radius, #E5E7EB border and the brand
@@ -764,7 +764,7 @@ export default function ModuleForm({
   const fieldText = "text-[14px]";
 
   const moduleInfoCard = (
-    <FormCard id="mod-sec-details" title="Module information">
+    <FormCard id="mod-sec-details" title="Module details" plain>
         <FormField id="mod-title" label="Module title" required error={errors.title}>
           {(p) => (
             <Input
@@ -847,12 +847,11 @@ export default function ModuleForm({
               placeholder="Describe the learning objectives or topics covered in this module..."
               value={values.description}
               onChange={(e) => setField("description")(e.target.value)}
-              className="h-[92px] min-h-[88px] leading-5"
+              className="h-[92px] min-h-[80px] leading-5"
             />
           )}
         </FormField>
 
-        {/* Module attachment */}
         <AttachmentField
           id="mod-file"
           label="Module attachment"
@@ -875,7 +874,7 @@ export default function ModuleForm({
   );
 
   const scopeCard = (
-    <FormCard id="mod-sec-scope" title="Academic scope">
+    <FormCard id="mod-sec-scope" title="Academic scope" plain className="[animation-delay:70ms]">
         {scopeState === "loading" ? (
           <div className="space-y-4" role="status" aria-label="Loading academic scope">
             <Skeleton className="h-5 w-2/3 rounded-[6px]" />
@@ -885,11 +884,11 @@ export default function ModuleForm({
         ) : (
           <>
             {courseOptions.length === 1 ? (
-              <div className="flex items-start gap-3">
-                <span className="w-14 shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">Course</span>
-                <span id="mod-course" className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">
+              <div className="min-w-0">
+                <p className="text-[12.5px] leading-4 text-[#64748B]">Course</p>
+                <p id="mod-course" className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]">
                   {courseOptions[0].name}
-                </span>
+                </p>
               </div>
             ) : (
               <FormField id="mod-course" label="Course" required error={errors.courseId}>
@@ -918,7 +917,7 @@ export default function ModuleForm({
               </p>
             ) : activeCourseId && courseInstitutions.length === 0 ? (
               <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
-                No authorized batch is assigned to you for this course.
+                No eligible batches available for this institution.
               </p>
             ) : activeCourseId ? (
               <>
@@ -927,6 +926,7 @@ export default function ModuleForm({
                     institutions={courseInstitutions}
                     selectedIds={activeInstitutionIds}
                     locked={courseInstitutions.length === 1}
+                    infoWhenLocked
                     disabled={locked}
                     invalid={Boolean(errors.institutionIds)}
                     onChange={handleInstitutionsChange}
@@ -957,11 +957,7 @@ export default function ModuleForm({
                   )}
                 </div>
 
-                <div className="space-y-1 border-t border-[#F1F5F9] pt-4">
-                  <p className="text-[13px] font-medium tabular-nums text-[#141413]" aria-live="polite">
-                    {activeInstitutionIds.length} {activeInstitutionIds.length === 1 ? "institution" : "institutions"} ·{" "}
-                    {targetIds.length} {targetIds.length === 1 ? "batch" : "batches"} selected
-                  </p>
+                <div>
                   <p className="flex items-start gap-1.5 text-[12px] leading-4 text-[#64748B]">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
                     <span>Only enrolled trainees in the selected batches can access this module.</span>
@@ -1006,7 +1002,7 @@ export default function ModuleForm({
         )}
 
         {/* Cards keep their natural height (items-start); they are never stretched to match each other. */}
-        <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1")}>
+        <div className={cn("grid items-start gap-4 sm:gap-5", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
           {moduleInfoCard}
           {scopeCard}
         </div>

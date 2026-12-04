@@ -25,6 +25,10 @@ export interface TimeInputProps {
   label: string;
   placeholder?: string;
   clearable?: boolean;
+  /** Extra classes for the field (e.g. a different height). */
+  className?: string;
+  /** Where the clock icon sits; the default is the left edge. */
+  iconPosition?: "left" | "right";
 }
 
 type Segment = "hour" | "minute" | "meridiem";
@@ -48,6 +52,8 @@ export function TimeInput({
   label,
   placeholder,
   clearable = false,
+  className,
+  iconPosition = "left",
 }: TimeInputProps) {
   const [openSeg, setOpenSeg] = React.useState<Segment | null>(null);
 
@@ -195,10 +201,11 @@ export function TimeInput({
         "flex h-9 w-full min-w-0 items-center gap-0.5 rounded-[6px] border border-[#E5E7EB] bg-white pl-2.5 pr-1.5 transition-colors duration-150 hover:border-[#CBD5E1] focus-within:border-[#DE896A] focus-within:ring-2 focus-within:ring-[#DE896A]/15 max-sm:min-h-11",
         openSeg && "border-[#DE896A] ring-2 ring-[#DE896A]/15",
         invalid && "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
-        disabled && "cursor-not-allowed opacity-50 hover:border-[#E5E7EB]"
+        disabled && "cursor-not-allowed opacity-50 hover:border-[#E5E7EB]",
+        className
       )}
     >
-      <Clock className="mr-1.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+      {iconPosition === "left" && <Clock className="mr-1.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />}
       {hasValue || openSeg ? (
         <>
           {segmentButton("hour", hour12 ? pad(Number(hour12)) : "--", id)}
@@ -226,6 +233,7 @@ export function TimeInput({
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       )}
+      {iconPosition === "right" && <Clock className="ml-1.5 mr-1 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />}
     </div>
   );
 }

@@ -106,6 +106,8 @@ export interface SharedDataGridProps<T = AnyRow> {
   actionsMaxWidth?: number;
   /** Optional override for the Actions header cell class. */
   actionsHeaderClass?: string;
+  /** Keep the Actions column fixed at the right edge while the rest scrolls horizontally. */
+  actionsPinned?: boolean;
   /** Server-side pagination metadata & handlers. */
   page: number;
   totalPages: number;
@@ -206,6 +208,7 @@ export function SharedDataGrid<T = AnyRow>({
   actionsMinWidth = 110,
   actionsMaxWidth,
   actionsHeaderClass,
+  actionsPinned = false,
   page,
   totalPages,
   totalRecords,
@@ -257,6 +260,7 @@ export function SharedDataGrid<T = AnyRow>({
       ...(actionsWidth !== undefined ? { width: actionsWidth } : {}),
       ...(actionsMaxWidth !== undefined ? { maxWidth: actionsMaxWidth } : {}),
       flex: actionsWidth !== undefined ? undefined : 0,
+      ...(actionsPinned ? { pinned: "right" as const } : {}),
       cellStyle: {
         ...BASE_CELL_STYLE,
         justifyContent: "flex-end",
@@ -272,7 +276,7 @@ export function SharedDataGrid<T = AnyRow>({
     };
 
     return [...base, actionsCol];
-  }, [columnDefs, columns, actions, actionsMinWidth, actionsWidth, actionsMaxWidth, actionsHeaderClass, narrow]);
+  }, [columnDefs, columns, actions, actionsMinWidth, actionsWidth, actionsMaxWidth, actionsHeaderClass, actionsPinned, narrow]);
 
   const defaultColDef = React.useMemo<ColDef<T>>(
     () => ({
