@@ -221,7 +221,7 @@ function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
       <div className="flex items-center gap-2">
         {Glyph && <Glyph className={cn("h-4 w-4 shrink-0", tone.icon)} aria-hidden="true" />}
         {isYou ? (
-          <span className="rounded-full bg-[#FFE4D6] px-2.5 py-0.5 text-[12px] font-medium leading-4 text-[#C4532F]">
+          <span className="rounded-full bg-[#FFE4D6] px-2.5 py-0.5 text-[11px] font-medium leading-4 text-[#C4532F]">
             You are here
           </span>
         ) : (
@@ -238,14 +238,14 @@ function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
       ) : (
         <p
           className={cn(
-            "mt-1 line-clamp-2 break-words text-[15px] font-semibold leading-[20px] text-[#142B49] [overflow-wrap:anywhere]",
-            isInstitution && "font-bold uppercase"
+            "mt-1 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]",
+            isInstitution && "uppercase"
           )}
         >
           {node.name}
         </p>
       )}
-      {isYou && node.meta && <p className="text-[13px] leading-[18px] text-[#64748B]">{node.meta}</p>}
+      {isYou && node.meta && <p className="mt-0.5 text-[12px] font-normal leading-4 text-[#64748B]">{node.meta}</p>}
     </div>
   );
 }
@@ -495,7 +495,7 @@ export function MyHierarchy({
                 id="my-hierarchy-title"
                 className="mb-3 flex items-center gap-2 text-[16px] font-semibold leading-6 text-[#142B49]"
               >
-                <Network className="h-[18px] w-[18px] text-[#DE896A]" aria-hidden="true" />
+                <Network className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
                 Reporting path
               </h3>
               <ReportingPath key={pathSignature} nodes={nodes} label={pathLabel} />
