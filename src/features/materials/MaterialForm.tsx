@@ -16,7 +16,6 @@ import {
   FileText,
   Image as ImageIcon,
   Link2,
-  Lock,
   Presentation,
   RefreshCw,
   UploadCloud,
@@ -773,11 +772,13 @@ export default function MaterialForm({
   const twoColumn = formWidth >= 960; // Resource details (60) | Academic scope (40)
   const fieldText = "text-[14px]";
 
-  const linkField = (label: string, optionalLink: boolean) => (
+  const linkField = (label: string, optionalLink: boolean, bare = false) => (
     <FormField id="m-url" label={label} required={!optionalLink} optional={optionalLink} error={errors.externalUrl}>
       {(p) => (
         <div className="relative">
-          <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
+          {!bare && (
+            <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
+          )}
           <Input
             id={p.id}
             type="url"
@@ -786,8 +787,8 @@ export default function MaterialForm({
             aria-describedby={p.describedBy}
             aria-invalid={p.invalid}
             error={p.invalid}
-            placeholder="https://drive.google.com/... or https://..."
-            className={cn(fieldText, "min-w-0 truncate pl-9")}
+            placeholder={bare ? "https://" : "https://drive.google.com/... or https://..."}
+            className={cn(fieldText, "min-w-0 truncate", !bare && "pl-9")}
             value={values.externalUrl}
             onChange={(e) => setField("externalUrl")(e.target.value)}
           />
@@ -861,7 +862,7 @@ export default function MaterialForm({
   };
 
   const descriptionField = (
-    <FormField id="m-desc" label="Description" optional error={errors.description}>
+    <FormField id="m-desc" label="Description" optional={!editing} error={errors.description}>
       {(p) => (
         <Textarea
           id={p.id}
@@ -960,37 +961,74 @@ export default function MaterialForm({
     </FormCard>
   );
 
-  const courseRow = (name: string) => (
-    <div className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
-      <p className="text-[12px] font-medium leading-4 text-[#64748B]">Course</p>
-      <p className="mt-0.5 break-words text-[14px] font-medium leading-5 text-[#141413]">{name}</p>
-    </div>
+  const typeLabel = storedFileTypeLabel(row) ?? "FILE";
+  const editDetailsCard = (
+    <FormCard id="m-sec-details" title="Material details" plain>
+      <FormField id="m-title" label="Material title" required error={errors.title}>
+        {(p) => (
+          <Input
+            id={p.id}
+            aria-describedby={p.describedBy}
+            aria-invalid={p.invalid}
+            error={p.invalid}
+            maxLength={200}
+            disabled={saving}
+            placeholder="e.g. Week 2 study guide"
+            value={values.title}
+            onChange={(e) => setField("title")(e.target.value)}
+            className={fieldText}
+          />
+        )}
+      </FormField>
+      {descriptionField}
+
+      <div className="border-t border-[#EEF0F3] pt-4" role="presentation" />
+      <h3 className="-mt-1 text-[17px] font-semibold leading-6 text-[#172033]">Resource</h3>
+      {hasStoredFile && (
+        <div className="flex min-w-0 items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+          <span
+            aria-hidden="true"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FDEFEA] text-[11px] font-semibold uppercase text-[#DE6A45]"
+          >
+            {typeLabel.length > 4 ? typeLabel.slice(0, 4) : typeLabel}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-semibold leading-5 text-[#172033]" title={String(row?.fileName ?? "")}>
+              {String(row?.fileName ?? "Attached file")}
+            </p>
+            <p className="text-[12px] leading-4 text-[#64748B]">Stored attachment</p>
+          </div>
+        </div>
+      )}
+      {linkField("External link", hasStoredFile, true)}
+    </FormCard>
   );
 
-  const editScope = (
-    <>
-      <div className="space-y-3">
-        <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
-          <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Academic scope is fixed after creation</span>
-        </p>
-        <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
-          {[
-            ["Institution", row?.institutionName ? String(row.institutionName) : undefined],
-            ["Course", String(row?.courseName ?? "—")],
-            ["Batch", row?.batchId ? String(row?.batchName ?? "—") : "All batches"],
-          ].map(([label, value]) =>
-            value ? (
-              <div key={label} className="flex items-start gap-3 py-2.5">
-                <dt className="w-[72px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">{label}</dt>
-                <dd className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">{value}</dd>
-              </div>
-            ) : null
-          )}
-        </dl>
-      </div>
-      <div className="border-t border-[#F1F5F9]" aria-hidden="true" />
+  const statusDot =
+    values.status === "ACTIVE" ? "bg-[#16A34A]" : values.status === "INACTIVE" ? "bg-[#94A3B8]" : "bg-[#D97706]";
 
+  const editScopeCard = (
+    <FormCard id="m-sec-scope" title="Academic scope" plain aside="Read-only" className="[animation-delay:70ms]">
+      <p className="sr-only">Academic scope is fixed after creation</p>
+      <dl className="space-y-3">
+        {[
+          ["Institution", row?.institutionName ? String(row.institutionName) : undefined],
+          ["Course", String(row?.courseName ?? "—")],
+          ["Batch", row?.batchId ? String(row?.batchName ?? "—") : "All batches"],
+        ].map(([label, value]) =>
+          value ? (
+            <div key={label}>
+              <dt className="text-[12.5px] leading-4 text-[#64748B]">{label}</dt>
+              <dd className="mt-1 break-words text-[14px] font-semibold leading-5 text-[#172033]">{value}</dd>
+            </div>
+          ) : null
+        )}
+      </dl>
+    </FormCard>
+  );
+
+  const editSettingsCard = (
+    <FormCard id="m-sec-settings" title="Material settings" plain className="[animation-delay:120ms]">
       {canReadModules && (
         <FormField id="m-module" label="Module" optional error={errors.courseModuleId}>
           {(p) => {
@@ -1020,26 +1058,38 @@ export default function MaterialForm({
           }}
         </FormField>
       )}
-
       <FormField id="m-status" label="Status">
         {(p) => (
-          <DropdownSelect
-            id={p.id}
-            describedBy={p.describedBy}
-            invalid={p.invalid}
-            disabled={saving}
-            value={values.status}
-            onValueChange={setField("status")}
-            className={fieldText}
-            options={[
-              { value: "ACTIVE", label: "Active" },
-              { value: "INACTIVE", label: "Inactive" },
-              { value: "ARCHIVED", label: "Archived" },
-            ]}
-          />
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className={cn("pointer-events-none absolute left-3 top-1/2 z-10 h-2 w-2 -translate-y-1/2 rounded-full", statusDot)}
+            />
+            <DropdownSelect
+              id={p.id}
+              describedBy={p.describedBy}
+              invalid={p.invalid}
+              disabled={saving}
+              value={values.status}
+              onValueChange={setField("status")}
+              className={cn(fieldText, "pl-8")}
+              options={[
+                { value: "ACTIVE", label: "Active" },
+                { value: "INACTIVE", label: "Inactive" },
+                { value: "ARCHIVED", label: "Archived" },
+              ]}
+            />
+          </div>
         )}
       </FormField>
-    </>
+    </FormCard>
+  );
+
+  const courseRow = (name: string) => (
+    <div className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+      <p className="text-[12px] font-medium leading-4 text-[#64748B]">Course</p>
+      <p className="mt-0.5 break-words text-[14px] font-medium leading-5 text-[#141413]">{name}</p>
+    </div>
   );
 
   const createScope =
@@ -1240,12 +1290,22 @@ export default function MaterialForm({
         )}
 
         {/* Same 60:40 layout for Add and Edit; cards keep their natural height. */}
-        <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1")}>
-          {resourceCard}
-          <FormCard id="m-sec-scope" title="Academic scope" className="[animation-delay:70ms]">
-            {editing ? editScope : createScope}
-          </FormCard>
-        </div>
+        {editing ? (
+          <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
+            {editDetailsCard}
+            <div className="flex min-w-0 flex-col gap-4">
+              {editScopeCard}
+              {editSettingsCard}
+            </div>
+          </div>
+        ) : (
+          <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1")}>
+            {resourceCard}
+            <FormCard id="m-sec-scope" title="Academic scope" className="[animation-delay:70ms]">
+              {createScope}
+            </FormCard>
+          </div>
+        )}
 
         {actionsContainer === undefined && <div className="flex flex-wrap justify-end gap-2.5 pt-1">{actions}</div>}
       </form>
