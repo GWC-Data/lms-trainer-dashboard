@@ -284,11 +284,9 @@ export const authSlice = createSlice({
       setApiClientToken(null);
     });
 
-    // Explicit Logout
+    // Explicit Logout (keep in-memory access token until POST /auth/logout finishes in finally)
     builder.addCase(logoutThunk.pending, (state) => {
       state.isLoggingOut = true;
-      state.accessToken = null;
-      setApiClientToken(null);
     });
   },
 });
