@@ -19,6 +19,7 @@ export function FormPageHeader({
   actions,
   sticky = true,
   card = false,
+  plain = false,
 }: {
   backHref: string;
   backLabel: string;
@@ -33,6 +34,8 @@ export function FormPageHeader({
   sticky?: boolean;
   /** Compact white card header: borderless back arrow, 20px title, no supporting text. */
   card?: boolean;
+  /** Keeps the page background: borderless back arrow, 24px title and no supporting text. */
+  plain?: boolean;
 }) {
   return (
     <div
@@ -56,8 +59,8 @@ export function FormPageHeader({
             }}
             className={cn(
               "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] text-[#64748B] transition-[color,border-color,background-color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] max-sm:h-11 max-sm:w-11 motion-reduce:transition-none motion-reduce:active:scale-100",
-              card
-                ? "-ml-1.5 hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+              card || plain
+                ? "-ml-1.5 hover:bg-black/[0.04] hover:text-[#0F172A]"
                 : "border border-[#E5E7EB] bg-white hover:border-[#DE896A]/60 hover:bg-white hover:text-[#8C4438]"
             )}
           >
@@ -70,7 +73,7 @@ export function FormPageHeader({
               </span>
               {badge}
             </h1>
-            {!card && <p className="text-[13px] leading-5 text-[#64748B]">{subtitle}</p>}
+            {!card && !plain && <p className="text-[13px] leading-5 text-[#64748B]">{subtitle}</p>}
           </div>
         </div>
         <div ref={actionsRef} className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap">

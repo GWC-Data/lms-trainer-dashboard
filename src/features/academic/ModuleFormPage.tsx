@@ -27,6 +27,7 @@ function ModuleFormShell({
         backLabel="Back to Modules"
         title="Create module"
         subtitle={subtitle}
+        plain
         onBack={onBack}
         actionsRef={actionsRef}
       />

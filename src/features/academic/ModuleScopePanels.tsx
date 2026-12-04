@@ -153,7 +153,7 @@ export function InstitutionPanel({
         <div className="flex min-w-0 items-start justify-between gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
           <p className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#1F2937]">{only.name}</p>
           <span className={rowMeta}>
-            {only.batches.length} active {only.batches.length === 1 ? "batch" : "batches"}
+            {only.batches.length} eligible {only.batches.length === 1 ? "batch" : "batches"}
           </span>
         </div>
       </div>
@@ -329,7 +329,7 @@ export function BatchPanel({
       {institutions.length === 0 ? (
         <Note>Select an institution to see its batches.</Note>
       ) : totalBatches === 0 ? (
-        <Note>No active batches available for this institution.</Note>
+        <Note>No eligible batches available for this institution.</Note>
       ) : (
         <>
           {!single && selectable.length > 1 && (

@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
-import { isBatchCancelled, isBatchCompleted } from "@/lib/batchStatus";
+import { isBatchSelectable } from "@/lib/batchStatus";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
@@ -108,9 +108,6 @@ const iconForFile = (file: File) => {
   }
   return FileIcon;
 };
-
-/** Only batches that can still receive new material: completed and cancelled batches are never selectable. */
-const isBatchSelectable = (batch: Row): boolean => !isBatchCancelled(batch) && !isBatchCompleted(batch);
 
 const isCanceledRequest = (cause: unknown): boolean => {
   if (!cause || typeof cause !== "object") return false;
@@ -1136,7 +1133,7 @@ export default function MaterialForm({
           </p>
         ) : activeCourseId && courseInstitutions.length === 0 ? (
           <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
-            No active batches available for this institution.
+            No eligible batches available for this institution.
           </p>
         ) : activeCourseId ? (
           <>
