@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getApiErrorMessage } from "@/features/workspace/errors";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { parseApiError } from "@/lib/apiErrors";
 import { confirmDestructiveAction } from "@/lib/confirmDiscard";
 import { cn } from "@/lib/utils";
 
@@ -109,13 +110,29 @@ const formatSessionTime = (iso: string | null | undefined): string => {
   return Number.isNaN(ms) ? "unknown" : tsFormat.format(ms);
 };
 
-/** Display-only mirror of the rules enforced in `validatePassword` below. */
-const PASSWORD_RULES: { label: string; test: (value: string) => boolean }[] = [
-  { label: "At least 8 characters", test: (v) => v.length >= 8 },
-  { label: "One lowercase letter", test: (v) => /[a-z]/.test(v) },
-  { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v) },
-  { label: "One numeric digit", test: (v) => /\d/.test(v) },
+/** Backend limit (`Field.password()`): at most 128 characters, so the inputs stop there. */
+const PASSWORD_MAX = 128;
+
+interface PasswordRule {
+  label: string;
+  test: (next: string, current: string) => boolean;
+  /** Rules that describe the new password itself drive the 4-segment strength bar. */
+  strength: boolean;
+}
+
+/**
+ * Mirror of what the server enforces on POST /auth/change-password: `Field.password()` (8-128 characters, a lowercase
+ * letter, an uppercase letter and a digit) and, in the service, "the new password must be different from the current one".
+ */
+const PASSWORD_RULES: PasswordRule[] = [
+  { label: "At least 8 characters", test: (v) => v.length >= 8, strength: true },
+  { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v), strength: true },
+  { label: "One lowercase letter", test: (v) => /[a-z]/.test(v), strength: true },
+  { label: "One numeric digit", test: (v) => /\d/.test(v), strength: true },
+  { label: "Different from current password", test: (v, current) => v.length > 0 && current.length > 0 && v !== current, strength: false },
 ];
+
+const STRENGTH_COLOURS = ["bg-[#E5E7EB]", "bg-[#EF4444]", "bg-[#F59E0B]", "bg-[#84CC16]", "bg-[#22C55E]"];
 
 const validatePassword = (password: string): string | null => {
   if (password.length < 8) return "Password must be at least 8 characters long.";
@@ -133,6 +150,7 @@ function PasswordInput({
   placeholder,
   invalid,
   describedBy,
+  autoFocus,
 }: {
   id: string;
   value: string;
@@ -141,6 +159,7 @@ function PasswordInput({
   placeholder: string;
   invalid?: boolean;
   describedBy?: string;
+  autoFocus?: boolean;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -151,12 +170,14 @@ function PasswordInput({
         type={visible ? "text" : "password"}
         autoComplete={autoComplete}
         required
+        autoFocus={autoFocus}
+        maxLength={PASSWORD_MAX}
         placeholder={placeholder}
         invalid={invalid}
         describedBy={describedBy}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-10 rounded-[6px] pr-11 text-[14px] max-sm:min-h-11 max-sm:text-base"
+        className="h-[42px] rounded-[6px] pr-11 text-[14px] placeholder:text-[#9CA3AF] max-sm:min-h-11 max-sm:text-base"
       />
       <button
         type="button"
@@ -192,8 +213,6 @@ export function ChangePasswordForm({
   onStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
   const mountedRef = useRef(true);
-  const [bodyRef, bodyWidth] = useElementWidth<HTMLDivElement>();
-  const ruleColumns = bodyWidth >= 340 ? 2 : 1;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -203,10 +222,6 @@ export function ChangePasswordForm({
     next?: string;
     confirm?: string;
   }>({});
-  const [statusMessage, setStatusMessage] = useState<{
-    tone: "ok" | "error";
-    text: string;
-  } | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -220,6 +235,13 @@ export function ChangePasswordForm({
     onStateChange?.({ dirty, saving });
   }, [dirty, saving, onStateChange]);
 
+  const results = PASSWORD_RULES.map((rule) => rule.test(newPassword, currentPassword));
+  const metCount = results.filter(Boolean).length;
+  const strengthCount = PASSWORD_RULES.reduce((n, rule, i) => n + (rule.strength && results[i] ? 1 : 0), 0);
+  const allMet = metCount === PASSWORD_RULES.length;
+  const matches = confirm.length > 0 && confirm === newPassword;
+  const canSubmit = Boolean(currentPassword) && allMet && matches;
+
   const changePassword = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
@@ -228,10 +250,10 @@ export function ChangePasswordForm({
     if (!currentPassword) errors.current = "Enter your current password.";
     const complexityError = validatePassword(newPassword);
     if (complexityError) errors.next = complexityError;
-    if (newPassword !== confirm) errors.confirm = "The new passwords do not match.";
+    else if (newPassword === currentPassword) errors.next = "The new password must be different from the current one.";
+    if (newPassword !== confirm) errors.confirm = "Passwords do not match";
 
     setFieldErrors(errors);
-    setStatusMessage(null);
     if (Object.keys(errors).length > 0) return;
 
     setSaving(true);
@@ -241,38 +263,46 @@ export function ChangePasswordForm({
         newPassword,
       });
       if (!mountedRef.current) return;
-      const message = res.data?.message || "Password updated successfully.";
+      const message = res.data?.message || "Password updated";
       setCurrentPassword("");
       setNewPassword("");
       setConfirm("");
       setFieldErrors({});
       onPasswordUpdated?.();
-      if (onSuccess) onSuccess(message);
-      else setStatusMessage({ tone: "ok", text: message });
+      onSuccess?.(message);
     } catch (cause) {
       if (mountedRef.current) {
-        setStatusMessage({
-          tone: "error",
-          text: getApiErrorMessage(cause, "Unable to change the password."),
-        });
+        // Server field errors go under their field; anything else is a toast.
+        const parsed = parseApiError(cause, "Unable to change the password.");
+        const message = getApiErrorMessage(cause, "Unable to change the password.");
+        if (parsed.fieldErrors.currentPassword) {
+          setFieldErrors({ current: parsed.fieldErrors.currentPassword });
+        } else if (parsed.fieldErrors.newPassword) {
+          setFieldErrors({ next: parsed.fieldErrors.newPassword });
+        } else if (/different from the current/i.test(message)) {
+          setFieldErrors({ next: message });
+        } else {
+          toast.error(message);
+        }
       }
     } finally {
       if (mountedRef.current) setSaving(false);
     }
   };
 
-  const labelCls = "block text-[13px] font-medium leading-4 text-[#142B49]";
+  const labelCls = "block text-[13px] font-semibold leading-4 text-[#142B49]";
   const errCls = "form-reveal text-[12px] font-medium leading-4 text-destructive";
 
   return (
     <form onSubmit={changePassword} noValidate className="flex min-h-0 flex-1 flex-col">
-      <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-2">
         <div className="space-y-1.5">
           <label htmlFor="current-password" className={labelCls}>
             Current password
           </label>
           <PasswordInput
             id="current-password"
+            autoFocus
             autoComplete="current-password"
             placeholder="Enter current password"
             invalid={Boolean(fieldErrors.current)}
@@ -290,71 +320,81 @@ export function ChangePasswordForm({
           )}
         </div>
 
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="new-password" className={labelCls}>
-              New password
-            </label>
-            <PasswordInput
-              id="new-password"
-              autoComplete="new-password"
-              placeholder="Enter new password"
-              invalid={Boolean(fieldErrors.next)}
-              describedBy={fieldErrors.next ? "new-password-error new-password-rules" : "new-password-rules"}
-              value={newPassword}
-              onChange={(val) => {
-                setNewPassword(val);
-                if (fieldErrors.next) setFieldErrors((p) => ({ ...p, next: undefined }));
-              }}
-            />
-            {fieldErrors.next && (
-              <p id="new-password-error" role="alert" className={errCls}>
-                {fieldErrors.next}
-              </p>
-            )}
-          </div>
+        <div className="my-4 border-t border-[#E5E7EB]" />
 
-          {/* Live requirements panel, directly beneath the new password field */}
-          <div className="rounded-[6px] border border-[#F1F5F9] bg-[#F8FAFC] px-3.5 py-3">
-          <p id="new-password-rules-title" className="mb-2 text-[13px] font-semibold leading-4 text-[#142B49]">
-            Password requirements
-          </p>
+        <div className="space-y-1.5">
+          <label htmlFor="new-password" className={labelCls}>
+            New password
+          </label>
+          <PasswordInput
+            id="new-password"
+            autoComplete="new-password"
+            placeholder="Enter new password"
+            invalid={Boolean(fieldErrors.next)}
+            describedBy={fieldErrors.next ? "new-password-error new-password-rules" : "new-password-rules"}
+            value={newPassword}
+            onChange={(val) => {
+              setNewPassword(val);
+              if (fieldErrors.next) setFieldErrors((p) => ({ ...p, next: undefined }));
+            }}
+          />
+          {fieldErrors.next && (
+            <p id="new-password-error" role="alert" className={errCls}>
+              {fieldErrors.next}
+            </p>
+          )}
+        </div>
+
+        {/* Live requirements, mirrored from the server rules */}
+        <div className="mt-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <p id="new-password-rules-title" className="text-[13px] font-semibold leading-4 text-[#475569]">
+              Password requirements
+            </p>
+            <p className="text-[12px] tabular-nums text-[#64748B]" aria-live="polite">
+              {metCount} of {PASSWORD_RULES.length} met
+            </p>
+          </div>
+          <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden="true">
+            {[1, 2, 3, 4].map((segment) => (
+              <span
+                key={segment}
+                className={cn(
+                  "h-1 rounded-full transition-colors duration-150 motion-reduce:transition-none",
+                  segment <= strengthCount ? STRENGTH_COLOURS[strengthCount] : STRENGTH_COLOURS[0]
+                )}
+              />
+            ))}
+          </div>
           <ul
             id="new-password-rules"
             aria-labelledby="new-password-rules-title"
-            style={{ gridTemplateColumns: `repeat(${ruleColumns}, minmax(0, 1fr))`, ...(ruleColumns === 1 ? { gridAutoFlow: "row", gridTemplateRows: "none" } : {}) }}
-            className="grid grid-flow-col grid-rows-2 gap-x-4 gap-y-2 max-[339px]:grid-flow-row"
+            className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2.5 min-[380px]:grid-cols-2"
           >
-            {PASSWORD_RULES.map((rule) => {
-              const met = rule.test(newPassword);
+            {PASSWORD_RULES.map((rule, i) => {
+              const met = results[i];
               return (
                 <li
                   key={rule.label}
                   className={cn(
-                    "flex items-start gap-2 text-[13px] leading-5 transition-colors duration-150 motion-reduce:transition-none",
-                    met ? "text-emerald-700" : "text-[#64748B]"
+                    "flex items-center gap-2 text-[12px] leading-4 transition-colors duration-150 motion-reduce:transition-none",
+                    met ? "text-[#15803D]" : "text-[#64748B]"
                   )}
                 >
-                  <span
-                    key={met ? "met" : "unmet"}
-                    aria-hidden="true"
-                    className={cn(
-                      "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors duration-150 motion-reduce:transition-none",
-                      met ? "form-pop bg-emerald-600 text-white" : "border border-[#CBD5E1] text-transparent"
-                    )}
-                  >
-                    {met ? <Check className="h-3 w-3 stroke-[3]" /> : <Circle className="h-0 w-0" />}
-                  </span>
+                  {met ? (
+                    <Check className="form-pop h-3 w-3 shrink-0 stroke-[3] text-[#22C55E]" aria-hidden="true" />
+                  ) : (
+                    <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#94A3B8]" />
+                  )}
                   <span className="min-w-0">{rule.label}</span>
                   <span className="sr-only">{met ? "(met)" : "(not met)"}</span>
                 </li>
               );
             })}
           </ul>
-          </div>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="mt-4 space-y-1.5">
           <label htmlFor="confirm-password" className={labelCls}>
             Confirm new password
           </label>
@@ -362,43 +402,32 @@ export function ChangePasswordForm({
             id="confirm-password"
             autoComplete="new-password"
             placeholder="Re-enter new password"
-            invalid={Boolean(fieldErrors.confirm)}
-            describedBy={fieldErrors.confirm ? "confirm-password-error" : undefined}
+            invalid={Boolean(fieldErrors.confirm) || (confirm.length > 0 && !matches)}
+            describedBy="confirm-password-status"
             value={confirm}
             onChange={(val) => {
               setConfirm(val);
               if (fieldErrors.confirm) setFieldErrors((p) => ({ ...p, confirm: undefined }));
             }}
           />
-          {fieldErrors.confirm && (
-            <p id="confirm-password-error" role="alert" className={errCls}>
-              {fieldErrors.confirm}
-            </p>
-          )}
-        </div>
-
-        {statusMessage && (
           <p
-            role={statusMessage.tone === "error" ? "alert" : "status"}
-            className={`form-reveal rounded-[6px] border px-3 py-2 text-[13px] font-medium ${
-              statusMessage.tone === "error"
-                ? "border-red-200 bg-red-50 text-red-700"
-                : "border-emerald-200 bg-emerald-50 text-emerald-700"
-            }`}
+            id="confirm-password-status"
+            role={confirm.length > 0 && !matches ? "alert" : "status"}
+            className={cn("text-[12px] font-medium leading-4", matches ? "text-[#15803D]" : "text-destructive", confirm.length === 0 && "hidden")}
           >
-            {statusMessage.text}
+            {confirm.length === 0 ? "" : matches ? "Passwords match" : "Passwords do not match"}
           </p>
-        )}
+        </div>
       </div>
 
-      <DialogFooter className="grid grid-cols-[32fr_68fr] gap-3 sm:flex-none sm:px-6">
+      <DialogFooter className="gap-2.5 px-5 py-4 sm:justify-end sm:px-5 sm:py-4">
         {onCancel && (
           <Button
             type="button"
             variant="outline"
             onClick={onCancel}
             disabled={saving}
-            className="h-10 w-full rounded-[6px] px-4 text-[14px] font-medium max-sm:min-h-11"
+            className="h-10 rounded-[6px] px-4 text-[14px] font-semibold max-sm:min-h-11"
           >
             Cancel
           </Button>
@@ -406,10 +435,14 @@ export function ChangePasswordForm({
         <Button
           type="submit"
           isLoading={saving}
-          disabled={saving || !currentPassword || !newPassword || !confirm}
-          className="h-10 w-full rounded-[6px] px-5 text-[14px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100 max-sm:min-h-11"
+          disabled={saving || !canSubmit}
+          className={cn(
+            "h-10 rounded-[6px] px-5 text-[14px] font-semibold transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 max-sm:min-h-11",
+            !saving && !canSubmit && "disabled:border-transparent disabled:bg-[#FBD5C5] disabled:text-white/90 disabled:opacity-100",
+            saving && "disabled:opacity-100"
+          )}
         >
-          {saving ? "Updating..." : "Update password"}
+          {saving ? "Updating…" : "Update password"}
         </Button>
       </DialogFooter>
     </form>
