@@ -31,6 +31,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { logoutThunk } from "@/store/slices/authSlice";
 import { Avatar, getInitials } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -93,8 +94,10 @@ export function TrainerSidebar() {
   const { user, isLoggingOut } = useAppSelector((state) => state.auth);
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [logoutAllDevices, setLogoutAllDevices] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const signingOut = isSigningOut || isLoggingOut;
+  const cancelLogoutRef = useRef<HTMLButtonElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
@@ -113,7 +116,7 @@ export function TrainerSidebar() {
   const handleLogout = async () => {
     if (signingOut) return;
     setIsSigningOut(true);
-    await dispatch(logoutThunk({ redirect: true }));
+    await dispatch(logoutThunk({ allDevices: logoutAllDevices, redirect: true }));
   };
 
   const closeMobile = useCallback(() => {
@@ -399,7 +402,10 @@ export function TrainerSidebar() {
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setShowLogoutConfirm(true)}
+                  onClick={() => {
+                    setLogoutAllDevices(false);
+                    setShowLogoutConfirm(true);
+                  }}
                   aria-label="Log out"
                   className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-white/60 hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
                 >
@@ -412,15 +418,22 @@ export function TrainerSidebar() {
         </div>
       </aside>
 
-      {/* Logout Confirmation Dialog */}
+      {/* Log out Confirmation Dialog */}
       <Dialog
         open={showLogoutConfirm}
         onOpenChange={(open) => {
-          if (!signingOut) setShowLogoutConfirm(open);
+          if (!signingOut) {
+            setShowLogoutConfirm(open);
+            if (!open) setLogoutAllDevices(false);
+          }
         }}
       >
         <DialogContent
-          className="max-w-[calc(100%-2rem)] sm:max-w-[420px] p-6 rounded-lg border border-border bg-card shadow-lg"
+          className="max-w-[calc(100%-2rem)] sm:max-w-[440px] p-0 overflow-hidden"
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            cancelLogoutRef.current?.focus();
+          }}
           onEscapeKeyDown={(e) => {
             if (signingOut) e.preventDefault();
           }}
@@ -428,37 +441,82 @@ export function TrainerSidebar() {
             if (signingOut) e.preventDefault();
           }}
         >
-          <div className="flex items-start gap-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-primary/10 text-primary">
-              <LogOut className="h-5 w-5" />
+          <div className="px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
+            <div className="flex items-start gap-3.5 pr-7">
+              <div
+                aria-hidden="true"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FDF3F0] text-[#DE896A] ring-1 ring-[#F3C9BC]/70"
+              >
+                <LogOut className="h-[18px] w-[18px]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="text-[16px] font-semibold leading-6 text-[#142B49]">
+                  Log out of TeqCertify?
+                </DialogTitle>
+                <DialogDescription className="mt-1 text-[13px] leading-5 text-[#64748B]">
+                  You&apos;ll be signed out of the Trainer portal on this device.
+                </DialogDescription>
+              </div>
             </div>
-            <div className="space-y-1 pr-6">
-              <DialogTitle className="text-foreground">
-                Are you sure you want to logout?
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
-                You will be signed out of your TeqCertify Trainer session.
-              </DialogDescription>
+
+            {/* Active user summary chip */}
+            <div className="mt-4 flex items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+              <Avatar
+                initials={trainerInitials}
+                className="h-8 w-8 shrink-0 text-xs font-semibold"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium leading-4 text-[#142B49]">
+                  {trainerName}
+                </p>
+                {user?.email && (
+                  <p className="mt-0.5 truncate text-[12px] leading-4 text-[#64748B]">
+                    {user.email}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Optional all-devices session sign-out */}
+            <div className="mt-3.5 flex items-start gap-2.5 px-0.5">
+              <Checkbox
+                id="logout-all-devices"
+                checked={logoutAllDevices}
+                onCheckedChange={(checked) => setLogoutAllDevices(checked)}
+                disabled={signingOut}
+                className="mt-0.5"
+              />
+              <label
+                htmlFor="logout-all-devices"
+                className={cn(
+                  "text-[13px] leading-5 text-[#475569] select-none",
+                  signingOut ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                )}
+              >
+                Also sign out of my other devices
+              </label>
             </div>
           </div>
 
-          <div className="mt-6 flex flex-row items-center justify-end gap-2.5">
+          <DialogFooter className="bg-[#F8FAFC]/70">
             <Button
+              ref={cancelLogoutRef}
               type="button"
               variant="outline"
-              size="sm"
               disabled={signingOut}
-              onClick={() => setShowLogoutConfirm(false)}
-              className="h-9 px-4 text-xs"
+              onClick={() => {
+                setShowLogoutConfirm(false);
+                setLogoutAllDevices(false);
+              }}
+              className="h-10 px-4 text-[13px] sm:h-9"
             >
               Cancel
             </Button>
             <Button
               type="button"
-              size="sm"
               disabled={signingOut}
               onClick={handleLogout}
-              className="h-9 px-4 text-xs"
+              className="h-10 bg-[#DE896A] px-4 text-[13px] text-white hover:bg-[#c97658] focus-visible:ring-[#DE896A] sm:h-9"
             >
               {signingOut ? (
                 <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -467,7 +525,7 @@ export function TrainerSidebar() {
               )}
               {signingOut ? "Signing out…" : "Log out"}
             </Button>
-          </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
