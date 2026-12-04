@@ -23,6 +23,7 @@ export function SearchableSelect({
   disabled,
   invalid,
   describedBy,
+  className,
 }: {
   id?: string;
   value: string;
@@ -34,6 +35,8 @@ export function SearchableSelect({
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
+  /** Extra classes for the trigger button (e.g. a different height). */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -62,7 +65,8 @@ export function SearchableSelect({
           aria-describedby={describedBy}
           className={cn(
             "flex h-9 w-full items-center justify-between gap-2 rounded-[6px] border bg-white px-3 text-left text-[14px] text-[#142B49] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:text-[#64748B] max-sm:min-h-11",
-            invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]"
+            invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]",
+            className
           )}
         >
           <span className={cn("min-w-0 truncate", !selected && "text-[#64748B]")}>

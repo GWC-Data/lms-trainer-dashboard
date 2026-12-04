@@ -116,12 +116,13 @@ export function SessionScopePicker({
   }, [selected]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       <FormField id="scope-institutions" label="Institutions">
         {(p) => (
           <MultiSelect
             id={p.id}
             describedBy={p.describedBy}
+            className="h-[38px]"
             disabled={institutionOptions.length === 0}
             values={value.institutionIds}
             options={institutionOptions}
@@ -150,6 +151,7 @@ export function SessionScopePicker({
             id={p.id}
             describedBy={p.describedBy}
             invalid={p.invalid}
+            className="h-[38px]"
             disabled={courseOptions.length === 0}
             value={value.courseId}
             options={courseOptions}
@@ -166,6 +168,7 @@ export function SessionScopePicker({
             id={p.id}
             describedBy={p.describedBy}
             invalid={p.invalid}
+            className="h-[38px]"
             disabled={!value.courseId || batchOptions.length === 0}
             values={value.batchIds}
             options={batchOptions}
