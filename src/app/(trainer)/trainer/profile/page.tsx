@@ -146,7 +146,7 @@ export default function TrainerProfilePage() {
   const avatarSrc = typeof photoSrc === "string" && photoSrc ? photoSrc : undefined;
 
   return (
-    <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4 rounded-[12px] bg-[#F7F8FA] p-3 sm:p-5">
+    <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4">
       {/* One page container: heading, navigation and every tab share this width and alignment */}
       <header className="form-enter">
         <h1 className="text-[24px] font-semibold leading-8 text-[#1F2937]">Account Settings</h1>
