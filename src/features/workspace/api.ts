@@ -15,13 +15,29 @@ import type { Row } from './resources';
 import { dateOnly, formatDateOnly } from '@/lib/dateOnly';
 import { affects, emitDataChanged, resourceRoot } from '@/lib/dataEvents';
 export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number}; meta?: Record<string, unknown> }
+// Backend JWT tokens hold `{ user: { id } }`, falling back safely if sub/userId is used instead.
+const identityOf = (token: string): string => {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return token;
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as {
+      sub?: unknown;
+      userId?: unknown;
+      user?: { id?: unknown };
+    };
+    return String(json.user?.id ?? json.sub ?? json.userId ?? token);
+  } catch {
+    return token;
+  }
+};
+
 export function listAll(path: string, params: Record<string,string|number> = {}, force = false): Promise<Row[]> {
-  // Keyed by the in-memory access token: a different signed-in user (or a refreshed session) can never
-  // read another session's entries, and a signed-out client (no token) always starts empty.
+  // Keyed by user identity: survives access-token rotation (/auth/refresh) while keeping different
+  // signed-in accounts isolated and clearing immediately when signed out.
   const token = getApiClientToken();
   if (!token) { listCache.clear(); return fetchAll(path, params); }
   if (listCache.size > 200) listCache.clear();
-  const cacheKey = token + "|" + path + "?" + JSON.stringify(params);
+  const cacheKey = identityOf(token) + "|" + path + "?" + JSON.stringify(params);
   if (!force) {
     const hit = listCache.get(cacheKey);
     if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.promise;
