@@ -154,6 +154,13 @@ export default function AttendanceHistory() {
         cell: (row) => <span className={`text-[13px] font-medium tabular-nums ${tone}`}>{num(row[field])}</span>,
       })
     ),
+    {
+      key: "status",
+      header: "Status",
+      width: 118,
+      minWidth: 110,
+      cell: (row) => <StatusBadge status={row.status} showDot />,
+    },
   ];
 
   const toolbar = (
@@ -261,16 +268,18 @@ export default function AttendanceHistory() {
         actionsWidth={140}
         actionsMinWidth={132}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
-        actions={(row) => (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setViewing(row)}
-            className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-          >
-            View attendance
-          </Button>
-        )}
+        actions={(row) =>
+          String(row.status ?? "").toUpperCase() === "CANCELLED" ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setViewing(row)}
+              className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
+            >
+              View attendance
+            </Button>
+          )
+        }
       />
 
       <SessionRegisterDialog

@@ -276,7 +276,11 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       const res = await apiClient.get<{ data?: Row[] }>("/attendance/sessions", {
         params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50, t: Date.now() },
       });
-      const found = (res.data?.data ?? []).find((s) => String(s.startTime ?? "").slice(0, 5) === startTime);
+      const found = (res.data?.data ?? []).find(
+        (s) =>
+          String(s.status ?? "").toUpperCase() !== "CANCELLED" &&
+          String(s.startTime ?? "").slice(0, 5) === startTime
+      );
       if (found) {
         setResult({
           sessionId: String(found.id),

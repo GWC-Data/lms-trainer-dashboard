@@ -781,7 +781,9 @@ export default function BatchDetailView({ id }: { id: string }) {
           actionsWidth={canCreateAttendance ? 156 : 140}
           actionsMinWidth={132}
           actions={(row) => {
-            const closed = ["CLOSED", "CANCELLED"].includes(String(row.status ?? "").toUpperCase());
+            const status = String(row.status ?? "").toUpperCase();
+            if (status === "CANCELLED") return null;
+            const closed = status === "CLOSED";
             const label = canCreateAttendance && !closed ? "Take attendance" : "View attendance";
             return (
               <Button
