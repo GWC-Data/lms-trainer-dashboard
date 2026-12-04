@@ -36,7 +36,7 @@ import { resolveBatchStatus } from "@/lib/batchStatus";
 import { parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
-import { apiClient as api } from "@/services/api/apiClient";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
 const fullNameOf = (row: Row): string =>
@@ -98,6 +98,7 @@ export default function BatchDetailView({ id }: { id: string }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const [batch, setBatch] = useState<Row | null>(null);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
 
   const [traineeTotal, setTraineeTotal] = useState<number | null>(null);
@@ -116,15 +117,21 @@ export default function BatchDetailView({ id }: { id: string }) {
     let cancelled = false;
     setBatch(null);
     setError("");
+    setErrorStatus(null);
     setTraineeTotal(null);
-    api
-      .get<Envelope<Row>>(`/batches/${encodeURIComponent(id)}`)
-      .then((response) => {
-        if (!cancelled) setBatch(response.data.data);
+    deduplicatedGet<Envelope<Row>>(`/batches/${encodeURIComponent(id)}`)
+      .then((env) => {
+        if (!cancelled) setBatch(env.data);
       })
       .catch((cause) => {
         if (!cancelled) {
-          setError(parseApiError(cause, "Unable to load this batch.").message);
+          const parsed = parseApiError(cause, "Unable to load this batch.");
+          setErrorStatus(parsed.status);
+          setError(
+            parsed.status === 400 || parsed.status === 404
+              ? "This batch was not found, or you are not assigned to it."
+              : parsed.message
+          );
         }
       });
     return () => {
@@ -630,9 +637,11 @@ export default function BatchDetailView({ id }: { id: string }) {
           className="flex flex-col items-start gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4"
         >
           <p className="text-[13px] text-destructive">{error}</p>
-          <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
-            Try again
-          </Button>
+          {errorStatus !== 400 && errorStatus !== 404 && (
+            <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
+              Try again
+            </Button>
+          )}
         </div>
       </div>
     );

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { apiClient as api } from "@/services/api/apiClient";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import type { Envelope } from "@/features/workspace/api";
@@ -33,8 +33,8 @@ export default function RecordDetail({ path, id, backHref, backLabel, titleKey, 
   useEffect(() => {
     let cancelled = false;
     setRow(null); setError("");
-    api.get<Envelope<Row>>(`${path}/${encodeURIComponent(id)}`)
-      .then((response) => { if (!cancelled) setRow(response.data.data); })
+    deduplicatedGet<Envelope<Row>>(`${path}/${encodeURIComponent(id)}`)
+      .then((env) => { if (!cancelled) setRow(env.data); })
       .catch((cause) => { if (!cancelled) setError(parseApiError(cause, "Unable to load this record.").message); });
     return () => { cancelled = true; };
   }, [path, id, tick]);
