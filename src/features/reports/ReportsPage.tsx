@@ -178,8 +178,13 @@ export default function ReportsPage() {
   const attNotStarted = Boolean(attMin && attMin > todayYmd);
   const attMax = attEnd ? (attEnd < todayYmd ? attEnd : todayYmd) : todayYmd;
   const attSevenDaysBack = attMax ? addDaysYmd(attMax, -6) : "";
+  const attBatchEnded = Boolean(attEnd && attEnd < todayYmd);
   const attDefaultFrom =
-    attMin && attSevenDaysBack && attSevenDaysBack < attMin ? attMin : attSevenDaysBack;
+    attBatchEnded && attMin
+      ? attMin
+      : attMin && attSevenDaysBack && attSevenDaysBack < attMin
+      ? attMin
+      : attSevenDaysBack;
   const attRangeReady = Boolean(attBatchEff) && !attNotStarted && Boolean(attMax);
 
   const attFromEff = !attRangeReady
