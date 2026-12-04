@@ -186,6 +186,7 @@ export default function TraineesPage() {
   const [batchPick, setBatchPick] = useState(initialBatch);
   const [status, setStatus] = useState("");
   const [batches, setBatches] = useState<Row[]>([]);
+  const [batchesSettled, setBatchesSettled] = useState(!canReadBatches);
   const [batchesError, setBatchesError] = useState("");
   const [batchesTick, setBatchesTick] = useState(0);
 
@@ -229,6 +230,9 @@ export default function TraineesPage() {
       .catch((cause) => {
         if (!cancelled)
           setBatchesError(parseApiError(cause, "Unable to load batch filter options.").message);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -243,12 +247,10 @@ export default function TraineesPage() {
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      const [traineesRes, batchesRes, overviewRes] = await Promise.all([
+      const [traineesRes, allBatchesRes, overviewRes] = await Promise.all([
         deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1 } }),
         canReadBatches
-          ? deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }).catch(
-              () => null
-            )
+          ? listAll("/batches").catch(() => null)
           : Promise.resolve(null),
         canReadDashboard
           ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
@@ -264,10 +266,7 @@ export default function TraineesPage() {
         return;
       }
 
-      const assignedBatches =
-        typeof batchesRes?.pagination?.totalRecords === "number"
-          ? batchesRes.pagination.totalRecords
-          : null;
+      const assignedBatches = Array.isArray(allBatchesRes) ? allBatchesRes.length : null;
 
       const rawAttendance = overviewRes?.data?.averageAttendancePct;
       // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
@@ -377,7 +376,7 @@ export default function TraineesPage() {
     },
     page,
     pageSize,
-    canRead
+    canRead && (!canReadBatches || batchesSettled)
   );
 
   const columnDefs = useMemo<ColDef<Row>[]>(

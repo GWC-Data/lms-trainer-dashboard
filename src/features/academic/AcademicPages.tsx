@@ -50,6 +50,7 @@ export function BatchesPage() {
 
   // The trainer's own authorised batches (GET /batches is scoped to their assignments); filter options come from here.
   const [allBatches, setAllBatches] = useState<Row[]>([]);
+  const [batchesSettled, setBatchesSettled] = useState(!canRead);
   const [coursesError, setCoursesError] = useState("");
   const [counts, setCounts] = useState<BatchSummaryCounts | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
@@ -81,6 +82,9 @@ export function BatchesPage() {
         if (!cancelled) {
           setCoursesError(parseApiError(cause, "Unable to load filter options.").message);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -165,7 +169,7 @@ export function BatchesPage() {
     },
     page,
     pageSize,
-    canRead
+    canRead && batchesSettled
   );
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || statusFilter);
