@@ -16,7 +16,9 @@ import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import {
   assignmentSubmittedCount,
+  ASSIGNMENTS_UNAVAILABLE_MESSAGE,
   getProjectAssignment,
+  isAssignmentsUnavailable,
   projectFilePath,
   projectStatusCode,
   setProjectAssignmentStatus,
@@ -45,7 +47,7 @@ const STATUS_FILTER = [
 export default function ProjectAssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
   const [detail, setDetail] = useState<ProjectAssignmentDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
+  const [error, setError] = useState<{ message: string; notFound: boolean; unavailable?: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -73,6 +75,10 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
         if (controller.signal.aborted) return;
         const status = projectStatusCode(cause);
         setDetail(null);
+        if (isAssignmentsUnavailable(cause)) {
+          setError({ message: ASSIGNMENTS_UNAVAILABLE_MESSAGE, notFound: false, unavailable: true });
+          return;
+        }
         setError({ message: parseApiError(cause, "The project could not be loaded.").message, notFound: status === 404 || status === 400 });
       })
       .finally(() => {
@@ -143,12 +149,12 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     return (
       <div className="space-y-4">
         {backLink}
-        <div role="alert" className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
-          <p className="text-[15px] font-semibold text-[#142B49]">{error?.notFound ? "Project not found" : "The project could not be loaded"}</p>
+        <div role={error?.unavailable ? "status" : "alert"} className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
+          <p className="text-[15px] font-semibold text-[#142B49]">{error?.unavailable ? ASSIGNMENTS_UNAVAILABLE_MESSAGE : error?.notFound ? "Project not found" : "The project could not be loaded"}</p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound ? "This project does not exist, or it is not for a batch you are assigned to." : error?.message}
+            {error?.unavailable ? "Please check back later." : error?.notFound ? "This project does not exist, or it is not for a batch you are assigned to." : error?.message}
           </p>
-          {!error?.notFound && (
+          {error?.unavailable ? null : !error?.notFound && (
             <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
               Try again
             </Button>

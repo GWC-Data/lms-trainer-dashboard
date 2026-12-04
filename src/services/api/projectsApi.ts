@@ -247,3 +247,14 @@ export const deadlineBadge = (deadlineIso: string, now = Date.now()): { label: s
   const days = Math.floor(hours / 24);
   return { label: `Due in ${days} day${days === 1 ? "" : "s"}`, overdue: false };
 };
+
+export const ASSIGNMENTS_UNAVAILABLE_MESSAGE = "Project assignments are not available yet.";
+
+/**
+ * True when the server cannot serve assignments yet: 503 (table not installed) or a 404 ROUTE_NOT_FOUND (a backend build
+ * without the feature). A 404 for a specific assignment (a real "not found") is not this.
+ */
+export const isAssignmentsUnavailable = (cause: unknown): boolean => {
+  const response = (cause as { response?: { status?: number; data?: { error?: { code?: string } } } })?.response;
+  return response?.status === 503 || (response?.status === 404 && response.data?.error?.code === "ROUTE_NOT_FOUND");
+};

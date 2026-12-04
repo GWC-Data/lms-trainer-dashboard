@@ -18,9 +18,10 @@ import { useAppSelector } from "@/store/hooks";
 import {
   assignmentSubmittedCount,
   deadlineBadge,
+  ASSIGNMENTS_UNAVAILABLE_MESSAGE,
   deleteProjectAssignment,
+  isAssignmentsUnavailable,
   listProjectAssignments,
-  projectStatusCode,
   setProjectAssignmentStatus,
   type AssignmentStatus,
   type ProjectAssignment,
@@ -70,6 +71,7 @@ export function AssignedProjectsPanel() {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ProjectAssignment | null>(null);
@@ -102,6 +104,7 @@ export function AssignedProjectsPanel() {
     const controller = new AbortController();
     setLoading(true);
     setError("");
+    setUnavailable(false);
     listProjectAssignments(
       { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, status, search: term, page, limit: size },
       controller.signal
@@ -113,7 +116,12 @@ export function AssignedProjectsPanel() {
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
-        setError(projectStatusCode(cause) === 503 ? "Project assignments are not available yet." : apiErrorMessage(cause, "Assigned projects could not be loaded."));
+        if (isAssignmentsUnavailable(cause)) {
+          setRows([]);
+          setUnavailable(true);
+          return;
+        }
+        setError(apiErrorMessage(cause, "Assigned projects could not be loaded."));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -159,6 +167,19 @@ export function AssignedProjectsPanel() {
     setTerm("");
   };
   const scopeReady = batchesState === "ready";
+
+  // The feature is not installed on this server yet: a calm notice, not an error.
+  if (unavailable) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center" role="status">
+        <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]">
+          <ClipboardList className="h-5 w-5" />
+        </span>
+        <p className="text-[15px] font-semibold text-[#142B49]">{ASSIGNMENTS_UNAVAILABLE_MESSAGE}</p>
+        <p className="max-w-md text-[13px] text-[#64748B]">You can still review trainee submissions in the Submissions tab.</p>
+      </div>
+    );
+  }
 
   const columns: Column<ProjectAssignment>[] = [
     {
