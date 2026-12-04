@@ -35,6 +35,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { formatTime12 } from "@/components/ui/time-input";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { onDataChanged } from "@/lib/dataEvents";
 import { cn } from "@/lib/utils";
 import { getCalendarSessionsApi } from "@/services/api/trainerCalendarApi";
@@ -52,7 +53,7 @@ import {
   todayYmd,
 } from "./calendarUi";
 import { SessionDetailDialog } from "./SessionDetailDialog";
-import { cancelSessionFlow, deleteSessionFlow } from "./sessionActions";
+import { cancelSessionFlow, deleteSessionFlow, type SessionActionOutcome } from "./sessionActions";
 import { WeekGrid } from "./WeekGrid";
 
 const ALL = "all";
@@ -266,13 +267,23 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
       ? format(anchor, "MMMM yyyy")
       : `${format(startOfWeek(anchor), "d MMM")} – ${format(endOfWeek(anchor), "d MMM yyyy")}`;
 
-  // A successful cancel/delete emits a data-changed event, which the subscription above turns into one refetch.
-  const handleCancel = async (s: CalendarSession) => {
-    if (await cancelSessionFlow(s)) setDetailId(null);
+  // Close any open detail dialog before firing SweetAlert2 so Radix clears body pointer-events:none; reopen on "Keep it".
+  const runSessionAction = async (
+    s: CalendarSession,
+    flow: (session: CalendarSession) => Promise<SessionActionOutcome>
+  ) => {
+    const wasDetailOpen = detailId === s.id;
+    if (wasDetailOpen) {
+      setDetailId(null);
+      await waitForBodyPointerEvents();
+    }
+    const outcome = await flow(s);
+    if (outcome === "dismissed" && wasDetailOpen) {
+      setDetailId(s.id);
+    }
   };
-  const handleDelete = async (s: CalendarSession) => {
-    if (await deleteSessionFlow(s)) setDetailId(null);
-  };
+  const handleCancel = (s: CalendarSession) => runSessionAction(s, cancelSessionFlow);
+  const handleDelete = (s: CalendarSession) => runSessionAction(s, deleteSessionFlow);
 
   const selectedDate = fromYmd(selected);
   const selectedWeekday = format(selectedDate, "EEEE");
