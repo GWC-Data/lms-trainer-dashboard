@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
+import { isBatchCancelled, isBatchCompleted } from "@/lib/batchStatus";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
@@ -108,6 +108,9 @@ const iconForFile = (file: File) => {
   }
   return FileIcon;
 };
+
+/** Only batches that can still receive new material: completed and cancelled batches are never selectable. */
+const isBatchSelectable = (batch: Row): boolean => !isBatchCancelled(batch) && !isBatchCompleted(batch);
 
 const isCanceledRequest = (cause: unknown): boolean => {
   if (!cause || typeof cause !== "object") return false;
@@ -217,7 +220,7 @@ export default function MaterialForm({
     listAll("/batches")
       .then((rows) => {
         if (cancelled) return;
-        const usable = rows.filter((b) => !isBatchCancelled(b));
+        const usable = rows.filter(isBatchSelectable);
         setBatches(lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable);
       })
       .catch((cause) => {
@@ -787,7 +790,7 @@ export default function MaterialForm({
             aria-describedby={p.describedBy}
             aria-invalid={p.invalid}
             error={p.invalid}
-            placeholder={bare ? "https://" : "https://drive.google.com/... or https://..."}
+            placeholder={bare ? "https://" : "https://example.com/resource"}
             className={cn(fieldText, "min-w-0 truncate", !bare && "pl-9")}
             value={values.externalUrl}
             onChange={(e) => setField("externalUrl")(e.target.value)}
@@ -875,7 +878,7 @@ export default function MaterialForm({
           placeholder="Optional summary or notes for trainees"
           value={values.description}
           onChange={(e) => setField("description")(e.target.value)}
-          className="h-[92px] min-h-[88px] leading-5"
+          className="h-[112px] min-h-[96px] leading-5"
         />
       )}
     </FormField>
@@ -906,7 +909,7 @@ export default function MaterialForm({
             Resource source <span className="text-[#DE896A]">*</span>
           </span>
           <div role="radiogroup" aria-labelledby="m-source-label" onKeyDown={onSourceKeyDown} className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2">
-            {sourceOption("UPLOAD", "Upload file", "From your device", UploadCloud)}
+            {sourceOption("UPLOAD", "Upload file", "PDF, Word, PowerPoint, text or images", UploadCloud)}
             {sourceOption("LINK", "External link", "Website, Drive or SharePoint", Link2)}
           </div>
         </div>
@@ -929,6 +932,7 @@ export default function MaterialForm({
           uploadProgress={uploadProgress}
           error={errors.file}
           accept={ACCEPTED_EXTENSIONS}
+          dropzone
           supportedText={`PDF, Word, PowerPoint, Text or Images · Max ${formatFileSize(MAX_FILE_BYTES)}`}
           savingLabel="Saving material…"
         />
@@ -1132,7 +1136,7 @@ export default function MaterialForm({
           </p>
         ) : activeCourseId && courseInstitutions.length === 0 ? (
           <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
-            No eligible batches for this course.
+            No active batches available for this institution.
           </p>
         ) : activeCourseId ? (
           <>
@@ -1141,6 +1145,7 @@ export default function MaterialForm({
                 institutions={courseInstitutions}
                 selectedIds={activeInstitutionIds}
                 locked={courseInstitutions.length === 1}
+                infoWhenLocked
                 disabled={saving}
                 invalid={Boolean(errors.institutionIds)}
                 onChange={handleInstitutionsChange}
@@ -1250,9 +1255,9 @@ export default function MaterialForm({
         ) : null}
 
         {scopeState === "ready" && activeCourseId && (
-          <p className="rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[13px] font-medium tabular-nums text-[#142B49]" aria-live="polite">
-            {activeInstitutionIds.length} {activeInstitutionIds.length === 1 ? "institution" : "institutions"} ·{" "}
-            {targetIds.length} {targetIds.length === 1 ? "batch" : "batches"} selected
+          <p className="rounded-[6px] bg-[#F1F5F9] px-3 py-2 text-[12.5px] font-medium tabular-nums text-[#475569]" aria-live="polite">
+            {activeInstitutionIds.length} {activeInstitutionIds.length === 1 ? "institution" : "institutions"} selected •{" "}
+            {targetIds.length} active {targetIds.length === 1 ? "batch" : "batches"} selected
           </p>
         )}
       </>
@@ -1299,7 +1304,7 @@ export default function MaterialForm({
             </div>
           </div>
         ) : (
-          <div className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,60fr)_minmax(0,40fr)]" : "grid-cols-1")}>
+          <div className={cn("grid items-start gap-4 sm:gap-5", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
             {resourceCard}
             <FormCard id="m-sec-scope" title="Academic scope" className="[animation-delay:70ms]">
               {createScope}

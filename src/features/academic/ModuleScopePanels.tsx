@@ -114,6 +114,7 @@ export function InstitutionPanel({
   disabled,
   invalid,
   onChange,
+  infoWhenLocked = false,
 }: {
   institutions: PanelInstitution[];
   selectedIds: string[];
@@ -122,6 +123,8 @@ export function InstitutionPanel({
   disabled?: boolean;
   invalid?: boolean;
   onChange: (ids: string[]) => void;
+  /** When the institution is fixed, show it as a plain info row instead of a disabled checkbox row. */
+  infoWhenLocked?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -141,6 +144,21 @@ export function InstitutionPanel({
     else set.delete(id);
     onChange(institutions.filter((i) => set.has(i.id)).map((i) => i.id));
   };
+
+  if (locked && infoWhenLocked && institutions.length === 1) {
+    const only = institutions[0];
+    return (
+      <div className="min-w-0 space-y-1.5">
+        <p className="text-[13px] font-medium leading-[18px] text-[#142B49]">Institution</p>
+        <div className="flex min-w-0 items-start justify-between gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
+          <p className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#1F2937]">{only.name}</p>
+          <span className={rowMeta}>
+            {only.batches.length} active {only.batches.length === 1 ? "batch" : "batches"}
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <SelectionBlock
@@ -310,6 +328,8 @@ export function BatchPanel({
     >
       {institutions.length === 0 ? (
         <Note>Select an institution to see its batches.</Note>
+      ) : totalBatches === 0 ? (
+        <Note>No active batches available for this institution.</Note>
       ) : (
         <>
           {!single && selectable.length > 1 && (
