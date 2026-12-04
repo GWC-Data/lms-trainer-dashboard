@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, Circle, Eye, EyeOff, LogOut, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
-import { apiClient } from "@/services/api/apiClient";
+import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
 import { useAppDispatch } from "@/store/hooks";
 import { clearSession } from "@/store/slices/authSlice";
 import { Badge } from "@/components/ui/Badge";
@@ -788,12 +788,13 @@ export function useAccountSessions() {
   const loadSessions = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient.get<{ data?: SessionsPayload | DeviceSession[] }>(
-        "/auth/sessions",
-        { params: { t: Date.now() } }
-      );
+      const body = await deduplicatedGet<
+        { data?: SessionsPayload | DeviceSession[] } | SessionsPayload | DeviceSession[]
+      >("/auth/sessions");
       if (!mountedRef.current) return;
-      const payload = (res.data?.data ?? res.data) as SessionsPayload | DeviceSession[] | undefined;
+      const payload = (
+        body && !Array.isArray(body) && "data" in body ? body.data ?? body : body
+      ) as SessionsPayload | DeviceSession[] | undefined;
       const rows = Array.isArray(payload)
         ? payload
         : Array.isArray(payload?.devices)
