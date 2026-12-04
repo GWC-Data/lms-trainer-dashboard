@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronDown, FileText, LayoutList, PanelLeftClose, PanelLeftOpen, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, FileText, LayoutList, PanelLeftClose, PanelLeftOpen, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
@@ -58,6 +58,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const authUser = useAppSelector((state) => state.auth.user);
   const currentUserId = String(authUser?.id ?? "");
   const permissions = authUser?.permissions ?? [];
+  const canUpdate = permissions.includes("module:update");
   const canDelete = permissions.includes("module:delete");
 
   const [mod, setModule] = useState<Row | null>(null);
@@ -164,9 +165,9 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
       ? ""
       : `${Number(mod.durationHours)} ${Number(mod.durationHours) === 1 ? "hr" : "hrs"}`;
   const materialCount = `${materials.length} ${materials.length === 1 ? "material" : "materials"}`;
-  const canDeleteModule = Boolean(
-    canDelete && mod.batchId && String(mod.createdBy ?? "") === currentUserId
-  );
+  const isOwnBatchModule = Boolean(mod.batchId && String(mod.createdBy ?? "") === currentUserId);
+  const canEditModule = Boolean(canUpdate && isOwnBatchModule);
+  const canDeleteModule = Boolean(canDelete && isOwnBatchModule);
 
   const info: Array<[string, string]> = [
     ["Course", String(mod.courseName ?? "")],
@@ -280,16 +281,28 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
               <span>· {materialCount}</span>
             </p>
           </div>
-          {canDeleteModule && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeleteOpen(true)}
-              className="h-9 shrink-0 gap-1.5 rounded-[6px] border-red-200 px-3.5 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Delete
-            </Button>
+          {(canEditModule || canDeleteModule) && (
+            <div className="flex shrink-0 items-center gap-2">
+              {canEditModule && (
+                <Button asChild variant="outline" className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px]">
+                  <Link href={`/trainer/content/modules/${encodeURIComponent(moduleId)}/edit`}>
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    Edit
+                  </Link>
+                </Button>
+              )}
+              {canDeleteModule && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeleteOpen(true)}
+                  className="h-9 shrink-0 gap-1.5 rounded-[6px] border-red-200 px-3.5 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Delete
+                </Button>
+              )}
+            </div>
           )}
         </header>
       </div>
