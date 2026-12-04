@@ -1,27 +1,26 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, FileText, FolderPlus, Info, Layers, Users, X } from "lucide-react";
 import { toast } from "sonner";
-import { Field } from "@/components/forms/Field";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
-import { MultiSelect } from "@/components/ui/MultiSelect";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
-import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
+import { BatchPicker } from "./BatchPicker";
+import { MarkdownEditor } from "./MarkdownEditor";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { cn } from "@/lib/utils";
 import { resolveBatchStatus } from "@/lib/batchStatus";
 import { emitDataChanged } from "@/lib/dataEvents";
 import { APP_TIME_ZONE, dateOnly } from "@/lib/dateOnly";
 import {
   createProjectAssignment,
-  deadlineBadge,
   updateProjectAssignment,
   type ProjectAssignment,
   type ProjectAssignmentDetail,
@@ -32,8 +31,6 @@ const TITLE_COUNTER_FROM = 150;
 const DESCRIPTION_MAX = 10000;
 const DEFAULT_TIME = "23:59";
 const MAX_MARKS_LIMIT = 99999.99;
-const DESCRIPTION_MIN_ROWS = 10;
-const DESCRIPTION_MAX_ROWS = 18;
 
 const timeInZone = new Intl.DateTimeFormat("en-GB", { timeZone: APP_TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false });
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: APP_TIME_ZONE });
@@ -64,14 +61,58 @@ const batchStart = (row: Row) => row.startDate ?? row.start_date;
 const batchEnd = (row: Row) => row.endDate ?? row.end_date;
 const batchName = (row: Row) => String(row.name ?? row.batchName ?? "Batch");
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function SectionTitle({ icon: Icon, children }: { icon: typeof FileText; children: React.ReactNode }) {
   return (
-    <section className="space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
-      <h3 className="text-[13px] font-semibold uppercase tracking-[0.02em] text-[#64748B]">{title}</h3>
+    <h3 className="flex items-center gap-2 text-[15px] font-semibold leading-5 text-[#142B49]">
+      <Icon className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
       {children}
-    </section>
+    </h3>
   );
 }
+
+/** Label (13px, semibold unless `plain`) + control + hint / error, wired with aria-describedby. */
+function Block({
+  id,
+  label,
+  required,
+  optional,
+  plain,
+  error,
+  hint,
+  children,
+}: {
+  id: string;
+  label: string;
+  required?: boolean;
+  optional?: boolean;
+  plain?: boolean;
+  error?: string;
+  hint?: string;
+  children: (p: { id: string; describedBy?: string; invalid: boolean }) => React.ReactNode;
+}) {
+  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className={cn("block text-[13px] leading-[18px] text-[#142B49]", plain ? "font-normal" : "font-semibold")}>
+        {label}
+        {required && <span className="ml-0.5 text-[#E5484D]">*</span>}
+        {optional && <span className="ml-1 font-medium text-[#DE896A]">(Optional)</span>}
+      </label>
+      {children({ id, describedBy, invalid: Boolean(error) })}
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-[12px] font-medium text-destructive">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="text-[12px] leading-4 text-[#64748B]">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const inputClass = "h-[38px] rounded-[6px] text-[13px] placeholder:text-[#9CA3AF]";
 
 /**
  * Assign a project (or edit one). Left: name and plain-text use case. Right: Institution -> Course -> Batches and the
@@ -106,7 +147,6 @@ export function AssignmentFormDialog({
   const [saving, setSaving] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const initial = useRef("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const touch = (key: string) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
   const snapshot = (parts: unknown[]) => JSON.stringify(parts);
@@ -193,13 +233,11 @@ export function AssignmentFormDialog({
     () =>
       eligibleBatches
         .map((b) => {
-          const start = formatBatchDate(batchStart(b));
-          const end = formatBatchDate(batchEnd(b));
           return {
             value: String(b.id),
             label: batchName(b),
-            description: start && end ? `${start} – ${end}` : undefined,
-            badge: STATUS_LABEL[resolveBatchStatus(b)] ?? undefined,
+            trainees: Number(b.enrolledCount) || 0,
+            status: STATUS_LABEL[resolveBatchStatus(b)] ?? undefined,
           };
         })
         .sort((x, y) => x.label.localeCompare(y.label)),
@@ -235,7 +273,6 @@ export function AssignmentFormDialog({
       .map((b) => `Deadline is after ${batchName(b)}'s end date (${formatBatchDate(batchEnd(b))}).`);
   }, [deadlineMs, batchIds, byId, date]);
   const trainees = batchIds.reduce((sum, id) => sum + (Number(byId.get(id)?.enrolledCount) || 0), 0);
-  const due = !Number.isNaN(deadlineMs) && deadlineMs > Date.now() ? deadlineBadge(new Date(deadlineMs).toISOString()).label : "";
 
   const clientErrors = useMemo(() => {
     const next: Record<string, string> = {};
@@ -262,21 +299,6 @@ export function AssignmentFormDialog({
     if (!touched[key] && !touched.__submit) return undefined;
     return clientKeys.map((k) => clientErrors[k]).find(Boolean);
   };
-
-  // Auto-growing textarea: 10 rows minimum, 18 rows maximum, then it scrolls.
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const style = getComputedStyle(el);
-    const lineHeight = parseFloat(style.lineHeight) || 20;
-    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2;
-    el.style.height = "auto";
-    const min = lineHeight * DESCRIPTION_MIN_ROWS + padding;
-    const max = lineHeight * DESCRIPTION_MAX_ROWS + padding;
-    el.style.minHeight = `${min}px`;
-    el.style.height = `${Math.min(Math.max(el.scrollHeight, min), max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
-  }, [description, open]);
 
   const requestClose = () => {
     if (saving) return;
@@ -318,14 +340,22 @@ export function AssignmentFormDialog({
   const minDate = dateOnly(new Date());
   const titleError = shown("title", "title");
   const descriptionError = shown("description", "description");
+  const deadlineError = shown("deadline", "date", "time", "deadline") ?? (touched.date || touched.time || touched.__submit ? clientErrors.deadline : undefined);
 
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
-        <DialogContent className="max-h-[90vh] max-w-[960px] max-sm:left-0 max-sm:top-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit project" : "Assign project"}</DialogTitle>
-            <DialogDescription>Every trainee in the selected batches will see this project and can submit to it.</DialogDescription>
+        <DialogContent className="max-h-[94dvh] max-w-[760px] rounded-[12px] max-sm:left-0 max-sm:top-0 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:w-full max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0">
+          <DialogHeader className="flex-row items-center gap-3 space-y-0 px-5 py-4 sm:px-5 sm:py-4">
+            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#FFF1EA] text-[#DE896A]">
+              <FolderPlus className="h-[18px] w-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <DialogTitle className="text-[18px] leading-6 font-semibold text-[#142B49]">{editing ? "Edit project" : "Assign project"}</DialogTitle>
+              <DialogDescription className="mt-0 text-[13px] text-[#64748B]">
+                {editing ? "Update the project details and scope." : "Create a project and assign it to your trainees."}
+              </DialogDescription>
+            </div>
           </DialogHeader>
           <form
             className="flex min-h-0 flex-1 flex-col"
@@ -335,27 +365,28 @@ export function AssignmentFormDialog({
               void submit();
             }}
           >
-            <DialogBody className="bg-[#F8FAFC]">
+            <DialogBody className="space-y-4 bg-white px-5 py-5 sm:px-5 sm:py-5">
               {formError && (
                 <p role="alert" className="rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700">
                   {formError}
                 </p>
               )}
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                <Card title="Project details">
-                  <Field id="pa-title" label="Project name" required error={titleError}>
+              <div className="grid grid-cols-1 gap-x-6 gap-y-6 md:grid-cols-2">
+                <div className="min-w-0 space-y-4">
+                  <SectionTitle icon={FileText}>Project details</SectionTitle>
+                  <Block id="pa-title" label="Project name" required error={titleError}>
                     {(p) => (
                       <div className="relative">
                         <Input
                           id={p.id}
-                          className="h-11"
+                          className={inputClass}
                           value={title}
                           maxLength={TITLE_MAX}
                           onChange={(e) => setTitle(e.target.value)}
                           onBlur={() => touch("title")}
                           invalid={p.invalid}
                           describedBy={p.describedBy}
-                          placeholder="e.g. Capstone: Sales dashboard"
+                          placeholder="Enter project name"
                         />
                         {title.length > TITLE_COUNTER_FROM && (
                           <span className="pointer-events-none absolute -bottom-5 right-0 text-[12px] tabular-nums text-[#64748B]" aria-live="polite">
@@ -364,36 +395,48 @@ export function AssignmentFormDialog({
                         )}
                       </div>
                     )}
-                  </Field>
-                  <Field id="pa-description" label="Use case / details" required error={descriptionError} hint={descriptionError ? undefined : "Describe the problem, what to build and what to submit. Line breaks are kept."}>
+                  </Block>
+                  <Block id="pa-description" label="Project description" required error={descriptionError}>
                     {(p) => (
-                      <>
-                        <Textarea
-                          ref={textareaRef}
-                          id={p.id}
-                          rows={DESCRIPTION_MIN_ROWS}
-                          value={description}
-                          maxLength={DESCRIPTION_MAX}
-                          onChange={(e) => setDescription(e.target.value)}
-                          onBlur={() => touch("description")}
-                          invalid={p.invalid}
-                          describedBy={p.describedBy}
-                          className="resize-none"
-                        />
-                        <p className="text-right text-[12px] tabular-nums text-[#64748B]" aria-live="polite">
-                          {description.length.toLocaleString()} / {DESCRIPTION_MAX.toLocaleString()}
-                        </p>
-                      </>
+                      <MarkdownEditor
+                        id={p.id}
+                        value={description}
+                        onChange={setDescription}
+                        onBlur={() => touch("description")}
+                        max={DESCRIPTION_MAX}
+                        invalid={p.invalid}
+                        describedBy={p.describedBy}
+                        placeholder="Describe the problem, expected deliverables and submission requirements..."
+                      />
                     )}
-                  </Field>
-                </Card>
+                  </Block>
+                  <Block id="pa-max-marks" label="Maximum marks" optional error={shown("maxMarks", "maxMarks")}>
+                    {(p) => (
+                      <Input
+                        id={p.id}
+                        className={inputClass}
+                        type="number"
+                        inputMode="decimal"
+                        min={1}
+                        step="0.01"
+                        value={maxMarks}
+                        onChange={(e) => setMaxMarks(e.target.value)}
+                        onBlur={() => touch("maxMarks")}
+                        invalid={p.invalid}
+                        describedBy={p.describedBy}
+                        placeholder="e.g. 50"
+                      />
+                    )}
+                  </Block>
+                </div>
 
-                <Card title="Who and when">
-                  <Field id="pa-institution" label="Institution" required error={shown("institutionId", "institutionId")}>
+                <div className="min-w-0 space-y-4">
+                  <SectionTitle icon={Users}>Assignment scope</SectionTitle>
+                  <Block id="pa-institution" label="Institution" required error={shown("institutionId", "institutionId")}>
                     {(p) => (
                       <SearchableSelect
                         id={p.id}
-                        className="h-11"
+                        className={inputClass}
                         value={institutionId}
                         options={institutions}
                         disabled={editing || batchesState !== "ready"}
@@ -409,12 +452,12 @@ export function AssignmentFormDialog({
                         }}
                       />
                     )}
-                  </Field>
-                  <Field id="pa-course" label="Course" required error={shown("courseId", "courseId")}>
+                  </Block>
+                  <Block id="pa-course" label="Course" required error={shown("courseId", "courseId")}>
                     {(p) => (
                       <SearchableSelect
                         id={p.id}
-                        className="h-11"
+                        className={inputClass}
                         value={courseId}
                         options={courses}
                         disabled={editing || !institutionId}
@@ -429,19 +472,12 @@ export function AssignmentFormDialog({
                         }}
                       />
                     )}
-                  </Field>
-                  <Field
-                    id="pa-batches"
-                    label="Batches"
-                    required
-                    error={shown("batchIds", "batchIds")}
-                    hint={courseId && eligibleBatches.length === 0 && !editing ? undefined : "Only your active and upcoming batches are listed."}
-                  >
+                  </Block>
+                  <Block id="pa-batches" label="Batches" required error={shown("batchIds", "batchIds")}>
                     {(p) => (
                       <div className="space-y-2">
-                        <MultiSelect
+                        <BatchPicker
                           id={p.id}
-                          className="h-11"
                           values={selectedEligible}
                           options={batchOptions}
                           onChange={(next) => {
@@ -452,9 +488,6 @@ export function AssignmentFormDialog({
                           invalid={p.invalid}
                           describedBy={p.describedBy}
                           placeholder={courseId ? "Select batches" : "Choose a course first"}
-                          searchPlaceholder="Search batches"
-                          emptyText="No active or upcoming batches for this course."
-                          allLabel="Select all"
                         />
                         {lockedBatches.length > 0 && (
                           <ul className="flex flex-wrap gap-1.5" aria-label="Batches that are no longer active">
@@ -479,44 +512,54 @@ export function AssignmentFormDialog({
                         )}
                       </div>
                     )}
-                  </Field>
-                  <Field
-                    id="pa-deadline-date"
-                    label="Deadline (IST)"
-                    required
-                    error={shown("deadline", "date", "time", "deadline") ?? (touched.date || touched.time || touched.__submit ? clientErrors.deadline : undefined)}
-                    hint={due ? due : undefined}
-                  >
-                    {(p) => (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  </Block>
+
+                  <div className="border-t border-[#E5E7EB] pt-4">
+                    <SectionTitle icon={CalendarClock}>Submission deadline</SectionTitle>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Block id="pa-deadline-date" label="Date" plain>
+                      {(p) => (
                         <DatePicker
                           id={p.id}
-                          className="h-11"
+                          className={inputClass}
                           value={date}
                           min={minDate}
-                          invalid={p.invalid}
-                          describedBy={p.describedBy}
-                          placeholder="Select a date"
+                          invalid={Boolean(deadlineError)}
+                          describedBy={deadlineError ? "pa-deadline-error" : undefined}
+                          placeholder="Select date"
                           onChange={(v) => {
                             setDate(v);
                             if (v && !time) setTime(DEFAULT_TIME);
                             touch("date");
                           }}
                         />
+                      )}
+                    </Block>
+                    <Block id="pa-deadline-time" label="Time (IST)" plain>
+                      {(p) => (
                         <TimeInput
-                          className="h-11"
+                          id={p.id}
+                          className={inputClass}
                           label="Deadline time"
                           value={time}
-                          invalid={p.invalid}
-                          describedBy={p.describedBy}
+                          iconPosition="right"
+                          placeholder="Select time"
+                          invalid={Boolean(deadlineError)}
+                          describedBy={deadlineError ? "pa-deadline-error" : undefined}
                           onChange={(v) => {
                             setTime(v);
                             touch("time");
                           }}
                         />
-                      </div>
-                    )}
-                  </Field>
+                      )}
+                    </Block>
+                  </div>
+                  {deadlineError && (
+                    <p id="pa-deadline-error" role="alert" className="-mt-2 text-[12px] font-medium text-destructive">
+                      {deadlineError}
+                    </p>
+                  )}
                   {deadlineWarnings.length > 0 && (
                     <ul className="space-y-1" aria-label="Deadline warnings">
                       {deadlineWarnings.map((w) => (
@@ -527,38 +570,41 @@ export function AssignmentFormDialog({
                       ))}
                     </ul>
                   )}
-                  <Field id="pa-max-marks" label="Maximum marks" error={shown("maxMarks", "maxMarks")} hint="Leave empty if this project is not graded.">
-                    {(p) => (
-                      <Input
-                        id={p.id}
-                        className="h-11"
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.01"
-                        value={maxMarks}
-                        onChange={(e) => setMaxMarks(e.target.value)}
-                        onBlur={() => touch("maxMarks")}
-                        invalid={p.invalid}
-                        describedBy={p.describedBy}
-                        placeholder="e.g. 50"
-                      />
-                    )}
-                  </Field>
-                  <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#142B49]" aria-live="polite">
-                    <span className="font-medium tabular-nums">{batchIds.length}</span> {batchIds.length === 1 ? "batch" : "batches"} ·{" "}
-                    <span className="font-medium tabular-nums">{trainees}</span> {trainees === 1 ? "trainee" : "trainees"} will get this project
-                  </p>
-                </Card>
+
+                  <div className="rounded-[8px] bg-[#F8FAFC] px-3.5 py-3" aria-live="polite">
+                    <p className="text-[13px] font-semibold text-[#475569]">Assignment summary</p>
+                    <div className="mt-2 grid grid-cols-2 gap-3">
+                      {[
+                        { icon: Layers, value: batchIds.length, label: "Batches" },
+                        { icon: Users, value: trainees, label: "Trainees" },
+                      ].map(({ icon: Icon, value, label }) => (
+                        <div key={label} className="flex items-start gap-2">
+                          <Icon className="mt-1 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                          <div>
+                            <p className="text-[18px] font-bold leading-6 tabular-nums text-[#142B49]">{value.toLocaleString("en-US")}</p>
+                            <p className="text-[12px] leading-4 text-[#64748B]">{label}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             </DialogBody>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={requestClose} disabled={saving}>
-                Cancel
-              </Button>
-              <Button type="submit" isLoading={saving} disabled={saving || !valid}>
-                {saving ? (editing ? "Saving…" : "Assigning…") : editing ? "Save changes" : "Assign project"}
-              </Button>
+            <DialogFooter className="sm:justify-between sm:px-5 sm:py-3.5">
+              <p className="flex items-center gap-2 text-[13px] text-[#64748B] max-sm:hidden">
+                <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Assigned trainees can view and submit this project.
+              </p>
+              <div className="flex gap-2.5 max-sm:flex-col-reverse max-sm:[&>button]:w-full">
+                <Button type="button" variant="outline" className="h-9" onClick={requestClose} disabled={saving}>
+                  Cancel
+                </Button>
+                <Button type="submit" className="h-9 gap-1.5 disabled:opacity-100" isLoading={saving} disabled={saving || !valid}>
+                  {!saving && <Check className="h-4 w-4" aria-hidden="true" />}
+                  {saving ? (editing ? "Saving…" : "Assigning…") : editing ? "Save changes" : "Assign project"}
+                </Button>
+              </div>
             </DialogFooter>
           </form>
         </DialogContent>

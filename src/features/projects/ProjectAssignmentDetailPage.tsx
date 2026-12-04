@@ -1,5 +1,6 @@
 "use client";
 
+import { MarkdownText } from "./MarkdownText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Download, Lock, LockOpen, Pencil, SearchX, Users } from "lucide-react";
@@ -282,7 +283,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
         </dl>
         <div className="border-t border-[#F1F5F9] pt-3">
           <h2 className="text-[12.5px] font-medium text-[#64748B]">Use case / details</h2>
-          <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-6 text-[#142B49] [overflow-wrap:anywhere]">{detail.description}</p>
+          <MarkdownText className="mt-1 break-words text-[14px] leading-6 text-[#142B49] [overflow-wrap:anywhere]">{detail.description}</MarkdownText>
         </div>
       </section>
 
