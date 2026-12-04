@@ -2,46 +2,67 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Download, FileText, FolderOpen, MapPin, RefreshCw, SearchX, Users } from "lucide-react";
+import { ArrowRight, Download, FileText, FolderOpen, RefreshCw, SearchX, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
+import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { formatFileSize } from "@/components/ui/FileDropzone";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { downloadAuthenticatedFile, listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import {
+  listProjectAssignments,
   listProjects,
   projectFileKindLabel,
   projectFilePath,
   projectTitle,
+  type ProjectAssignment,
   type ProjectListSummary,
   type ProjectRecord,
 } from "@/services/api/projectsApi";
+import { AssignedProjectsPanel } from "./AssignedProjectsPanel";
+import { ScopeFilters } from "./ScopeFilters";
+import { ALL, useBatchScope } from "./useBatchScope";
 import { formatSubmittedAt } from "./format";
 
-const ALL = "";
-
 /**
- * Trainer Projects: documents submitted by trainees of the trainer's batches. The server scopes GET /projects to the
- * batches the trainer is currently assigned to (across every institution); the filters here only narrow that set,
- * before paging. Read-only: there is no grading, approval or editing for trainers.
+ * Trainer Projects. Two tabs: "Assigned projects" (what the trainer asked batches to build, with progress) and
+ * "Submissions" (documents trainees uploaded, with or without an assignment). The server scopes both to the batches the
+ * trainer is currently assigned to; the filters only narrow that set, before paging. Submissions are read-only.
  */
 export default function ProjectsPage() {
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [batchesState, setBatchesState] = useState<"loading" | "error" | "ready">("loading");
-  const [batchesError, setBatchesError] = useState("");
-  const [batchesTick, setBatchesTick] = useState(0);
+  const [tab, setTab] = useState("assigned");
+  return (
+    <div className="min-w-0 space-y-4 pb-4">
+      <PageHeader title="Projects" subtitle="Assign projects to your batches and review what trainees submit." />
+      <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <TabsList aria-label="Projects views">
+          <TabsTrigger value="assigned">Assigned projects</TabsTrigger>
+          <TabsTrigger value="submissions">Submissions</TabsTrigger>
+        </TabsList>
+        <TabsContent value="assigned" className="mt-0">
+          <AssignedProjectsPanel />
+        </TabsContent>
+        <TabsContent value="submissions" className="mt-0">
+          <SubmissionsPanel />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
 
-  const [institutionId, setInstitutionId] = useState(ALL);
-  const [courseId, setCourseId] = useState(ALL);
-  const [batchId, setBatchId] = useState(ALL);
+function SubmissionsPanel() {
+  const scope = useBatchScope();
+  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+  const [assignmentId, setAssignmentId] = useState(ALL);
+  const [assignmentOptions, setAssignmentOptions] = useState<ProjectAssignment[]>([]);
   const [searchInput, setSearchInput] = useState("");
   const [term, setTerm] = useState("");
   const [size, setSize] = useState(10);
@@ -57,27 +78,6 @@ export default function ProjectsPage() {
   const [downloading, setDownloading] = useState<string | null>(null);
   const summaryFor = useRef("");
 
-  // Authorised batches (shared 60 s cache with the other trainer pages) drive Institution -> Course -> Batch.
-  useEffect(() => {
-    let cancelled = false;
-    setBatchesState("loading");
-    listAll("/batches")
-      .then((list) => {
-        if (cancelled) return;
-        setBatches(list);
-        setBatchesState("ready");
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setBatchesError(apiErrorMessage(cause, "Your assigned batches could not be loaded."));
-        setBatchesState("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [batchesTick]);
-
   useEffect(() => {
     const trimmed = searchInput.trim();
     const resolved = trimmed.length >= 2 ? trimmed : "";
@@ -88,46 +88,17 @@ export default function ProjectsPage() {
   // Submissions made elsewhere (e.g. a notification refresh) are picked up on the next refetch.
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
 
-  // Every assigned batch counts, ended and completed ones included: their submissions are still the trainer's to review.
-  const institutions = useMemo(
-    () =>
-      Array.from(new Map(batches.map((b) => [String(b.institutionId ?? ""), String(b.institutionName ?? "Institution")])))
-        .map(([id, name]) => ({ id, name }))
-        .filter((i) => i.id)
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [batches]
-  );
-  // A lone institution is selected for the trainer; with several, "All institutions" spans every authorised one.
-  const effectiveInstitution = institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionId) ? institutionId : ALL;
+  // Project filter: the trainer's assignments (the API scopes them; capped by the largest page it allows).
+  useEffect(() => {
+    const controller = new AbortController();
+    listProjectAssignments({ page: 1, limit: 50 }, controller.signal)
+      .then((result) => setAssignmentOptions(result.rows))
+      .catch(() => undefined); // the filter simply stays empty; the table has its own error state
+    return () => controller.abort();
+  }, [tick]);
+  const effectiveAssignment = assignmentOptions.some((a) => a.id === assignmentId) ? assignmentId : ALL;
 
-  const inInstitution = useMemo(
-    () => (effectiveInstitution ? batches.filter((b) => String(b.institutionId) === effectiveInstitution) : batches),
-    [batches, effectiveInstitution]
-  );
-  const courses = useMemo(
-    () =>
-      Array.from(new Map(inInstitution.map((b) => [String(b.courseId ?? ""), String(b.courseName ?? "Course")])))
-        .map(([id, name]) => ({ id, name }))
-        .filter((c) => c.id)
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [inInstitution]
-  );
-  const effectiveCourse = courses.some((c) => c.id === courseId) ? courseId : ALL;
-  const scopedBatches = useMemo(
-    () =>
-      inInstitution
-        .filter((b) => !effectiveCourse || String(b.courseId) === effectiveCourse)
-        .map((b) => ({
-          value: String(b.id),
-          label: String(b.name ?? b.batchName ?? "Batch"),
-          inst: String(b.institutionName ?? ""),
-        }))
-        .sort((x, y) => x.label.localeCompare(y.label)),
-    [inInstitution, effectiveCourse]
-  );
-  const effectiveBatch = scopedBatches.some((b) => b.value === batchId) ? batchId : ALL;
-
-  const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, term].join("|");
+  const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, term].join("|");
   const filterKey = `${scopeKey}|${size}`;
   const page = pageState.key === filterKey ? pageState.page : 1;
   const setPage = (next: number) => setPageState({ key: filterKey, page: next });
@@ -147,7 +118,7 @@ export default function ProjectsPage() {
     setLoading(true);
     setError("");
     listProjects(
-      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, search: term, page, limit: size, includeSummary: wantSummary },
+      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, assignmentId: effectiveAssignment, search: term, page, limit: size, includeSummary: wantSummary },
       controller.signal
     )
       .then((result) => {
@@ -166,7 +137,7 @@ export default function ProjectsPage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, term, page, size, tick, scopeKey]);
+  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, term, page, size, tick, scopeKey]);
 
   const download = async (p: ProjectRecord) => {
     if (downloading) return;
@@ -180,15 +151,15 @@ export default function ProjectsPage() {
     }
   };
 
-  const hasFilters = Boolean(effectiveCourse || effectiveBatch || term || (institutions.length > 1 && effectiveInstitution));
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveAssignment || term || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
-    setInstitutionId(ALL);
-    setCourseId(ALL);
-    setBatchId(ALL);
+    scope.clear();
+    setAssignmentId(ALL);
     setSearchInput("");
     setTerm("");
   };
   const scopeReady = batchesState === "ready";
+  const assignmentHref = (id: string) => `/trainer/projects/assignments/${encodeURIComponent(id)}`;
   const detailHref = (p: ProjectRecord) => `/trainer/projects/${encodeURIComponent(p.id)}`;
 
   const columns: Column<ProjectRecord>[] = [
@@ -218,6 +189,24 @@ export default function ProjectsPage() {
           </Link>
         );
       },
+    },
+    {
+      key: "assignmentTitle",
+      header: "Project",
+      minWidth: 170,
+      flex: 1.2,
+      tooltipValue: (r) => r.assignmentTitle ?? "Not linked to an assigned project",
+      cell: (r) =>
+        r.assignmentId ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Link href={assignmentHref(r.assignmentId)} onClick={(event) => event.stopPropagation()} className="min-w-0 truncate text-[13px] font-medium text-[#142B49] hover:text-[#8C4438]">
+              {r.assignmentTitle || "Assigned project"}
+            </Link>
+            {r.isLate && <StatusBadge status="LATE" />}
+          </div>
+        ) : (
+          <span className="text-[13px] text-[#64748B]">—</span>
+        ),
     },
     {
       key: "traineeName",
@@ -279,65 +268,16 @@ export default function ProjectsPage() {
         />
       </div>
 
-      <div className="col-span-3 min-w-0 sm:col-span-1 lg:flex-[1.15]">
-        {institutions.length === 1 ? (
-          <div
-            aria-label="Institution"
-            title={institutions[0].name}
-            className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49]"
-          >
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-            <span className="min-w-0 truncate font-medium">{institutions[0].name}</span>
-          </div>
-        ) : institutions.length > 1 ? (
-          <div title={institutions.find((i) => i.id === effectiveInstitution)?.name ?? "All institutions"}>
-            <DropdownSelect
-              aria-label="Institution filter"
-              className="h-9 rounded-[6px] text-[13px]"
-              value={effectiveInstitution}
-              onValueChange={(v) => {
-                setInstitutionId(v);
-                setCourseId(ALL);
-                setBatchId(ALL);
-              }}
-              placeholder="All institutions"
-              options={[{ value: ALL, label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
-            />
-          </div>
-        ) : (
-          <div aria-label="Institution" className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B]">
-            <span className="truncate">
-              {batchesState === "loading" ? "Loading institutions…" : batchesState === "error" ? "Unable to load" : "No institutions assigned"}
-            </span>
-          </div>
-        )}
-      </div>
+      <ScopeFilters scope={scope} />
 
-      <div className="col-span-1 min-w-0 lg:flex-[0.9]">
+      <div className="col-span-3 min-w-0 sm:col-span-2 lg:flex-[1.1]">
         <DropdownSelect
-          aria-label="Course filter"
+          aria-label="Project filter"
           className="h-9 rounded-[6px] text-[13px]"
-          value={effectiveCourse}
-          onValueChange={(v) => {
-            setCourseId(v);
-            setBatchId(ALL);
-          }}
-          placeholder="All courses"
-          options={[{ value: ALL, label: "All courses" }, ...courses.map((c) => ({ value: c.id, label: c.name }))]}
-        />
-      </div>
-
-      <div className="col-span-1 min-w-0 lg:flex-[0.95]">
-        <DropdownSelect
-          aria-label="Batch filter"
-          className="h-9 rounded-[6px] text-[13px]"
-          value={effectiveBatch}
-          onValueChange={setBatchId}
-          placeholder="All batches"
-          options={[
-            { value: ALL, label: "All batches" },
-            ...scopedBatches.map((b) => ({ value: b.value, label: effectiveInstitution || !b.inst ? b.label : `${b.label} · ${b.inst}` })),
-          ]}
+          value={effectiveAssignment}
+          onValueChange={setAssignmentId}
+          placeholder="All projects"
+          options={[{ value: ALL, label: "All projects" }, ...assignmentOptions.map((a) => ({ value: a.id, label: a.title }))]}
         />
       </div>
 
@@ -363,9 +303,7 @@ export default function ProjectsPage() {
   );
 
   return (
-    <div className="min-w-0 space-y-4 pb-4">
-      <PageHeader title="Projects" subtitle="Review projects submitted by trainees across your assigned batches." />
-
+    <div className="min-w-0 space-y-4">
       <ReportKpiStrip
         className="sm:gap-4"
         loading={loading && !summary}
@@ -384,7 +322,7 @@ export default function ProjectsPage() {
         toolbar={toolbar}
         loading={(loading || batchesState === "loading") && rows.length === 0}
         error={error}
-        onRetry={() => (batchesState === "error" ? setBatchesTick((n) => n + 1) : setTick((n) => n + 1))}
+        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
         emptyTitle={hasFilters ? "No matching projects" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No submissions yet"}
         emptyHint={
           hasFilters

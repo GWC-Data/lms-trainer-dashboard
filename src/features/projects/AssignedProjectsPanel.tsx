@@ -1,0 +1,370 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, ClipboardList, Lock, LockOpen, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { DataTable, type Column } from "@/components/data/DataTable";
+import { StatusBadge } from "@/components/data/StatusBadge";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Input } from "@/components/ui/Input";
+import { DropdownSelect } from "@/components/ui/Select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { apiErrorMessage } from "@/lib/apiErrors";
+import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
+import { useAppSelector } from "@/store/hooks";
+import {
+  assignmentSubmittedCount,
+  deadlineBadge,
+  deleteProjectAssignment,
+  listProjectAssignments,
+  projectStatusCode,
+  setProjectAssignmentStatus,
+  type AssignmentStatus,
+  type ProjectAssignment,
+} from "@/services/api/projectsApi";
+import { AssignmentFormDialog } from "./AssignmentFormDialog";
+import { ScopeFilters } from "./ScopeFilters";
+import { useBatchScope } from "./useBatchScope";
+import { formatSubmittedAt } from "./format";
+
+const ANY = "";
+const STATUS_OPTIONS = [
+  { value: ANY, label: "All statuses" },
+  { value: "PUBLISHED", label: "Published" },
+  { value: "CLOSED", label: "Closed" },
+];
+
+export const assignmentHref = (id: string) => `/trainer/projects/assignments/${encodeURIComponent(id)}`;
+
+/** Deadline text plus a "Due in X days" / "Overdue" badge. Closed projects show the date only. */
+export function DeadlineCell({ deadline, status }: { deadline: string; status: AssignmentStatus }) {
+  const badge = deadlineBadge(deadline);
+  return (
+    <div className="min-w-0 leading-tight">
+      <p className="truncate whitespace-nowrap text-[13px] tabular-nums text-[#142B49]">{formatSubmittedAt(deadline)}</p>
+      {status === "PUBLISHED" && badge.label && (
+        <Badge tone={badge.overdue ? "red" : "neutral"} className="mt-1">
+          {badge.label}
+        </Badge>
+      )}
+    </div>
+  );
+}
+
+/** "Assigned projects" tab: what the trainer asked batches to build, with progress. Create / edit / close / delete. */
+export function AssignedProjectsPanel() {
+  const scope = useBatchScope();
+  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+  const userId = useAppSelector((state) => state.auth.user?.id);
+
+  const [status, setStatus] = useState<AssignmentStatus | "">(ANY);
+  const [searchInput, setSearchInput] = useState("");
+  const [term, setTerm] = useState("");
+  const [size, setSize] = useState(10);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const [tick, setTick] = useState(0);
+  const [rows, setRows] = useState<ProjectAssignment[]>([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<ProjectAssignment | null>(null);
+  const [deleting, setDeleting] = useState<ProjectAssignment | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const resolved = trimmed.length >= 2 ? trimmed : "";
+    const id = window.setTimeout(() => setTerm(resolved), 350);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
+
+  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
+  // Submissions change the Submitted x/y progress.
+  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
+
+  const filterKey = [effectiveInstitution, effectiveCourse, effectiveBatch, status, term, size].join("|");
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
+
+  useEffect(() => {
+    if (batchesState === "loading") return;
+    if (batchesState === "error") {
+      setRows([]);
+      setLoading(false);
+      setError(batchesError);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    listProjectAssignments(
+      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, status, search: term, page, limit: size },
+      controller.signal
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setRows(result.rows);
+        setPagination(result.pagination);
+      })
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        setError(projectStatusCode(cause) === 503 ? "Project assignments are not available yet." : apiErrorMessage(cause, "Assigned projects could not be loaded."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, status, term, page, size, tick]);
+
+  const toggleStatus = async (a: ProjectAssignment) => {
+    if (busyId) return;
+    setBusyId(a.id);
+    try {
+      await setProjectAssignmentStatus(a.id, a.status === "PUBLISHED" ? "close" : "reopen");
+      toast.success(a.status === "PUBLISHED" ? "Project closed. No new submissions are accepted." : "Project reopened.");
+      emitDataChanged("/project-assignments");
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "The project status could not be changed."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setBusyId(deleting.id);
+    try {
+      await deleteProjectAssignment(deleting.id);
+      toast.success("Project deleted.");
+      setDeleting(null);
+      emitDataChanged("/project-assignments");
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "The project could not be deleted."));
+      setDeleting(null);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || status || term || (institutions.length > 1 && effectiveInstitution));
+  const clearFilters = () => {
+    scope.clear();
+    setStatus(ANY);
+    setSearchInput("");
+    setTerm("");
+  };
+  const scopeReady = batchesState === "ready";
+
+  const columns: Column<ProjectAssignment>[] = [
+    {
+      key: "title",
+      header: "Title",
+      minWidth: 210,
+      flex: 2,
+      tooltipValue: (r) => r.title,
+      cell: (r) => (
+        <Link href={assignmentHref(r.id)} className="group flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-[#FDF3F0] text-[#DE896A]">
+            <ClipboardList className="h-4 w-4 stroke-[1.75]" />
+          </span>
+          <span className="block min-w-0 truncate text-[13.5px] font-medium text-[#142B49] group-hover:text-[#8C4438]">{r.title}</span>
+        </Link>
+      ),
+    },
+    {
+      key: "courseName",
+      header: "Course",
+      minWidth: 150,
+      flex: 1.1,
+      tooltipValue: (r) => r.courseName ?? "",
+      cell: (r) => <span className="block truncate text-[13px] text-[#142B49]">{r.courseName || "—"}</span>,
+    },
+    {
+      key: "batches",
+      header: "Batches",
+      minWidth: 160,
+      flex: 1.2,
+      tooltipValue: (r) => r.batches.map((b) => b.name).join(", "),
+      cell: (r) => (
+        <span className="block truncate text-[13px] text-[#142B49]">
+          {r.batches.length === 0 ? "—" : r.batches.length <= 2 ? r.batches.map((b) => b.name).join(", ") : `${r.batches[0].name} +${r.batches.length - 1} more`}
+        </span>
+      ),
+    },
+    {
+      key: "deadline",
+      header: "Deadline",
+      minWidth: 170,
+      flex: 1.2,
+      cell: (r) => <DeadlineCell deadline={r.deadline} status={r.status} />,
+    },
+    {
+      key: "submissions",
+      header: "Submitted",
+      minWidth: 105,
+      flex: 0.7,
+      tooltipValue: (r) => `${assignmentSubmittedCount(r.counts)} of ${r.counts.assignedTrainees} trainees submitted (${r.counts.late} late)`,
+      cell: (r) => (
+        <span className="whitespace-nowrap text-[13px] tabular-nums text-[#142B49]">
+          {assignmentSubmittedCount(r.counts)}/{r.counts.assignedTrainees}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      minWidth: 100,
+      flex: 0.7,
+      cell: (r) => <StatusBadge status={r.status} />,
+    },
+  ];
+
+  const iconAction = (label: string, icon: React.ReactNode, onClick: () => void, disabled = false, danger = false) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={`h-8 w-8 rounded-[6px] ${danger ? "text-[#64748B] hover:bg-red-50 hover:text-red-600" : "text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#142B49]"}`}
+          aria-label={label}
+          disabled={disabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            onClick();
+          }}
+        >
+          {icon}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+
+  const toolbar = (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:items-center lg:gap-2.5">
+      <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[240px]">
+        <label htmlFor="asg-search" className="sr-only">
+          Search assigned projects
+        </label>
+        <Input id="asg-search" type="search" placeholder="Search by title" className="h-9 rounded-[6px] text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+      </div>
+
+      <ScopeFilters scope={scope} />
+
+      <div className="col-span-3 min-w-0 sm:col-span-2 lg:flex-[0.8]">
+        <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => setStatus(v as AssignmentStatus | "")} placeholder="All statuses" options={STATUS_OPTIONS} />
+      </div>
+
+      <div className="justify-self-end lg:shrink-0">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0 rounded-[6px]" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assigned projects">
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Refresh</TooltipContent>
+        </Tooltip>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          onClick={() => {
+            setEditing(null);
+            setFormOpen(true);
+          }}
+          disabled={scopeReady && institutions.length === 0}
+          className="max-sm:w-full"
+        >
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          Assign project
+        </Button>
+      </div>
+
+      <DataTable<ProjectAssignment>
+        caption="Assigned projects"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.id}
+        rowHeight={64}
+        toolbar={toolbar}
+        loading={(loading || batchesState === "loading") && rows.length === 0}
+        error={error}
+        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
+        emptyTitle={hasFilters ? "No matching projects" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No projects assigned yet"}
+        emptyHint={
+          hasFilters
+            ? "Try adjusting your search or clearing the filters."
+            : scopeReady && institutions.length === 0
+              ? "You are not assigned to any batch yet. Ask your administrator to assign you."
+              : "Use “Assign project” to give your batches a project with a deadline."
+        }
+        emptyIcon={hasFilters ? SearchX : ClipboardList}
+        emptyAction={
+          hasFilters ? (
+            <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          ) : undefined
+        }
+        actionsWidth={232}
+        actionsMinWidth={214}
+        actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
+        actions={(r) => {
+          const hasSubmissions = assignmentSubmittedCount(r.counts) > 0;
+          const mine = Boolean(userId) && r.createdBy === userId;
+          return (
+            <div className="flex items-center justify-end gap-0.5">
+              {iconAction("Edit", <Pencil className="h-4 w-4" aria-hidden="true" />, () => {
+                setEditing(r);
+                setFormOpen(true);
+              })}
+              {iconAction(
+                r.status === "PUBLISHED" ? "Close project" : "Reopen project",
+                r.status === "PUBLISHED" ? <Lock className="h-4 w-4" aria-hidden="true" /> : <LockOpen className="h-4 w-4" aria-hidden="true" />,
+                () => void toggleStatus(r),
+                busyId === r.id
+              )}
+              {mine && !hasSubmissions && iconAction("Delete", <Trash2 className="h-4 w-4" aria-hidden="true" />, () => setDeleting(r), busyId === r.id, true)}
+              <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
+                <Link href={assignmentHref(r.id)} aria-label={`View ${r.title}`} onClick={(event) => event.stopPropagation()}>
+                  <span>View</span>
+                  <ArrowRight className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
+          );
+        }}
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        totalRecords={pagination.totalRecords}
+        onPage={setPage}
+        pageSize={size}
+        onPageSize={setSize}
+      />
+
+      <AssignmentFormDialog open={formOpen} onOpenChange={setFormOpen} assignment={editing} onSaved={() => setTick((n) => n + 1)} />
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title="Delete this project?"
+        description={`“${deleting?.title ?? ""}” will be removed. This is only possible while no trainee has submitted to it.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={busyId === deleting?.id && Boolean(deleting)}
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
+}
