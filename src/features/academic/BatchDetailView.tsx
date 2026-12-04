@@ -260,7 +260,7 @@ export default function BatchDetailView({ id }: { id: string }) {
         key: "accountStatus",
         header: "Account",
         align: "left",
-        minWidth: 128,
+        minWidth: 176,
         flex: 1.2,
         cell: (row) =>
           row.accountStatus ? (

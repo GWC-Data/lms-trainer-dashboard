@@ -40,6 +40,7 @@ export interface DataTableProps<T = Row> {
   actionsMinWidth?: number;
   actionsMaxWidth?: number;
   actionsHeaderClass?: string;
+  actionsPinned?: boolean;
   rowHeight?: number;
   page: number;
   totalPages: number;
@@ -97,6 +98,7 @@ export function DataTable<T = Row>({
   actionsMinWidth,
   actionsMaxWidth,
   actionsHeaderClass,
+  actionsPinned,
   rowHeight = 48,
   page,
   totalPages,
@@ -133,6 +135,7 @@ export function DataTable<T = Row>({
       actionsMinWidth={actionsMinWidth}
       actionsMaxWidth={actionsMaxWidth}
       actionsHeaderClass={actionsHeaderClass}
+      actionsPinned={actionsPinned}
       page={page}
       totalPages={totalPages}
       totalRecords={totalRecords}
