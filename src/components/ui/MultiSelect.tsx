@@ -14,6 +14,8 @@ export interface MultiSelectOption {
   /** Options sharing a group are listed under one heading with a select-all toggle. */
   group?: string;
   disabled?: boolean;
+  /** Small status chip shown after the label (e.g. "Active"). */
+  badge?: string;
 }
 
 /**
@@ -176,7 +178,14 @@ export function MultiSelect({
                         >
                           <CheckboxIndicator checked={selectedSet.has(o.value)} disabled={o.disabled} />
                           <span className="min-w-0 flex-1">
-                            <span className="block break-words font-medium">{o.label}</span>
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="break-words font-medium">{o.label}</span>
+                              {o.badge && (
+                                <span className="inline-flex h-[18px] items-center rounded-[4px] border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 text-[11px] font-medium leading-none text-[#475569]">
+                                  {o.badge}
+                                </span>
+                              )}
+                            </span>
                             {o.description && <span className="block text-[12px] text-[#64748B]">{o.description}</span>}
                           </span>
                         </CommandItem>

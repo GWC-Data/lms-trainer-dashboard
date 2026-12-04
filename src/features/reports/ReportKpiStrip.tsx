@@ -26,7 +26,9 @@ export function ReportKpiStrip({
 
   // Compact two-column grid on phones (an odd last card spans the row), natural columns from 640px.
   const colsClass =
-    items.length === 4
+    items.length === 5
+      ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 [&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:last-child:nth-child(odd)]:col-span-1"
+      : items.length === 4
       ? "grid-cols-2 xl:grid-cols-4"
       : items.length === 3
       ? "grid-cols-2 sm:grid-cols-3 [&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:last-child:nth-child(odd)]:col-span-1"
