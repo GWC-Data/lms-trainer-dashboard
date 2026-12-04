@@ -1,14 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import type { Envelope } from "@/features/workspace/api";
+import { mutate, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiClient } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
@@ -22,6 +25,7 @@ function Shell({
   badge,
   onBack,
   cancelLabel = "Cancel",
+  extraActions,
   children,
 }: {
   title: string;
@@ -29,6 +33,7 @@ function Shell({
   badge?: React.ReactNode;
   onBack: () => void;
   cancelLabel?: string;
+  extraActions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -42,14 +47,17 @@ function Shell({
         badge={badge}
         onBack={onBack}
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onBack}
-            className="min-w-[88px] max-sm:flex-1 px-4 text-[#475569] hover:text-[#142B49]"
-          >
-            {cancelLabel}
-          </Button>
+          <>
+            {extraActions}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onBack}
+              className="min-w-[88px] max-sm:flex-1 px-4 text-[#475569] hover:text-[#142B49]"
+            >
+              {cancelLabel}
+            </Button>
+          </>
         }
       />
       {children}
@@ -62,7 +70,8 @@ function useGuardedLeave() {
   const { dirtyRef, setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
   const leave = useCallback(() => guardedLeave(LIST_PATH), [guardedLeave]);
   const leaveSaved = useCallback(() => leaveClean(LIST_PATH), [leaveClean]);
-  return { dirtyRef, setDirty, leave, leaveSaved };
+  const leaveDeleted = useCallback(() => leaveClean(LIST_PATH, true), [leaveClean]);
+  return { dirtyRef, setDirty, leave, leaveSaved, leaveDeleted };
 }
 
 /** Dedicated /trainer/quizzes/create page wrapping the multi-institution quiz wizard. */
@@ -107,14 +116,19 @@ export function QuizCreatePage() {
 
 /** Dedicated /trainer/quizzes/[quizId]/edit page for editing drafts or inspecting published quizzes. */
 export function QuizEditPage({ quizId }: { quizId: string }) {
-  const { dirtyRef, setDirty, leave, leaveSaved } = useGuardedLeave();
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const { dirtyRef, setDirty, leave, leaveSaved, leaveDeleted } = useGuardedLeave();
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canUpdate = permissions.includes("assessment:update");
+  const canDelete = permissions.includes("assessment:delete");
   const [quiz, setQuiz] = useState<Row | null>(null);
   const [questions, setQuestions] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [tick, setTick] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   usePublishCrumbTitle(quizId, quiz?.title ? String(quiz.title) : undefined);
 
@@ -209,6 +223,29 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
     );
   }
 
+  const canDeleteQuiz = Boolean(
+    quiz &&
+      canDelete &&
+      quiz.batchId &&
+      String(quiz.createdBy ?? "") === currentUserId &&
+      Number(quiz.submissionCount ?? 0) === 0
+  );
+
+  const confirmDeleteQuiz = async () => {
+    if (!quiz || deleting) return;
+    setDeleting(true);
+    try {
+      await mutate("delete", `/assessments/${encodeURIComponent(quizId)}`);
+      toast.success("Quiz deleted.");
+      setDeleteOpen(false);
+      leaveDeleted();
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "Could not delete quiz."));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <Shell
       title={pageTitle}
@@ -216,6 +253,19 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
       badge={<StatusBadge status={status} showDot />}
       onBack={leave}
       cancelLabel={isDraft && canUpdate ? "Cancel" : "Close"}
+      extraActions={
+        canDeleteQuiz ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setDeleteOpen(true)}
+            className="gap-1.5 border-red-200 px-3.5 text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Delete
+          </Button>
+        ) : undefined
+      }
     >
       <CreateQuizWizard
         key={String(quiz.id ?? quizId)}
@@ -225,6 +275,18 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
         onDirtyChange={setDirty}
         onCancel={leave}
         onSaved={leaveSaved}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setDeleteOpen(false);
+        }}
+        title="Delete quiz"
+        description={`Delete ${String(quiz.title ?? "quiz")}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={confirmDeleteQuiz}
       />
     </Shell>
   );
