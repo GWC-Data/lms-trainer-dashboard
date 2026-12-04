@@ -20,6 +20,8 @@ export interface ModuleMaterialUploadDialogProps {
   moduleSequence?: number;
   courseId: string;
   courseName: string;
+  /** Pin the material to one batch (a customised copy belongs to a single batch). */
+  batchId?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export default function ModuleMaterialUploadDialog({
   moduleSequence,
   courseId,
   courseName,
+  batchId,
 }: ModuleMaterialUploadDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -59,6 +62,7 @@ export default function ModuleMaterialUploadDialog({
                 courseModuleId: moduleId,
                 moduleTitle,
                 moduleSequence,
+                batchId,
               }}
             />
           )}

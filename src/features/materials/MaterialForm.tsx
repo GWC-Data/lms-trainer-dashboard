@@ -122,6 +122,8 @@ export interface MaterialLockedContext {
   courseModuleId: string;
   moduleTitle: string;
   moduleSequence?: number;
+  /** A customised copy belongs to one batch: when given, the material can only be added to that batch. */
+  batchId?: string;
 }
 
 export interface MaterialFormProps {
@@ -218,7 +220,14 @@ export default function MaterialForm({
       .then((rows) => {
         if (cancelled) return;
         const usable = rows.filter(isBatchSelectable);
-        setBatches(lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable);
+        const forCourse = lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable;
+        const lockedBatchId = lockedContext?.batchId;
+        setBatches(lockedBatchId ? forCourse.filter((b) => String(b.id) === lockedBatchId) : forCourse);
+        const lockedBatch = lockedBatchId ? forCourse.find((b) => String(b.id) === lockedBatchId) : undefined;
+        if (lockedBatch) {
+          setSelectedIds([String(lockedBatch.id)]);
+          if (lockedBatch.institutionId) setSelectedInstitutionIds([String(lockedBatch.institutionId)]);
+        }
       })
       .catch((cause) => {
         if (cancelled) return;
@@ -231,7 +240,7 @@ export default function MaterialForm({
     return () => {
       cancelled = true;
     };
-  }, [editing, lockedContext?.courseId, optionsTick]);
+  }, [editing, lockedContext?.courseId, lockedContext?.batchId, optionsTick]);
 
   // Courses the trainer teaches, keyed strictly by courseId.
   const courseOptions = useMemo(() => {

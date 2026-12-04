@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Clock, ExternalLink, FileText, ListOrdered, Pencil, Trash2, User } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, ChevronDown, Clock, ExternalLink, EyeOff, FileText, ListOrdered, Lock, Pencil, Plus, RotateCcw, Trash2, Undo2, User } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   MaterialViewer,
   formatSize,
@@ -16,12 +17,24 @@ import {
   kindLabel,
   kindOf,
 } from "@/features/materials/MaterialViewer";
-import { mutate } from "@/features/workspace/api";
+import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { getModule, listModuleMaterials } from "@/services/api/moduleViewerApi";
 import { useAppSelector } from "@/store/hooks";
+import { CustomizeModuleDialog, HideModuleDialog, ResetModuleDialog, useCourseBatches } from "./ModuleOverrideDialogs";
+import ModuleMaterialUploadDialog from "./ModuleMaterialUploadDialog";
+import {
+  ADMIN_UPDATED_TEXT,
+  ORIGINAL_REMOVED_TEXT,
+  SHARED_TOOLTIP,
+  hideMaterial,
+  isCustomisedCopy,
+  isSharedModule,
+  resettableBatches,
+  unhideMaterial,
+} from "./moduleOverrides";
 import styles from "./ModuleDetailPage.module.css";
 
 export { MaterialViewer, formatSize, kindOf };
@@ -63,6 +76,17 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const [tick, setTick] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [hiddenMaterials, setHiddenMaterials] = useState<Row[]>([]);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [overrideDialog, setOverrideDialog] = useState<"edit" | "hide" | "reset" | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [materialAction, setMaterialAction] = useState<{ kind: "hide" | "delete"; material: Row } | null>(null);
+  const [materialBusy, setMaterialBusy] = useState(false);
+  const [restoringId, setRestoringId] = useState("");
+  const canUpdateMaterial = permissions.includes("material:update");
+  const canDeleteMaterial = permissions.includes("material:delete");
+  const canCreateMaterial = permissions.includes("material:create");
+  const courseBatches = useCourseBatches(String(mod?.courseId ?? ""), Boolean(mod) && isSharedModule(mod ?? {}));
 
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
 
@@ -79,10 +103,18 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
         setModule(row);
         try {
           const list = await listModuleMaterials(moduleId);
-          if (!cancelled) setMaterials(list);
+          // Shared materials the trainer removed for this batch, kept for the "Hidden for this batch" Restore list.
+          const hidden = row.isCustom
+            ? await listAll("/materials", { moduleId, status: "ACTIVE", includeHidden: "true" }).catch(() => [])
+            : [];
+          if (!cancelled) {
+            setMaterials(list);
+            setHiddenMaterials(hidden);
+          }
         } catch (cause) {
           if (!cancelled) {
             setMaterials([]);
+            setHiddenMaterials([]);
             setMaterialsError(apiErrorMessage(cause, "The learning materials could not be loaded."));
           }
         }
@@ -153,7 +185,19 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const duration = hours == null ? "Not set" : `${hours} ${hours === 1 ? "hour" : "hours"}`;
   const isOwnBatchModule = Boolean(mod.batchId && String(mod.createdBy ?? "") === currentUserId);
   const canEditModule = Boolean(canUpdate && isOwnBatchModule);
-  const canDeleteModule = Boolean(canDelete && isOwnBatchModule);
+  const shared = isSharedModule(mod);
+  const copy = isCustomisedCopy(mod);
+  const canDeleteModule = Boolean(canDelete && isOwnBatchModule && !copy);
+  const canCustomise = Boolean(canUpdate && shared);
+  const canRemoveForBatch = Boolean(canDelete && (shared || (copy && mod.batchId)));
+  const resetBatches = resettableBatches(mod);
+  const canReset = Boolean(canUpdate && resetBatches.length > 0);
+  const originalGone = Boolean(mod.originalArchived);
+  const afterOverride = () => {
+    setOverrideDialog(null);
+    if (copy) router.replace(LIST_PATH);
+    else setTick((n) => n + 1);
+  };
 
   const stats: Array<{ label: string; value: string; note?: string; icon: typeof User }> = [
     { label: "Module sequence", value: mod.sequence != null ? `Module ${Number(mod.sequence)}` : "—", icon: ListOrdered },
@@ -187,8 +231,51 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
             </h1>
             {mod.courseName ? <p className="mt-1 text-[13px] leading-5 text-[#64748B]">{String(mod.courseName)}</p> : null}
           </div>
-          {(canEditModule || canDeleteModule) && (
-            <div className="flex shrink-0 items-center gap-2">
+          {(canEditModule || canDeleteModule || canCustomise || canRemoveForBatch || canReset) && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {shared && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex h-9 items-center gap-1 rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 text-[12.5px] text-[#475569]">
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      Shared
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>{SHARED_TOOLTIP}</TooltipContent>
+                </Tooltip>
+              )}
+              {canCustomise && (
+                <Button type="button" variant="outline" onClick={() => setOverrideDialog("edit")} className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] max-sm:min-h-11">
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  Edit
+                </Button>
+              )}
+              {canRemoveForBatch && (
+                <Button type="button" variant="outline" onClick={() => setOverrideDialog("hide")} className="h-9 gap-1.5 rounded-[6px] border-red-200 px-3.5 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 max-sm:min-h-11">
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Remove
+                </Button>
+              )}
+              {canReset && (
+                originalGone ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span tabIndex={0} className="inline-flex">
+                        <Button type="button" variant="outline" disabled className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] max-sm:min-h-11">
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          Reset to admin version
+                        </Button>
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>The admin removed the original module, so there is nothing to reset to.</TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <Button type="button" variant="outline" onClick={() => setOverrideDialog("reset")} className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] max-sm:min-h-11">
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Reset to admin version
+                  </Button>
+                )
+              )}
               {canEditModule && (
                 <Button asChild variant="outline" className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px]">
                   <Link href={`/trainer/content/modules/${encodeURIComponent(moduleId)}/edit`}>
@@ -212,6 +299,25 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
           )}
         </header>
       </div>
+
+      {copy && (mod.adminUpdatedSinceCopy || originalGone) && (
+        <div role="status" className="flex flex-wrap items-start gap-2 rounded-[8px] border border-[#F5D0C5] bg-[#FDF3F0] px-4 py-3 text-[13px] leading-5 text-[#8C4438]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />
+          <div className="min-w-0 flex-1 space-y-1">
+            {originalGone ? (
+              <p>{ORIGINAL_REMOVED_TEXT}</p>
+            ) : (
+              <p>{ADMIN_UPDATED_TEXT}</p>
+            )}
+          </div>
+          {!originalGone && canReset && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setOverrideDialog("reset")} className="gap-1.5 max-sm:min-h-11">
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              Reset to admin version
+            </Button>
+          )}
+        </div>
+      )}
 
       {active ? (
         /* A selected material is read inline; "Back to module" returns to the overview below. */
@@ -276,7 +382,18 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
               <span className="text-[12px] tabular-nums text-[#64748B]">
                 {materials.length} {materials.length === 1 ? "resource" : "resources"}
               </span>
+              {mod.batchId && canCreateMaterial && mod.status !== "ARCHIVED" ? (
+                <Button type="button" size="sm" variant="outline" onClick={() => setUploadOpen(true)} className="ml-auto gap-1.5 max-sm:min-h-11">
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add material
+                </Button>
+              ) : null}
             </div>
+            {shared && canUpdateMaterial && (
+              <p className="mt-1 text-[12px] text-[#64748B]">
+                To remove a shared material for a batch, customise this module for that batch first.
+              </p>
+            )}
 
             {materialsError && (
               <p role="alert" className="mt-3 text-[13px] text-destructive">
@@ -325,6 +442,18 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                         Open
                         {kind === "link" && <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
                       </Button>
+                      {copy && Boolean(m.canHide) && canUpdateMaterial && (
+                        <Button type="button" variant="outline" onClick={() => setMaterialAction({ kind: "hide", material: m })} className="shrink-0 gap-1.5 rounded-[6px] max-sm:min-h-11">
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          Remove from this batch
+                        </Button>
+                      )}
+                      {Boolean(m.batchId) && Boolean(m.canDelete ?? true) && canDeleteMaterial && Boolean(mod.batchId) && (
+                        <Button type="button" variant="outline" onClick={() => setMaterialAction({ kind: "delete", material: m })} className="shrink-0 gap-1.5 rounded-[6px] border-red-200 text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 max-sm:min-h-11">
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Delete
+                        </Button>
+                      )}
                     </li>
                   );
                 })}
@@ -340,9 +469,121 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                 </div>
               )
             )}
+
+            {copy && hiddenMaterials.length > 0 && (
+              <div className="mt-4 border-t border-[#F1F5F9] pt-3">
+                <button
+                  type="button"
+                  aria-expanded={hiddenOpen}
+                  onClick={() => setHiddenOpen((open) => !open)}
+                  className="flex w-full items-center gap-1.5 rounded-[6px] text-left text-[13px] font-medium text-[#475569] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] max-sm:min-h-11"
+                >
+                  <ChevronDown className={`h-4 w-4 transition-transform duration-150 motion-reduce:transition-none ${hiddenOpen ? "" : "-rotate-90"}`} aria-hidden="true" />
+                  Hidden for this batch ({hiddenMaterials.length})
+                </button>
+                {hiddenOpen && (
+                  <ul className="mt-1 divide-y divide-[#F1F5F9]">
+                    {hiddenMaterials.map((m) => (
+                      <li key={String(m.id)} className="flex flex-wrap items-center gap-3 py-2.5">
+                        <span className="min-w-0 flex-1 basis-40 break-words text-[13.5px] text-[#475569]">{String(m.title ?? "Untitled material")}</span>
+                        {canUpdateMaterial && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            isLoading={restoringId === String(m.id)}
+                            disabled={Boolean(restoringId)}
+                            onClick={async () => {
+                              setRestoringId(String(m.id));
+                              try {
+                                await unhideMaterial(String(m.id), [String(mod.batchId)]);
+                                toast.success("Material restored for this batch.");
+                                setTick((n) => n + 1);
+                              } catch (cause) {
+                                toast.error(apiErrorMessage(cause, "Could not restore this material."));
+                              } finally {
+                                setRestoringId("");
+                              }
+                            }}
+                            className="shrink-0 gap-1.5 max-sm:min-h-11"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Restore
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </section>
         </>
       )}
+
+      <CustomizeModuleDialog open={overrideDialog === "edit"} onOpenChange={(next) => !next && setOverrideDialog(null)} module={mod} batches={courseBatches.batches} loading={courseBatches.loading} onDone={afterOverride} />
+      <HideModuleDialog
+        open={overrideDialog === "hide"}
+        onOpenChange={(next) => !next && setOverrideDialog(null)}
+        module={mod}
+        batches={copy ? resetBatches : courseBatches.batches}
+        loading={!copy && courseBatches.loading}
+        onDone={afterOverride}
+      />
+      <ResetModuleDialog open={overrideDialog === "reset"} onOpenChange={(next) => !next && setOverrideDialog(null)} module={mod} batches={resetBatches} onDone={afterOverride} />
+
+      {Boolean(mod.batchId) && (
+        <ModuleMaterialUploadDialog
+          open={uploadOpen}
+          onClose={() => setUploadOpen(false)}
+          onCreated={() => {
+            toast.success("Material added to this batch.");
+            setTick((n) => n + 1);
+          }}
+          moduleId={moduleId}
+          moduleTitle={String(mod.title ?? "Module")}
+          moduleSequence={mod.sequence != null ? Number(mod.sequence) : undefined}
+          courseId={String(mod.courseId ?? "")}
+          courseName={String(mod.courseName ?? "")}
+          batchId={String(mod.batchId)}
+        />
+      )}
+
+      <ConfirmDialog
+        open={materialAction !== null}
+        onOpenChange={(next) => {
+          if (!next) setMaterialAction(null);
+        }}
+        title={materialAction?.kind === "hide" ? "Remove from this batch" : "Delete material"}
+        description={
+          materialAction?.kind === "hide"
+            ? `Hide ${String(materialAction.material.title ?? "this material")} for ${String(mod.batchName ?? "this batch")} only. The admin's file is not deleted, and you can restore it later.`
+            : `Delete ${String(materialAction?.material.title ?? "this material")}? This cannot be undone.`
+        }
+        confirmLabel={materialAction?.kind === "hide" ? "Remove from this batch" : "Delete"}
+        variant="destructive"
+        busy={materialBusy}
+        onConfirm={async () => {
+          if (!materialAction || materialBusy) return;
+          setMaterialBusy(true);
+          try {
+            const id = String(materialAction.material.id);
+            if (materialAction.kind === "hide") {
+              await hideMaterial(id, [String(mod.batchId)]);
+              toast.success("Material removed from this batch.");
+            } else {
+              await mutate("delete", `/materials/${encodeURIComponent(id)}`);
+              toast.success("Material deleted.");
+            }
+            setMaterialAction(null);
+            setTick((n) => n + 1);
+          } catch (cause) {
+            toast.error(apiErrorMessage(cause, "Could not update this material."));
+          } finally {
+            setMaterialBusy(false);
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={deleteOpen}
