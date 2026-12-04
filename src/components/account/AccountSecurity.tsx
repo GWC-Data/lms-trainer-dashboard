@@ -112,8 +112,8 @@ const formatSessionTime = (iso: string | null | undefined): string => {
 /** Display-only mirror of the rules enforced in `validatePassword` below. */
 const PASSWORD_RULES: { label: string; test: (value: string) => boolean }[] = [
   { label: "At least 8 characters", test: (v) => v.length >= 8 },
-  { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v) },
   { label: "One lowercase letter", test: (v) => /[a-z]/.test(v) },
+  { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v) },
   { label: "One numeric digit", test: (v) => /\d/.test(v) },
 ];
 
@@ -156,7 +156,7 @@ function PasswordInput({
         describedBy={describedBy}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-9 rounded-[6px] pr-11 text-[14px] max-sm:min-h-11 max-sm:text-base"
+        className="h-10 rounded-[6px] pr-11 text-[14px] max-sm:min-h-11 max-sm:text-base"
       />
       <button
         type="button"
@@ -290,7 +290,7 @@ export function ChangePasswordForm({
           )}
         </div>
 
-        <div className="space-y-2">
+        <div className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="new-password" className={labelCls}>
               New password
@@ -314,12 +314,16 @@ export function ChangePasswordForm({
             )}
           </div>
 
-          {/* Live requirements, directly beneath the new password field */}
+          {/* Live requirements panel, directly beneath the new password field */}
+          <div className="rounded-[6px] border border-[#EEF0F3] bg-[#F8FAFC] px-3.5 py-3">
+          <p id="new-password-rules-title" className="mb-2 text-[13px] font-semibold leading-4 text-[#1F2937]">
+            Password requirements
+          </p>
           <ul
             id="new-password-rules"
-            aria-label="Password requirements"
-            style={{ gridTemplateColumns: `repeat(${ruleColumns}, minmax(0, 1fr))` }}
-            className="grid gap-x-4 gap-y-1.5"
+            aria-labelledby="new-password-rules-title"
+            style={{ gridTemplateColumns: `repeat(${ruleColumns}, minmax(0, 1fr))`, ...(ruleColumns === 1 ? { gridAutoFlow: "row", gridTemplateRows: "none" } : {}) }}
+            className="grid grid-flow-col grid-rows-2 gap-x-4 gap-y-2 max-[339px]:grid-flow-row"
           >
             {PASSWORD_RULES.map((rule) => {
               const met = rule.test(newPassword);
@@ -347,6 +351,7 @@ export function ChangePasswordForm({
               );
             })}
           </ul>
+          </div>
         </div>
 
         <div className="space-y-1.5">
@@ -386,14 +391,14 @@ export function ChangePasswordForm({
         )}
       </div>
 
-      <DialogFooter>
+      <DialogFooter className="grid grid-cols-[32fr_68fr] gap-3 sm:flex-none sm:px-6">
         {onCancel && (
           <Button
             type="button"
             variant="outline"
             onClick={onCancel}
             disabled={saving}
-            className="h-9 rounded-[6px] px-4 text-[14px] font-medium max-sm:min-h-11"
+            className="h-10 w-full rounded-[6px] px-4 text-[14px] font-medium max-sm:min-h-11"
           >
             Cancel
           </Button>
@@ -401,8 +406,8 @@ export function ChangePasswordForm({
         <Button
           type="submit"
           isLoading={saving}
-          disabled={saving}
-          className="h-9 rounded-[6px] px-5 text-[14px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 max-sm:min-h-11"
+          disabled={saving || !currentPassword || !newPassword || !confirm}
+          className="h-10 w-full rounded-[6px] px-5 text-[14px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 disabled:border-0 disabled:bg-[#F8D5CA] disabled:text-[#A9654F] disabled:opacity-100 max-sm:min-h-11"
         >
           {saving ? "Updating..." : "Update password"}
         </Button>

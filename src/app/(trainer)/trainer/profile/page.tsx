@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, KeyRound, Lock, Monitor, Network, User, UserCog } from "lucide-react";
+import { ChevronRight, KeyRound, Lock, Monitor, Network, User } from "lucide-react";
 import { toast } from "sonner";
 import { useAppSelector } from "@/store/hooks";
 import { Avatar, getInitials } from "@/components/ui/Avatar";
@@ -36,7 +36,7 @@ function InfoField({ label, children }: { label: string; children: React.ReactNo
   return (
     <div className="min-w-0">
       <dt className="text-[12px] font-medium leading-4 text-[#64748B]">{label}</dt>
-      <dd className="mt-1 break-words text-[14px] font-normal leading-5 text-[#142B49] [overflow-wrap:anywhere]">
+      <dd className="mt-1 break-words text-[14px] font-medium leading-5 text-[#1F2937] [overflow-wrap:anywhere]">
         {children}
       </dd>
     </div>
@@ -53,6 +53,7 @@ function ActionRow({
   stacked,
   trailingChevron,
   haspopup,
+  tone = "neutral",
 }: {
   icon: typeof User;
   title: string;
@@ -62,16 +63,22 @@ function ActionRow({
   stacked: boolean;
   trailingChevron?: boolean;
   haspopup?: boolean;
+  tone?: "brand" | "neutral";
 }) {
   return (
     <div className={cn("flex gap-3 py-3.5 first:pt-0 last:pb-0", stacked ? "flex-col" : "items-center gap-4")}>
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#F8FAFC] text-[#475569] ring-1 ring-[#E5E7EB]">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <span
+          className={cn(
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px]",
+            tone === "brand" ? "bg-[#FDF3F0] text-[#DE896A]" : "bg-[#F1F5F9] text-[#64748B]"
+          )}
+        >
           <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[14px] font-medium leading-5 text-[#142B49]">{title}</p>
-          <p className="text-[13px] leading-5 text-[#64748B]">{description}</p>
+          <p className="text-[14px] font-semibold leading-5 text-[#1F2937]">{title}</p>
+          <p className="text-[12.5px] leading-[18px] text-[#64748B]">{description}</p>
         </div>
       </div>
       <Button
@@ -80,7 +87,7 @@ function ActionRow({
         onClick={onAction}
         aria-haspopup={haspopup ? "dialog" : undefined}
         className={cn(
-          "h-9 shrink-0 gap-1 rounded-[6px] px-3.5 text-[13px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px",
+          "h-9 shrink-0 gap-1 rounded-[6px] bg-white px-3.5 text-[13px] font-medium transition-[background-color,transform] duration-150 active:translate-y-px",
           stacked && "min-h-11 w-full sm:min-h-9 sm:w-auto sm:self-start"
         )}
       >
@@ -97,6 +104,7 @@ export default function TrainerProfilePage() {
   const { sessions, limit, loading, error, reload } = useAccountSessions();
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
   const stacked = width < ACTION_ROW_STACK_BELOW;
+  const wide = width >= 860;
 
   // Password dialog. The form reports whether it holds typed values / is submitting so that closing it is safe.
   const [pwOpen, setPwOpen] = useState(false);
@@ -138,13 +146,10 @@ export default function TrainerProfilePage() {
   const avatarSrc = typeof photoSrc === "string" && photoSrc ? photoSrc : undefined;
 
   return (
-    <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4">
+    <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4 rounded-[12px] bg-[#F7F8FA] p-3 sm:p-5">
       {/* One page container: heading, navigation and every tab share this width and alignment */}
       <header className="form-enter">
-        <h1 className="text-[24px] font-semibold leading-8 text-[#142B49]">Account Settings</h1>
-        <p className="mt-0.5 text-[14px] leading-5 text-[#64748B]">
-          Manage your profile, organisation context and sign-in security.
-        </p>
+        <h1 className="text-[24px] font-semibold leading-8 text-[#1F2937]">Account Settings</h1>
       </header>
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as SettingsTab)} className="flex min-w-0 flex-col gap-4">
@@ -173,37 +178,28 @@ export default function TrainerProfilePage() {
         </TabsList>
 
         <TabsContent value="profile" className="tab-fade mt-0">
-          <div className={cn(CARD, "divide-y divide-[#E5E7EB]")}>
-            {/* Identity: avatar, name and role in one composition with the administrator notice */}
-            <section
-              aria-label="Account overview"
-              className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-5"
-            >
-              <div className="flex min-w-0 items-center gap-4">
+          <div
+            className={cn(
+              "grid items-stretch gap-4 sm:gap-5",
+              wide ? "grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" : "grid-cols-1"
+            )}
+          >
+            {/* Identity card */}
+            <section aria-label="Profile" className={cn(CARD, "flex flex-col p-5")}>
+              <div className="flex flex-col items-center px-1 pt-4 text-center">
                 <Avatar
                   initials={getInitials(fullName)}
                   src={avatarSrc}
-                  className="h-14 w-14 shrink-0 bg-[#FDF3F0] text-[19px] font-semibold text-[#8C4438] sm:h-16 sm:w-16 sm:text-[22px]"
+                  className="h-[80px] w-[80px] shrink-0 bg-[#FDEEE8] text-[28px] font-semibold text-[#D9694A]"
                 />
-                <div className="min-w-0">
-                  <h2 className="break-words text-[20px] font-semibold leading-7 text-[#142B49] [overflow-wrap:anywhere] sm:text-[22px] sm:leading-8">
-                    {fullName}
-                  </h2>
-                  <span className="mt-0.5 inline-flex h-5 items-center gap-1 rounded-[6px] bg-[#FDF3F0] px-2 text-[12px] font-medium text-[#8C4438]">
-                    <UserCog className="h-3.5 w-3.5" aria-hidden="true" />
-                    {role}
-                  </span>
-                </div>
+                <h2 className="mt-4 max-w-full break-words text-[20px] font-semibold leading-7 text-[#1F2937] [overflow-wrap:anywhere]">
+                  {fullName}
+                </h2>
+                <span className="mt-3 inline-flex h-6 items-center rounded-[4px] bg-[#FDEEE8] px-2.5 text-[12px] font-medium uppercase tracking-wide text-[#C4553A]">
+                  {role}
+                </span>
               </div>
-              <p className="flex items-start gap-1.5 text-[12px] leading-[18px] text-[#64748B] sm:max-w-[280px]">
-                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Account details are managed by your administrator and are read-only.
-              </p>
-            </section>
-
-            <section aria-label="Account information" className="p-4 sm:p-5">
-              <dl className="grid gap-x-8 gap-y-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-                <InfoField label="Email address">{email}</InfoField>
+              <dl className="mt-6 min-w-0 space-y-4 border-t border-[#E5E7EB] pt-5">
                 <InfoField label={institutionNames.length > 1 ? "Assigned institutions" : "Assigned institution"}>
                   {institutionNames.length > 1 ? (
                     <ul className="space-y-0.5">
@@ -215,34 +211,56 @@ export default function TrainerProfilePage() {
                     institutionNames[0] ?? "No institution assigned"
                   )}
                 </InfoField>
+                <InfoField label="Email address">{email}</InfoField>
               </dl>
             </section>
 
-            <section aria-labelledby="security-heading" className="p-4 sm:p-5">
-              <h2 id="security-heading" className="mb-3.5 text-[16px] font-semibold leading-6 text-[#142B49]">
-                Security &amp; access
-              </h2>
-              <div className="divide-y divide-[#F1F5F9]">
-                <ActionRow
-                  icon={KeyRound}
-                  title="Password"
-                  description="Choose a strong password that you do not use anywhere else."
-                  actionLabel="Change password"
-                  onAction={() => setPwOpen(true)}
-                  stacked={stacked}
-                  haspopup
-                />
-                <ActionRow
-                  icon={Monitor}
-                  title="Devices and sessions"
-                  description="See where you are signed in and sign out of devices."
-                  actionLabel="View sessions"
-                  onAction={() => setTab("sessions")}
-                  stacked={stacked}
-                  trailingChevron
-                />
-              </div>
-            </section>
+            <div className="flex min-w-0 flex-col gap-4">
+              <section aria-labelledby="account-info-heading" className={cn(CARD, "p-5")}>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 id="account-info-heading" className="text-[16px] font-semibold leading-6 text-[#1F2937]">
+                    Account information
+                  </h2>
+                  <span className="shrink-0 rounded-[4px] bg-[#F1F5F9] px-2 py-1 text-[12px] font-medium leading-4 text-[#64748B]">
+                    Read-only
+                  </span>
+                </div>
+                <dl className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 min-[480px]:grid-cols-2">
+                  <InfoField label="Full name">{fullName}</InfoField>
+                  <InfoField label="Account role">{role.charAt(0) + role.slice(1).toLowerCase()}</InfoField>
+                </dl>
+                <p className="mt-4 rounded-[6px] bg-[#F8FAFC] px-3.5 py-2.5 text-[13px] leading-5 text-[#64748B]">
+                  Account details are managed by your administrator.
+                </p>
+              </section>
+
+              <section aria-labelledby="security-heading" className={cn(CARD, "p-5")}>
+                <h2 id="security-heading" className="mb-4 text-[16px] font-semibold leading-6 text-[#1F2937]">
+                  Security &amp; access
+                </h2>
+                <div className="divide-y divide-[#EEF0F3]">
+                  <ActionRow
+                    icon={KeyRound}
+                    tone="brand"
+                    title="Password"
+                    description="Manage your account password"
+                    actionLabel="Change password"
+                    onAction={() => setPwOpen(true)}
+                    stacked={stacked}
+                    haspopup
+                  />
+                  <ActionRow
+                    icon={Monitor}
+                    title="Devices and sessions"
+                    description="Manage your signed-in devices"
+                    actionLabel="View sessions"
+                    onAction={() => setTab("sessions")}
+                    stacked={stacked}
+                    trailingChevron
+                  />
+                </div>
+              </section>
+            </div>
           </div>
         </TabsContent>
 
@@ -266,11 +284,19 @@ export default function TrainerProfilePage() {
       {/* Change password: a dialog on desktop, a bottom sheet on phones. Closing it unmounts the form and clears every value. */}
       <Dialog open={pwOpen} onOpenChange={(next) => (next ? setPwOpen(true) : requestClosePassword())}>
         <DialogContent
-          className="max-w-[480px] max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none"
+          className="max-w-[460px] rounded-[10px] max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none"
         >
-          <DialogHeader>
-            <DialogTitle>Change password</DialogTitle>
-            <DialogDescription>Enter your current password, then choose a new one.</DialogDescription>
+          <DialogHeader className="flex-row items-start gap-3 border-b-0 pb-1 sm:pb-1">
+            <span
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]"
+            >
+              <Lock className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <DialogTitle className="text-[18px] leading-6 text-[#1F2937]">Change password</DialogTitle>
+              <DialogDescription className="mt-0">Update your account password securely.</DialogDescription>
+            </div>
           </DialogHeader>
           <ChangePasswordForm
             onStateChange={onPwState}
