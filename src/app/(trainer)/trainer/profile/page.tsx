@@ -157,10 +157,10 @@ export default function TrainerProfilePage() {
             <TabsTrigger
               key={id}
               value={id}
-              className="group h-11 gap-2 rounded-none border-0 bg-transparent px-3.5 py-0 text-[14px] font-medium text-[#64748B] shadow-none hover:text-[#142B49] focus-visible:bg-[#FDF3F0]/70 focus-visible:ring-0 data-[state=active]:bg-transparent data-[state=active]:text-[#8C4438]"
+              className="h-11 gap-2 rounded-none border-0 bg-transparent px-3.5 py-0 text-[14px] font-medium text-[#64748B] shadow-none hover:text-[#142B49] focus-visible:bg-[#FDF3F0]/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] data-[state=active]:bg-transparent data-[state=active]:text-[#8C4438]"
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="underline-offset-[6px] group-focus-visible:underline">{label}</span>
+              <span>{label}</span>
             </TabsTrigger>
           ))}
           {bar && (
