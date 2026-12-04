@@ -86,28 +86,30 @@ const report = (verb: string, outcome: SessionOutcome) => {
   }
 };
 
-/** Confirm, then cancel. Resolves true when something changed. Attendance records are never touched. */
-export async function cancelSessionFlow(s: CalendarSession): Promise<boolean> {
+export type SessionActionOutcome = "done" | "dismissed" | "error";
+
+/** Confirm, then cancel. Attendance records are never touched. */
+export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActionOutcome> {
   const choice = await ask(s, {
     title: "Cancel this session?",
     confirm: "Cancel session",
     lead: "Trainees will see it as cancelled. Any attendance already recorded is kept.",
     withReason: true,
   });
-  if (!choice) return false;
+  if (!choice) return "dismissed";
   try {
     const outcome = await cancelCalendarSessionApi(s.id, choice.scope, choice.reason);
     emitDataChanged("/attendance/calendar");
     report("Cancelled", outcome);
-    return outcome.affected > 0;
+    return "done";
   } catch (cause) {
     toast.error(apiErrorMessage(cause, "Unable to cancel this session."));
-    return false;
+    return "error";
   }
 }
 
 /** Confirm, then delete. The backend refuses sessions that have attendance; those must be cancelled instead. */
-export async function deleteSessionFlow(s: CalendarSession): Promise<boolean> {
+export async function deleteSessionFlow(s: CalendarSession): Promise<SessionActionOutcome> {
   const choice = await ask(s, {
     title: "Delete this session?",
     confirm: "Delete session",
@@ -115,14 +117,14 @@ export async function deleteSessionFlow(s: CalendarSession): Promise<boolean> {
     withReason: false,
     destructive: true,
   });
-  if (!choice) return false;
+  if (!choice) return "dismissed";
   try {
     const outcome = await deleteCalendarSessionApi(s.id, choice.scope);
     emitDataChanged("/attendance/calendar");
     report("Deleted", outcome);
-    return outcome.affected > 0;
+    return "done";
   } catch (cause) {
     toast.error(apiErrorMessage(cause, "Unable to delete this session."));
-    return false;
+    return "error";
   }
 }
