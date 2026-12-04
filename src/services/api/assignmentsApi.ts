@@ -37,6 +37,7 @@ export interface AssignmentRecord {
   attachmentSizeBytes: number | null;
   eligibleCount?: number;
   evaluatedCount?: number;
+  createdBy?: string;
 }
 
 export interface AssignmentListSummary {

@@ -14,16 +14,18 @@ import {
   RefreshCw,
   Save,
   Search,
+  Trash2,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatSize } from "@/features/materials/MaterialViewer";
-import { downloadAuthenticatedFile } from "@/features/workspace/api";
+import { downloadAuthenticatedFile, mutate } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import {
@@ -75,8 +77,11 @@ const PREVIEWABLE = /\.(pdf|txt)$/i;
  */
 export default function AssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
   const router = useRouter();
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canUpdate = permissions.includes("assessment:update");
+  const canDelete = permissions.includes("assessment:delete");
   const canEvaluate = permissions.includes("assessment:evaluate");
 
   const [register, setRegister] = useState<MarksRegister | null>(null);
@@ -90,6 +95,8 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
   const [uploadOpen, setUploadOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [downloadingFile, setDownloadingFile] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   usePublishCrumbTitle(assignmentId, register?.assignment?.title);
 
@@ -249,6 +256,11 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
 
   const isDraft = assignment.status === "DRAFT";
   const canEdit = canUpdate && assignment.status !== "CLOSED";
+  const canDeleteAssignment =
+    canDelete &&
+    Boolean(assignment.batchId) &&
+    String(assignment.createdBy ?? "") === currentUserId &&
+    register.summary.evaluated === 0;
   const editable = canEvaluate && !isDraft;
   const hasRoster = rows.length > 0;
   const instructions = assignment.description?.trim() ?? "";
@@ -289,6 +301,16 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
               >
                 <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                 Edit
+              </Button>
+            )}
+            {canDeleteAssignment && (
+              <Button
+                variant="outline"
+                className="h-9 rounded-[6px] border-red-200 px-3.5 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Delete
               </Button>
             )}
             {canUpdate && isDraft && (
@@ -587,6 +609,32 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
         hasEligibleTrainees={hasRoster}
         onSaved={() => setTick((n) => n + 1)}
         onMissing={() => setTick((n) => n + 1)}
+      />
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setDeleteOpen(false);
+        }}
+        title="Delete assignment"
+        description={`Delete ${assignment.title}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={async () => {
+          if (deleting) return;
+          setDeleting(true);
+          try {
+            await mutate("delete", `/assignments/${encodeURIComponent(assignmentId)}`);
+            toast.success("Assignment deleted.");
+            setDeleteOpen(false);
+            router.replace("/trainer/assignments");
+          } catch (cause) {
+            toast.error(apiErrorMessage(cause, "Could not delete assignment."));
+          } finally {
+            setDeleting(false);
+          }
+        }}
       />
     </div>
   );
