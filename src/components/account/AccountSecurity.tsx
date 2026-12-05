@@ -3,20 +3,28 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Circle, Eye, EyeOff, LogOut, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
+import { LogOut, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
 import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
 import { useAppDispatch } from "@/store/hooks";
 import { clearSession } from "@/store/slices/authSlice";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { DialogFooter } from "@/components/ui/Dialog";
-import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getApiErrorMessage } from "@/features/workspace/errors";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { parseApiError } from "@/lib/apiErrors";
 import { confirmDestructiveAction } from "@/lib/confirmDiscard";
+import {
+  DIFFERENT_FROM_CURRENT_RULE,
+  PASSWORD_RULES,
+  PasswordInput,
+  PasswordMatchStatus,
+  PasswordRequirements,
+  evaluatePasswordRules,
+  validatePassword,
+} from "./PasswordChecklist";
 import { cn } from "@/lib/utils";
 
 export interface DeviceSession {
@@ -110,90 +118,8 @@ const formatSessionTime = (iso: string | null | undefined): string => {
   return Number.isNaN(ms) ? "unknown" : tsFormat.format(ms);
 };
 
-/** Backend limit (`Field.password()`): at most 128 characters, so the inputs stop there. */
-const PASSWORD_MAX = 128;
-
-interface PasswordRule {
-  label: string;
-  test: (next: string, current: string) => boolean;
-  /** Rules that describe the new password itself drive the 4-segment strength bar. */
-  strength: boolean;
-}
-
-/**
- * Mirror of what the server enforces on POST /auth/change-password: `Field.password()` (8-128 characters, a lowercase
- * letter, an uppercase letter and a digit) and, in the service, "the new password must be different from the current one".
- */
-const PASSWORD_RULES: PasswordRule[] = [
-  { label: "At least 8 characters", test: (v) => v.length >= 8, strength: true },
-  { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v), strength: true },
-  { label: "One lowercase letter", test: (v) => /[a-z]/.test(v), strength: true },
-  { label: "One numeric digit", test: (v) => /\d/.test(v), strength: true },
-  { label: "Different from current password", test: (v, current) => v.length > 0 && current.length > 0 && v !== current, strength: false },
-];
-
-const STRENGTH_COLOURS = ["bg-[#E5E7EB]", "bg-[#EF4444]", "bg-[#F59E0B]", "bg-[#84CC16]", "bg-[#22C55E]"];
-
-const validatePassword = (password: string): string | null => {
-  if (password.length < 8) return "Password must be at least 8 characters long.";
-  if (!/[A-Z]/.test(password)) return "Password must include at least one uppercase letter.";
-  if (!/[a-z]/.test(password)) return "Password must include at least one lowercase letter.";
-  if (!/\d/.test(password)) return "Password must include at least one numeric digit.";
-  return null;
-};
-
-function PasswordInput({
-  id,
-  value,
-  onChange,
-  autoComplete,
-  placeholder,
-  invalid,
-  describedBy,
-  autoFocus,
-}: {
-  id: string;
-  value: string;
-  onChange: (val: string) => void;
-  autoComplete: string;
-  placeholder: string;
-  invalid?: boolean;
-  describedBy?: string;
-  autoFocus?: boolean;
-}) {
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <div className="relative flex items-center">
-      <Input
-        id={id}
-        type={visible ? "text" : "password"}
-        autoComplete={autoComplete}
-        required
-        autoFocus={autoFocus}
-        maxLength={PASSWORD_MAX}
-        placeholder={placeholder}
-        invalid={invalid}
-        describedBy={describedBy}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-[42px] rounded-[6px] pr-11 text-[14px] placeholder:text-[#9CA3AF] max-sm:min-h-11 max-sm:text-base"
-      />
-      <button
-        type="button"
-        onClick={() => setVisible((v) => !v)}
-        aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-[6px] text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F1F5F9] hover:text-[#102747] active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none max-sm:h-10 max-sm:w-10"
-      >
-        {visible ? (
-          <EyeOff className="h-4 w-4" aria-hidden="true" />
-        ) : (
-          <Eye className="h-4 w-4" aria-hidden="true" />
-        )}
-      </button>
-    </div>
-  );
-}
+/** The checklist for the change-password dialog: the server rules plus "different from the current password". */
+const CHANGE_PASSWORD_RULES = [...PASSWORD_RULES, DIFFERENT_FROM_CURRENT_RULE];
 
 /**
  * Change password form (`POST /auth/change-password`), laid out for a dialog: a scrollable body and a footer that stays
@@ -235,10 +161,7 @@ export function ChangePasswordForm({
     onStateChange?.({ dirty, saving });
   }, [dirty, saving, onStateChange]);
 
-  const results = PASSWORD_RULES.map((rule) => rule.test(newPassword, currentPassword));
-  const metCount = results.filter(Boolean).length;
-  const strengthCount = PASSWORD_RULES.reduce((n, rule, i) => n + (rule.strength && results[i] ? 1 : 0), 0);
-  const allMet = metCount === PASSWORD_RULES.length;
+  const { allMet } = evaluatePasswordRules(CHANGE_PASSWORD_RULES, newPassword, currentPassword);
   const matches = confirm.length > 0 && confirm === newPassword;
   const canSubmit = Boolean(currentPassword) && allMet && matches;
 
@@ -346,53 +269,7 @@ export function ChangePasswordForm({
         </div>
 
         {/* Live requirements, mirrored from the server rules */}
-        <div className="mt-4">
-          <div className="flex items-baseline justify-between gap-2">
-            <p id="new-password-rules-title" className="text-[13px] font-semibold leading-4 text-[#475569]">
-              Password requirements
-            </p>
-            <p className="text-[12px] tabular-nums text-[#64748B]" aria-live="polite">
-              {metCount} of {PASSWORD_RULES.length} met
-            </p>
-          </div>
-          <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden="true">
-            {[1, 2, 3, 4].map((segment) => (
-              <span
-                key={segment}
-                className={cn(
-                  "h-1 rounded-full transition-colors duration-150 motion-reduce:transition-none",
-                  segment <= strengthCount ? STRENGTH_COLOURS[strengthCount] : STRENGTH_COLOURS[0]
-                )}
-              />
-            ))}
-          </div>
-          <ul
-            id="new-password-rules"
-            aria-labelledby="new-password-rules-title"
-            className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2.5 min-[380px]:grid-cols-2"
-          >
-            {PASSWORD_RULES.map((rule, i) => {
-              const met = results[i];
-              return (
-                <li
-                  key={rule.label}
-                  className={cn(
-                    "flex items-center gap-2 text-[12px] leading-4 transition-colors duration-150 motion-reduce:transition-none",
-                    met ? "text-[#15803D]" : "text-[#64748B]"
-                  )}
-                >
-                  {met ? (
-                    <Check className="form-pop h-3 w-3 shrink-0 stroke-[3] text-[#22C55E]" aria-hidden="true" />
-                  ) : (
-                    <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#94A3B8]" />
-                  )}
-                  <span className="min-w-0">{rule.label}</span>
-                  <span className="sr-only">{met ? "(met)" : "(not met)"}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <PasswordRequirements id="new-password" rules={CHANGE_PASSWORD_RULES} password={newPassword} current={currentPassword} className="mt-4" />
 
         <div className="mt-4 space-y-1.5">
           <label htmlFor="confirm-password" className={labelCls}>
@@ -410,13 +287,7 @@ export function ChangePasswordForm({
               if (fieldErrors.confirm) setFieldErrors((p) => ({ ...p, confirm: undefined }));
             }}
           />
-          <p
-            id="confirm-password-status"
-            role={confirm.length > 0 && !matches ? "alert" : "status"}
-            className={cn("text-[12px] font-medium leading-4", matches ? "text-[#15803D]" : "text-destructive", confirm.length === 0 && "hidden")}
-          >
-            {confirm.length === 0 ? "" : matches ? "Passwords match" : "Passwords do not match"}
-          </p>
+          <PasswordMatchStatus id="confirm-password-status" password={newPassword} confirm={confirm} />
         </div>
       </div>
 

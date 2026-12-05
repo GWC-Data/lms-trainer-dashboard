@@ -278,11 +278,11 @@ export function CoursesPage() {
     [batches]
   );
 
+  // "" = All institutions. A saved/typed value that is no longer one of the trainer's institutions falls back to All;
+  // a trainer with a single institution is always scoped to it.
   const institutionFilter = useMemo(() => {
-    if (institutionPick && institutions.some((i) => i.id === institutionPick)) {
-      return institutionPick;
-    }
-    return institutions[0]?.id ?? "";
+    if (institutions.length === 1) return institutions[0].id;
+    return institutionPick && institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   }, [institutions, institutionPick]);
 
   const selectedInstitutionName = useMemo(
@@ -290,19 +290,23 @@ export function CoursesPage() {
     [institutions, institutionFilter]
   );
 
-  // Persist active institution so navigating to Course Details and back keeps context.
+  // Persist the pick (including "All" = nothing stored) so navigating to Course Details and back keeps context.
   useEffect(() => {
-    if (institutionFilter) writeStoredInstitution(institutionFilter);
-  }, [institutionFilter]);
+    if (institutions.length > 0) writeStoredInstitution(institutionFilter);
+  }, [institutionFilter, institutions.length]);
 
   // Scope courses strictly to the selected institution with exact per-institution batch & module counts.
   const scopedCourses = useMemo<Row[]>(() => {
-    if (!institutionFilter) return [];
-
     const batchesByCourse = new Map<string, Set<string>>();
+    const institutionsByCourse = new Map<string, Set<string>>();
     for (const b of batches) {
-      if (String(b.institutionId ?? "") !== institutionFilter) continue;
+      if (institutionFilter && String(b.institutionId ?? "") !== institutionFilter) continue;
       const cId = String(b.courseId ?? "");
+      if (cId && b.institutionName) {
+        const names = institutionsByCourse.get(cId) ?? new Set<string>();
+        names.add(String(b.institutionName));
+        institutionsByCourse.set(cId, names);
+      }
       const bId = String(b.id ?? "");
       if (!cId || !bId) continue;
       let set = batchesByCourse.get(cId);
@@ -331,7 +335,10 @@ export function CoursesPage() {
           ...r,
           batchCount: instBatchIds.size,
           moduleCount: scopedModuleCount,
-          institutionName: selectedInstitutionName,
+          // In "All institutions" a course taught in two institutions lists both, so no row hides where it runs.
+          institutionName: institutionFilter
+            ? selectedInstitutionName
+            : Array.from(institutionsByCourse.get(cId) ?? []).sort((x, y) => x.localeCompare(y)).join(", "),
         };
       });
   }, [allCourses, batches, institutionFilter, modulesByCourse, selectedInstitutionName]);
@@ -626,11 +633,11 @@ export function CoursesPage() {
                 aria-label="Filter by institution"
                 value={institutionFilter}
                 onValueChange={(val) => {
-                  if (!val) return;
                   setInstitutionPick(val);
                   setPage(1);
                 }}
-                options={institutions.map((i) => ({ value: i.id, label: i.name }))}
+                placeholder="All institutions"
+                options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
                 className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
               />
             </div>

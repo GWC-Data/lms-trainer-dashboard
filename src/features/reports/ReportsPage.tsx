@@ -305,7 +305,7 @@ export default function ReportsPage() {
               <TabsTrigger
                 key={t.id}
                 value={t.id}
-                className="h-11 rounded-none border-b-2 border-transparent px-4 py-0 text-[14px] font-medium text-[#64748B] hover:text-[#142B49] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]/50 data-[state=active]:border-[#DE896A] data-[state=active]:text-[#142B49] sm:h-10 sm:text-[13px]"
+                className="h-11 rounded-none border-b-2 border-transparent px-4 py-0 text-[14px] font-medium text-[#64748B] no-underline outline-none ring-0 hover:text-[#142B49] hover:no-underline focus:outline-none focus:ring-0 focus-visible:bg-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:border-[#DE896A]/60 focus-visible:text-[#8C4438] focus-visible:no-underline data-[state=active]:border-[#DE896A] data-[state=active]:text-[#142B49] data-[state=active]:no-underline sm:h-10 sm:text-[13px]"
               >
                 {t.label}
               </TabsTrigger>

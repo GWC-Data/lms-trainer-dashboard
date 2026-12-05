@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
 import AttendanceHistory from "./AttendanceHistory";
-import TakeAttendance from "./TakeAttendance";
+import TakeAttendance, { type HistoryFilter } from "./TakeAttendance";
 
 /**
  * Trainer attendance.
@@ -24,6 +24,7 @@ export default function AttendancePage() {
   const canRead = permissions.includes("attendance:read");
   const canCreate = permissions.includes("attendance:create");
   const [tab, setTab] = useState(canCreate ? "take" : "history");
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter | undefined>(undefined);
 
   if (!canRead) {
     return (
@@ -56,12 +57,17 @@ export default function AttendancePage() {
 
         {canCreate && (
           <TabsContent value="take" className="mt-3.5">
-            <TakeAttendance onViewHistory={() => setTab("history")} />
+            <TakeAttendance
+              onViewHistory={(filter) => {
+                setHistoryFilter(filter);
+                setTab("history");
+              }}
+            />
           </TabsContent>
         )}
 
         <TabsContent value="history" className="mt-3.5">
-          <AttendanceHistory />
+          <AttendanceHistory initialFilter={historyFilter} />
         </TabsContent>
       </Tabs>
     </div>

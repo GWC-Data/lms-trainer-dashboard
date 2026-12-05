@@ -167,12 +167,15 @@ export default function MaterialsPage() {
         .sort((x, y) => x.name.localeCompare(y.name)),
     [batches]
   );
-  const institutionFilter = institutions.some((i) => i.id === institutionPick) ? institutionPick : institutions[0]?.id ?? "";
+  // "" = All institutions (default with 2+, also the fallback for a stale saved value); one institution is always selected.
+  const institutionFilter =
+    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+  const showInstitution = !institutionFilter && institutions.length > 1;
   const courseOptions = useMemo(
     () =>
       Array.from(
         batches
-          .filter((b) => String(b.institutionId ?? "") === institutionFilter)
+          .filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter)
           .reduce((map, b) => {
             const id = String(b.courseId ?? "");
             if (id) map.set(id, String(b.courseName ?? "Course"));
@@ -453,11 +456,11 @@ export default function MaterialsPage() {
                 aria-label="Institution filter"
                 value={institutionFilter}
                 onValueChange={(val) => {
-                  if (!val) return;
                   setInstitutionPick(val);
                   setCoursePick("");
                 }}
-                options={institutions.map((i) => ({ value: i.id, label: i.name }))}
+                placeholder="All institutions"
+                options={[...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []), ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               />
             </div>
           )}
@@ -530,7 +533,7 @@ export default function MaterialsPage() {
                         rememberAndOpen(String(row.id));
                       }}
                       title={title}
-                      className="block truncate text-[13px] font-medium leading-[18px] text-[#102747] hover:text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                      className="block truncate text-[13px] font-medium leading-[18px] text-[#102747] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
                     >
                       {title}
                     </Link>
@@ -577,12 +580,16 @@ export default function MaterialsPage() {
             cell: (row) => {
               const isCourseWide = row.batchId == null || row.batchId === "";
               const label = isCourseWide ? "All batches" : String(row.batchName || "—");
+              const institution = showInstitution && row.institutionName ? String(row.institutionName) : "";
               return (
-                <span
-                  className={`block w-full truncate text-[13px] font-normal leading-[18px] ${isCourseWide ? "text-[#64748B]" : "text-[#102747]"}`}
-                >
-                  {label}
-                </span>
+                <div className="w-full min-w-0 leading-tight" title={institution ? `${label} · ${institution}` : undefined}>
+                  <span
+                    className={`block w-full truncate text-[13px] font-normal leading-[18px] ${isCourseWide ? "text-[#64748B]" : "text-[#102747]"}`}
+                  >
+                    {label}
+                  </span>
+                  {institution ? <span className="block truncate text-[11.5px] leading-4 text-[#64748B]">{institution}</span> : null}
+                </div>
               );
             },
           },

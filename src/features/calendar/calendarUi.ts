@@ -1,5 +1,5 @@
 import { formatTime12 } from "@/components/ui/time-input";
-import { resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
+import { isBatchEligibleForNewContent, resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import type { BatchFilterItem } from "@/services/types/trainerCourses.types";
 import type { CalendarSession, SessionPhase } from "@/services/types/trainerCalendar.types";
@@ -81,7 +81,7 @@ export const batchEligibility = (batch: BatchFilterItem, date?: string, today = 
   const end = dateOnly(batch.endDate);
   if (status === "CANCELLED") return { ok: false, reason: "This batch was cancelled." };
   if (status === "COMPLETED") return { ok: false, reason: "This batch is completed." };
-  if (status === "ENDED" || (end && end < today)) {
+  if (!isBatchEligibleForNewContent(batch) || (end && end < today)) {
     return { ok: false, reason: end ? `Its schedule ended on ${formatDateOnly(end)}.` : "Its schedule has ended." };
   }
   const day = date || today;

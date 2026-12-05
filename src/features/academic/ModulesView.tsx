@@ -52,10 +52,13 @@ const chip = "inline-flex max-w-full items-center rounded-[5px] px-2 py-0.5 text
 function RowActionDialogs({
   state,
   scopeBatchId,
+  institutionId,
   onClose,
 }: {
   state: { row: Row; action: RowAction } | null;
   scopeBatchId: string;
+  /** Institution the list is filtered to ("" = All): only that institution's batches are preselected in the dialogs. */
+  institutionId: string;
   onClose: () => void;
 }) {
   const action = state?.action ?? null;
@@ -78,9 +81,9 @@ function RowActionDialogs({
 
   return (
     <>
-      <CustomizeModuleDialog open={open && action === "edit"} onOpenChange={close} module={shown.row} batches={batches} loading={loading} onDone={onClose} />
-      <HideModuleDialog open={open && action === "hide"} onOpenChange={close} module={shown.row} batches={hideBatches} loading={loading && !isCustomisedCopy(shown.row)} onDone={onClose} />
-      <ResetModuleDialog open={open && action === "reset"} onOpenChange={close} module={shown.row} batches={resetBatches} onDone={onClose} />
+      <CustomizeModuleDialog open={open && action === "edit"} onOpenChange={close} module={shown.row} batches={batches} loading={loading} preselectInstitutionId={institutionId} onDone={onClose} />
+      <HideModuleDialog open={open && action === "hide"} onOpenChange={close} module={shown.row} batches={hideBatches} loading={loading && !isCustomisedCopy(shown.row)} preselectInstitutionId={institutionId} onDone={onClose} />
+      <ResetModuleDialog open={open && action === "reset"} onOpenChange={close} module={shown.row} batches={resetBatches} preselectInstitutionId={institutionId} onDone={onClose} />
       <ConfirmDialog
         open={open && action === "delete"}
         onOpenChange={close}
@@ -126,6 +129,7 @@ const readStoredInstitution = (): string => {
 const writeStoredInstitution = (institutionId: string) => {
   try {
     if (institutionId) sessionStorage.setItem(INSTITUTION_STORAGE_KEY, institutionId);
+    else sessionStorage.removeItem(INSTITUTION_STORAGE_KEY);
   } catch {
     /* ignore storage errors */
   }
@@ -283,13 +287,24 @@ export function ModulesPage() {
     [batches]
   );
 
-  const institutionFilter = institutions.some((i) => i.id === institutionPick)
-    ? institutionPick
-    : institutions[0]?.id ?? "";
+  // "" = All institutions (default with 2+, and the fallback for a stale saved value); one institution is always selected.
+  const institutionFilter =
+    institutions.length === 1
+      ? institutions[0].id
+      : institutions.some((i) => i.id === institutionPick)
+      ? institutionPick
+      : "";
+  const showInstitution = !institutionFilter && institutions.length > 1;
+  // Batch id -> institution name, so a batch-scoped module can say which institution its batch belongs to.
+  const batchInstitution = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of batches) if (b.id && b.institutionName) map.set(String(b.id), String(b.institutionName));
+    return map;
+  }, [batches]);
 
   useEffect(() => {
-    if (institutionFilter) writeStoredInstitution(institutionFilter);
-  }, [institutionFilter]);
+    if (institutions.length > 0) writeStoredInstitution(institutionFilter);
+  }, [institutionFilter, institutions.length]);
 
   const institutionCourses = useMemo(() => {
     const sorted = [...courses].sort((a, b) =>
@@ -510,13 +525,16 @@ export function ModulesPage() {
         flex: 1.1,
         tooltipValue: (row) =>
           row.batchId
-            ? `Batch-specific: ${String(row.batchName ?? "")}`
+            ? `Batch-specific: ${String(row.batchName ?? "")}${showInstitution && batchInstitution.get(String(row.batchId)) ? ` · ${batchInstitution.get(String(row.batchId))}` : ""}`
             : "Shared across all batches",
         cell: (row) =>
           row.batchId ? (
             <span className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-[#F5D0C5] bg-[#FDF3F0] px-2 py-0.5 text-[12px] font-medium text-[#8C4438]">
               <Users className="h-3 w-3 shrink-0 text-[#DE896A]" aria-hidden="true" />
-              <span className="truncate">{String(row.batchName ?? "Batch")}</span>
+              <span className="truncate">
+                {String(row.batchName ?? "Batch")}
+                {showInstitution && batchInstitution.get(String(row.batchId)) ? ` · ${batchInstitution.get(String(row.batchId))}` : ""}
+              </span>
             </span>
           ) : (
             <Tooltip>
@@ -597,7 +615,7 @@ export function ModulesPage() {
         },
       },
     ],
-    []
+    [showInstitution, batchInstitution]
   );
 
   if (!canReadModules) {
@@ -685,13 +703,13 @@ export function ModulesPage() {
               aria-label="Institution filter"
               value={institutionFilter}
               onValueChange={(nextInst) => {
-                if (!nextInst) return;
                 setInstitutionPick(nextInst);
                 setCoursePick(ALL_COURSES);
                 setScopePick(ALL_SCOPES);
                 setPage(1);
               }}
-              options={institutions.map((i) => ({ value: i.id, label: i.name }))}
+              placeholder="All institutions"
+              options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
           </div>
@@ -952,6 +970,7 @@ export function ModulesPage() {
       <RowActionDialogs
         state={rowAction}
         scopeBatchId={scopeFilter === ALL_SCOPES ? "" : scopeFilter}
+        institutionId={institutionFilter}
         onClose={() => setRowAction(null)}
       />
     </div>

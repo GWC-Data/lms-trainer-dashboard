@@ -21,7 +21,7 @@ import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { isBatchCancelled, resolveBatchStatus } from "@/lib/batchStatus";
+import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
 import {
   createAssignment,
@@ -149,7 +149,8 @@ export function AssignmentForm({
           courseId: String(b.courseId ?? ""),
           courseName: String(b.courseName ?? "Course"),
         }))
-        .filter((b) => b.id && !isBatchCancelled(b)),
+        // New assignments only go to active or upcoming batches.
+        .filter((b) => b.id && isBatchEligibleForNewContent({ effectiveStatus: b.status })),
     [batches]
   );
 
@@ -730,7 +731,7 @@ export function AssignmentForm({
           <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
             {lockedRow("Course", assignment!.courseName)}
             {lockedRow("Institution", assignment!.institutionName)}
-            {lockedRow("Batch", assignment!.batchName)}
+            {lockedRow("Batch", [assignment!.batchName, closedBatchTag(assignment!.batchStatus)].filter(Boolean).join(" · "))}
           </dl>
         </div>
       ) : scopeState === "loading" ? (
@@ -782,7 +783,7 @@ export function AssignmentForm({
           {activeCourseId &&
             (courseInstitutions.length === 0 ? (
               <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
-                No eligible batches for this course.
+                {NO_ELIGIBLE_BATCHES_TEXT}
               </p>
             ) : (
               <BatchPanel
@@ -859,7 +860,7 @@ export function AssignmentForm({
             role="status"
             className="rounded-[8px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-800"
           >
-            You are not assigned to any batch yet, so assignments cannot be created. Ask your administrator to assign you to a batch.
+            Assignments can only be created for active or upcoming batches, and none are assigned to you right now. Completed and ended batches are not offered.
           </div>
         )}
 

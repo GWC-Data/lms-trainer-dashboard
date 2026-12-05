@@ -6,6 +6,7 @@ import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
 import { TrainerPortalBackground } from "@/components/layouts/TrainerPortalBackground";
 import { PageLoader } from "@/components/ui/PageLoader";
+import { SessionLoader } from "@/components/ui/SessionLoader";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UnauthorizedState } from "@/components/common/UnauthorizedState";
 
@@ -30,7 +31,7 @@ export default function TrainerLayout({
 
 
   if (!mounted || isBootstrapping) {
-    return <PageLoader label="Preparing your workspace..." />;
+    return <SessionLoader label="Preparing your workspace..." />;
   }
 
   if (!user) {

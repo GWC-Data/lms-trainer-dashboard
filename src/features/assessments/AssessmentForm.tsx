@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { dateOnly, endOfDayIso, startOfDayIso } from "@/lib/dateOnly";
 
 export type AssessmentKind = "QUIZ" | "ASSIGNMENT";
@@ -121,7 +122,22 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
     return () => { cancelled = true; };
   }, [open, editing, kind, values.courseId]);
 
-  const courseBatches = useMemo(() => batches.filter((batch) => String(batch.courseId) === values.courseId), [batches, values.courseId]);
+  const courseBatches = useMemo(
+    () => batches.filter((batch) => String(batch.courseId) === values.courseId && isBatchEligibleForNewContent(batch)),
+    [batches, values.courseId]
+  );
+  // A date error (client or server) describes the dates it was raised for; drop it as soon as either date changes.
+  useEffect(() => {
+    setErrors((prev) => {
+      if (!prev.availableFrom && !prev.deadline && !prev.form) return prev;
+      const next = { ...prev };
+      delete next.availableFrom;
+      delete next.deadline;
+      delete next.form;
+      return next;
+    });
+  }, [values.availableFrom, values.deadline]);
+
   const set = (key: keyof FormValues) => (value: string) => setValues((prev) => ({ ...prev, [key]: value }));
   const totalMarks = Number(row?.totalMarks ?? 0);
 
@@ -252,7 +268,7 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                 : loadingBatches
                   ? "Loading batches..."
                   : courseBatches.length === 0
-                    ? "No batches available"
+                    ? "No active or upcoming batches"
                     : "Select a batch"
             }
             className="h-9 rounded-[6px]"

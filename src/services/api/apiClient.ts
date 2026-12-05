@@ -93,7 +93,21 @@ export const PORTAL = "TRAINER" as const;
  * same token twice, and the server treats the second use as theft and ends the session.
  * Taking a lock makes each refresh use the cookie the previous one just wrote.
  */
+let inFlightRefresh: Promise<unknown> | null = null;
+
 export const refreshSessionData = <T = any>(): Promise<T> => {
+  // One refresh at a time in this tab: every caller (bootstrap, retries, parallel 401s) shares the pending request
+  // instead of presenting the same rotating token twice. The request is never aborted or given a client timeout:
+  // the server rotates the token when it handles the request, so abandoning the response loses the new cookie.
+  if (inFlightRefresh) return inFlightRefresh as Promise<T>;
+  const pending = refreshSessionOnce<T>().finally(() => {
+    if (inFlightRefresh === pending) inFlightRefresh = null;
+  });
+  inFlightRefresh = pending;
+  return pending;
+};
+
+const refreshSessionOnce = <T = any>(): Promise<T> => {
   const run = async (): Promise<T> => {
     // `portal` tells the server which dashboard is asking. The refresh cookie is
     // host-only and browsers ignore the port, so on localhost this app, the trainee
@@ -112,6 +126,10 @@ export const refreshSessionData = <T = any>(): Promise<T> => {
   return navigator.locks.request(REFRESH_LOCK, run) as Promise<T>;
 };
 
+// Public auth routes answer 401 for an unusable link (INVALID_TOKEN / TOKEN_EXPIRED / TOKEN_USED). There is no session to
+// refresh there, and refreshing would replace that answer with the refresh failure and sign the visitor out.
+const PUBLIC_AUTH_PATHS = ["/auth/reset-password", "/auth/forgot-password", "/auth/accept-invite", "/auth/verify-otp", "/auth/resend-otp"];
+
 // Response Interceptor: 401 Refresh Handling and Token Lifecycle
 apiClient.interceptors.response.use(
   (response) => response,
@@ -126,7 +144,8 @@ apiClient.interceptors.response.use(
       !originalRequest._retry &&
       !originalRequest.url?.includes("/auth/refresh") &&
       !originalRequest.url?.includes("/auth/login") &&
-      !originalRequest.url?.includes("/auth/logout")
+      !originalRequest.url?.includes("/auth/logout") &&
+      !PUBLIC_AUTH_PATHS.some((path) => originalRequest.url?.includes(path))
     ) {
       if (isRefreshing) {
         return new Promise<string>((resolve, reject) => {

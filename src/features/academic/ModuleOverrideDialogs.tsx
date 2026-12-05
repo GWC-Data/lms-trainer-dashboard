@@ -20,7 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
-import { isBatchSelectable } from "@/lib/batchStatus";
+import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { customizeModule, hideModule, resetModule, type BatchRef } from "./moduleOverrides";
 
 /** The trainer's own batches of one course that can still be changed (not completed / cancelled). */
@@ -48,13 +48,52 @@ export function useCourseBatches(courseId: string, enabled = true): { batches: B
   const batches = useMemo(
     () =>
       rows
-        .filter((b) => String(b.courseId ?? "") === courseId && isBatchSelectable(b))
-        .map((b) => ({ batchId: String(b.id), batchName: String(b.name ?? "Batch") }))
-        .sort((a, b) => a.batchName.localeCompare(b.batchName)),
+        .filter((b) => String(b.courseId ?? "") === courseId && isBatchEligibleForNewContent(b))
+        .map((b): BatchRef => ({
+          batchId: String(b.id),
+          batchName: String(b.name ?? "Batch"),
+          institutionId: b.institutionId ? String(b.institutionId) : undefined,
+          institutionName: b.institutionName ? String(b.institutionName) : undefined,
+        }))
+        .sort((a, b) => (a.institutionName ?? "").localeCompare(b.institutionName ?? "") || a.batchName.localeCompare(b.batchName)),
     [rows, courseId]
   );
   return { batches, loading };
 }
+
+/**
+ * Batches that came from a module's override lists (reset / remove of a copy) only carry an id and a name. Fill in the
+ * institution from the trainer's own batch list so the checklist can tell identically named batches apart.
+ */
+function useWithInstitutions(batches: BatchRef[], enabled: boolean): BatchRef[] {
+  const missing = batches.some((b) => !b.institutionName);
+  const [rows, setRows] = useState<Row[]>([]);
+  useEffect(() => {
+    if (!enabled || !missing) return;
+    let cancelled = false;
+    listAll("/batches")
+      .then((list) => {
+        if (!cancelled) setRows(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, missing]);
+  return useMemo(() => {
+    if (!missing || rows.length === 0) return batches;
+    const byId = new Map(rows.map((r) => [String(r.id), r]));
+    return batches.map((b) => {
+      const row = byId.get(b.batchId);
+      return b.institutionName || !row
+        ? b
+        : { ...b, institutionId: row.institutionId ? String(row.institutionId) : undefined, institutionName: row.institutionName ? String(row.institutionName) : undefined };
+    });
+  }, [batches, rows, missing]);
+}
+
+const institutionKey = (b: BatchRef): string => b.institutionId ?? b.institutionName ?? "";
+const spansInstitutions = (batches: BatchRef[]): boolean => new Set(batches.map(institutionKey)).size > 1;
 
 function BatchChecklist({
   batches,
@@ -71,6 +110,19 @@ function BatchChecklist({
 }) {
   const toggle = (id: string, on: boolean) => onChange(on ? [...selected, id] : selected.filter((x) => x !== id));
   const all = batches.length > 0 && selected.length === batches.length;
+  // Two or more institutions: group the batches under an institution heading (never one flat, ambiguous list).
+  const grouped = spansInstitutions(batches);
+  const groups = grouped
+    ? Array.from(
+        batches.reduce((map, b) => {
+          const key = institutionKey(b);
+          const group = map.get(key) ?? { name: b.institutionName ?? "Institution", items: [] as BatchRef[] };
+          group.items.push(b);
+          return map.set(key, group);
+        }, new Map<string, { name: string; items: BatchRef[] }>())
+      ).map(([key, group]) => ({ key, ...group }))
+    : [{ key: "all", name: "", items: batches }];
+  const singleInstitution = !grouped ? batches.find((b) => b.institutionName)?.institutionName : undefined;
   return (
     <fieldset className="min-w-0 space-y-1.5" disabled={disabled}>
       <legend className="flex w-full items-baseline justify-between gap-2 text-[13px] font-medium text-[#142B49]">
@@ -91,18 +143,28 @@ function BatchChecklist({
             Select all
           </label>
         )}
-        {batches.map((b) => (
-          <label
-            key={b.batchId}
-            className="flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-[14px] text-[#141413] max-sm:min-h-11"
-          >
-            <Checkbox
-              checked={selected.includes(b.batchId)}
-              onCheckedChange={(on) => toggle(b.batchId, on)}
-              aria-label={b.batchName}
-            />
-            <span className="min-w-0 break-words">{b.batchName}</span>
-          </label>
+        {groups.map((group) => (
+          <div key={group.key} role="group" aria-label={group.name || undefined} className="divide-y divide-[#F1F5F9]">
+            {grouped && (
+              <p className="bg-[#F8FAFC] px-3 py-1.5 text-[12px] font-semibold uppercase tracking-wide text-[#64748B]">{group.name}</p>
+            )}
+            {group.items.map((b) => (
+              <label
+                key={b.batchId}
+                className="flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-[14px] text-[#141413] max-sm:min-h-11"
+              >
+                <Checkbox
+                  checked={selected.includes(b.batchId)}
+                  onCheckedChange={(on) => toggle(b.batchId, on)}
+                  aria-label={b.institutionName ? `${b.batchName}, ${b.institutionName}` : b.batchName}
+                />
+                <span className="min-w-0 break-words">
+                  {b.batchName}
+                  {singleInstitution && <span className="block text-[12px] text-[#64748B]">{singleInstitution}</span>}
+                </span>
+              </label>
+            ))}
+          </div>
         ))}
         {batches.length === 0 && <p className="px-3 py-3 text-[13px] text-[#64748B]">No batches available.</p>}
       </div>
@@ -124,14 +186,22 @@ const headerClass = "shrink-0 space-y-0 border-b border-[#E5E7EB] px-5 py-4 pr-1
 const bodyClass = "min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4";
 const footerClass = "shrink-0 gap-2 border-t border-[#E5E7EB] px-5 py-3";
 
-/** Preselect every batch (default) and keep the selection valid when the list changes. */
-function useSelection(open: boolean, batches: BatchRef[], initial?: string[]) {
-  const key = batches.map((b) => b.batchId).join(",");
+/**
+ * Initial selection when a dialog opens (and whenever its batch list changes):
+ *  - opened from a page filtered to one institution -> only that institution's batches;
+ *  - all batches belong to one institution -> all of them (nothing ambiguous to choose between);
+ *  - batches of 2+ institutions and no institution in context -> none, the trainer must choose.
+ */
+function useSelection(open: boolean, batches: BatchRef[], preselectInstitutionId?: string, initial?: string[]) {
+  const key = batches.map((b) => `${b.batchId}:${institutionKey(b)}`).join(",");
   const [selected, setSelected] = useState<string[]>([]);
   useEffect(() => {
-    if (open) setSelected(initial?.length ? initial : batches.map((b) => b.batchId));
+    if (!open) return;
+    if (initial?.length) return setSelected(initial);
+    const inContext = preselectInstitutionId ? batches.filter((b) => b.institutionId === preselectInstitutionId) : [];
+    setSelected(inContext.length > 0 ? inContext.map((b) => b.batchId) : spansInstitutions(batches) ? [] : batches.map((b) => b.batchId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, key]);
+  }, [open, key, preselectInstitutionId]);
   return [selected, setSelected] as const;
 }
 
@@ -143,15 +213,18 @@ export interface OverrideDialogProps {
   /** Candidate batches; for reset these are the batches that can be reset. */
   batches: BatchRef[];
   loading?: boolean;
+  /** The institution the opening page is filtered to; only its batches are preselected. */
+  preselectInstitutionId?: string;
   onDone: () => void;
 }
 
 type FormErrors = Partial<Record<"title" | "description" | "sequence" | "batches" | "form", string>>;
 
 /** Edit a shared module: step 1 choose batches, step 2 the same fields as the module edit form. */
-export function CustomizeModuleDialog({ open, onOpenChange, module, batches, loading, onDone }: OverrideDialogProps) {
+export function CustomizeModuleDialog({ open, onOpenChange, module, batches: rawBatches, loading, preselectInstitutionId, onDone }: OverrideDialogProps) {
+  const batches = useWithInstitutions(rawBatches, open);
   const [step, setStep] = useState<1 | 2>(1);
-  const [selected, setSelected] = useSelection(open, batches);
+  const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [sequence, setSequence] = useState("1");
@@ -260,7 +333,11 @@ export function CustomizeModuleDialog({ open, onOpenChange, module, batches, loa
                 )}
               </FormField>
               <p className="text-[12px] text-[#64748B]">
-                Applies to: {batches.filter((b) => selected.includes(b.batchId)).map((b) => b.batchName).join(", ")}
+                Applies to:{" "}
+                {batches
+                  .filter((b) => selected.includes(b.batchId))
+                  .map((b) => (spansInstitutions(batches) && b.institutionName ? `${b.batchName} (${b.institutionName})` : b.batchName))
+                  .join(", ")}
               </p>
             </DialogBody>
             <DialogFooter className={footerClass}>
@@ -275,8 +352,9 @@ export function CustomizeModuleDialog({ open, onOpenChange, module, batches, loa
 }
 
 /** Remove a shared module for chosen batches only. */
-export function HideModuleDialog({ open, onOpenChange, module, batches, loading, onDone }: OverrideDialogProps) {
-  const [selected, setSelected] = useSelection(open, batches);
+export function HideModuleDialog({ open, onOpenChange, module, batches: rawBatches, loading, preselectInstitutionId, onDone }: OverrideDialogProps) {
+  const batches = useWithInstitutions(rawBatches, open);
+  const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
     if (busy) return;
@@ -317,8 +395,9 @@ export function HideModuleDialog({ open, onOpenChange, module, batches, loading,
 }
 
 /** Reset to the admin version for the batches where this module is customised or hidden. */
-export function ResetModuleDialog({ open, onOpenChange, module, batches, onDone }: OverrideDialogProps) {
-  const [selected, setSelected] = useSelection(open, batches);
+export function ResetModuleDialog({ open, onOpenChange, module, batches: rawBatches, preselectInstitutionId, onDone }: OverrideDialogProps) {
+  const batches = useWithInstitutions(rawBatches, open);
+  const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);
   const [busy, setBusy] = useState(false);
   const confirm = async () => {
     if (busy) return;

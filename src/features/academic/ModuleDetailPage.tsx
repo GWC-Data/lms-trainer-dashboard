@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { safeFromPath } from "@/features/detail/rowLinks";
 import { AlertTriangle, ArrowLeft, BookOpen, ChevronDown, Clock, ExternalLink, EyeOff, FileText, ListOrdered, Lock, Pencil, Plus, RotateCcw, Trash2, Undo2, User } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
@@ -48,13 +49,16 @@ const OVERVIEW = "overview";
 const LIST_PATH = "/trainer/content/modules";
 
 function BackLink() {
+  // Opened from the course page (?from=/trainer/courses/<id>)? Go back there; otherwise the modules list.
+  const from = safeFromPath(useSearchParams().get("from"));
+  const label = from?.startsWith("/trainer/courses/") ? "Back to Course" : "Back to Modules";
   return (
     <Link
-      href={LIST_PATH}
+      href={from ?? LIST_PATH}
       className="inline-flex items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#64748B] transition-colors duration-150 hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] max-sm:min-h-11"
     >
       <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-      Back to Modules
+      {label}
     </Link>
   );
 }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import type { Column } from "@/components/data/DataTable";
 import { StatusBadge, humanize } from "@/components/data/StatusBadge";
 import { formatTime12 } from "@/components/ui/time-input";
@@ -36,4 +37,25 @@ export const col = (key: string, header: string, kind: ColumnKind = "text"): Col
   header,
   align: kind === "percent" || kind === "number" ? "right" : "left",
   cell: (row) => formatValue(kind, row, key),
+});
+
+/**
+ * A text column whose value is a real link to the record (keyboard focus, middle-click and "open in new tab" work).
+ * Clicking the rest of the row navigates too when the list is given `rowHref`; this link stays the accessible target.
+ */
+export const linkCol = (key: string, header: string, hrefOf: (row: Row) => string): Column => ({
+  key,
+  header,
+  align: "left",
+  cell: (row) => {
+    const text = formatValue("text", row, key);
+    return (
+      <Link
+        href={hrefOf(row)}
+        className="block min-w-0 max-w-full truncate rounded-sm text-[13px] font-medium text-[#142B49] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+      >
+        {text}
+      </Link>
+    );
+  },
 });
