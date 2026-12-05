@@ -10,14 +10,17 @@ env:
   PROJECT_ID: teqcertify-cloud
   REGION: asia-south1
   REPOSITORY: cloud-run-source-deploy
+  # Keep this name. The backend hard-codes the matching origin
+  # (https://lms-trainer-dashboard-91249685769.asia-south1.run.app) in its CORS
+  # allowlist, so renaming the service breaks every API call from the browser.
   SERVICE: lms-trainer-dashboard
-  # vite inlines this into the bundle at BUILD time, so it is passed as a
-  # --build-arg below. Setting it on the Cloud Run service would do nothing:
-  # by then the JavaScript is already written. It is not a secret -- it ships
-  # inside the bundle and is visible to anyone who opens the site -- so it
-  # lives here rather than in a repository variable that has to be set by hand.
-  # If the backend URL changes, edit this line.
-  VITE_API_BASE_URL: https://teqcertify-lms-backend-91249685769.asia-south1.run.app
+  # next build inlines this into the client bundle, so it is passed as a
+  # --build-arg below, not as a Cloud Run env var. The /api/v1 suffix is part of
+  # the value: apiClient.ts uses it as the axios baseURL and the route paths
+  # ("/auth/login", "/trainer/courses") carry no prefix of their own.
+  # It is not a secret -- it ships inside the bundle. If the backend URL
+  # changes, edit this line.
+  NEXT_PUBLIC_API_BASE_URL: https://teqcertify-lms-backend-91249685769.asia-south1.run.app/api/v1
 
 jobs:
   deploy:
@@ -47,8 +50,12 @@ jobs:
         env:
           IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE }}
         run: |
-          echo "Building against $VITE_API_BASE_URL"
-          docker build             --build-arg VITE_API_BASE_URL="$VITE_API_BASE_URL"             -t "$IMAGE:$GITHUB_SHA"             -t "$IMAGE:latest"             .
+          echo "Building against $NEXT_PUBLIC_API_BASE_URL"
+          docker build \
+            --build-arg NEXT_PUBLIC_API_BASE_URL="$NEXT_PUBLIC_API_BASE_URL" \
+            -t "$IMAGE:$GITHUB_SHA" \
+            -t "$IMAGE:latest" \
+            .
 
       - name: Push Docker image
         env:
@@ -57,10 +64,25 @@ jobs:
           docker push "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:latest"
 
+      # 512Mi suited the nginx/static image this replaces; a Next.js server
+      # process needs more headroom, so this asks for 1Gi.
       - name: Deploy to Cloud Run
         run: |
-          gcloud run deploy "$SERVICE"             --image "$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$SERVICE:$GITHUB_SHA"             --region "$REGION"             --project "$PROJECT_ID"             --platform managed             --allow-unauthenticated             --port 8080             --cpu 1             --memory 512Mi             --min-instances 0             --max-instances 2
+          gcloud run deploy "$SERVICE" \
+            --image "$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$SERVICE:$GITHUB_SHA" \
+            --region "$REGION" \
+            --project "$PROJECT_ID" \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080 \
+            --cpu 1 \
+            --memory 1Gi \
+            --min-instances 0 \
+            --max-instances 2
 
       - name: Show service URL
         run: |
-          gcloud run services describe "$SERVICE"             --region "$REGION"             --project "$PROJECT_ID"             --format="value(status.url)"
+          gcloud run services describe "$SERVICE" \
+            --region "$REGION" \
+            --project "$PROJECT_ID" \
+            --format="value(status.url)"
