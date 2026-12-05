@@ -10,7 +10,18 @@ export interface ReportKpiItem {
   iconClass: string;
 }
 
-export function ReportKpiStrip({ items, loading, compact = false }: { items: ReportKpiItem[]; loading: boolean; compact?: boolean }) {
+export function ReportKpiStrip({
+  items,
+  loading,
+  compact = false,
+  className,
+}: {
+  items: ReportKpiItem[];
+  loading: boolean;
+  compact?: boolean;
+  /** Extra classes for the strip container. */
+  className?: string;
+}) {
   if (!loading && items.length === 0) return null;
   const colsClass =
     items.length === 3
@@ -20,7 +31,7 @@ export function ReportKpiStrip({ items, loading, compact = false }: { items: Rep
       : "sm:grid-cols-1";
 
   return (
-    <div className={`grid grid-cols-1 border-b border-[#E5E7EB] bg-[#FDF3F0]/50 ${compact ? "gap-2.5 px-4 py-2.5" : "gap-3.5 p-3.5"} ${colsClass}`}>
+    <div className={`grid grid-cols-1 border-b border-[#E5E7EB] bg-[#FDF3F0]/50 ${compact ? "gap-2.5 px-4 py-2.5" : "gap-3.5 p-3.5"} ${colsClass}${className ? ` ${className}` : ""}`}>
       {items.map((item) => {
         const Icon = item.icon;
         return (

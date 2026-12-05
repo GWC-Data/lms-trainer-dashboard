@@ -114,9 +114,18 @@ const IMAGE_ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
  */
 export function useMaterialAsset(
   material: Row | null,
-  options?: { enabled?: boolean }
+  options?: {
+    enabled?: boolean;
+    /** Optional custom loader for non-material attachments (e.g. assignments, projects). */
+    customFetchBlob?: (signal: AbortSignal) => Promise<{ blob: Blob; contentType: string }>;
+    /** Optional custom download API path for non-material attachments. */
+    customDownloadPath?: string;
+  }
 ): MaterialAssetController {
   const enabled = options?.enabled ?? true;
+  const customFetchRef = useRef(options?.customFetchBlob);
+  customFetchRef.current = options?.customFetchBlob;
+  const customDownloadPath = options?.customDownloadPath;
   const id = material?.id ? String(material.id) : "";
   const kind: MaterialKind = material ? kindOf(material) : "missing";
   const previewable = Boolean(material && (kind === "pdf" || kind === "image" || kind === "text"));
@@ -149,7 +158,10 @@ export function useMaterialAsset(
     const controller = new AbortController();
     let objectUrl = "";
     setState({ loading: true, error: "", url: "", text: "" });
-    fetchMaterialBlob(id, controller.signal)
+    const fetcher = customFetchRef.current
+      ? customFetchRef.current(controller.signal)
+      : fetchMaterialBlob(id, controller.signal);
+    fetcher
       .then(async ({ blob, contentType }) => {
         if (controller.signal.aborted) return;
         const typed = blob.type ? blob : new Blob([blob], { type: contentType });
@@ -180,7 +192,7 @@ export function useMaterialAsset(
     setDownloading(true);
     try {
       await downloadAuthenticatedFile(
-        materialFilePath(id, true),
+        customDownloadPath ?? materialFilePath(id, true),
         String(material.fileName ?? "material")
       );
     } catch (cause) {
@@ -188,7 +200,7 @@ export function useMaterialAsset(
     } finally {
       setDownloading(false);
     }
-  }, [downloading, id, material]);
+  }, [customDownloadPath, downloading, id, material]);
 
   const openInTab = useCallback(() => {
     if (state.url) window.open(state.url, "_blank", "noopener,noreferrer");

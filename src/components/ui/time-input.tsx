@@ -26,6 +26,10 @@ export interface TimeInputProps {
   label: string;
   placeholder?: string;
   clearable?: boolean;
+  /** Extra classes for the trigger (e.g. a different height). */
+  className?: string;
+  /** Where the clock icon sits; the default is the left edge. */
+  iconPosition?: "left" | "right";
 }
 
 const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1));
@@ -45,6 +49,8 @@ export function TimeInput({
   label,
   placeholder = "Select time",
   clearable = false,
+  className,
+  iconPosition = "left",
 }: TimeInputProps) {
   const [open, setOpen] = React.useState(false);
   const hourListRef = React.useRef<HTMLDivElement>(null);
@@ -119,12 +125,18 @@ export function TimeInput({
             open && "border-[#DE896A] ring-2 ring-[#DE896A]/15",
             invalid &&
               "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
-            formatted ? "text-[#142B49]" : "text-[#64748B]"
+            formatted ? "text-[#142B49]" : "text-[#64748B]",
+            className
           )}
         >
           <span className="flex min-w-0 flex-1 items-center gap-2">
-            <Clock className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+            {iconPosition === "left" && (
+              <Clock className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+            )}
             <span className="truncate tabular-nums">{formatted || placeholder}</span>
+            {iconPosition === "right" && (
+              <Clock className="ml-auto h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+            )}
           </span>
           <ChevronDown
             className={cn(

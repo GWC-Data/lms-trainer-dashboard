@@ -33,6 +33,8 @@ export interface DatePickerProps {
   invalid?: boolean;
   error?: boolean;
   describedBy?: string;
+  /** Extra classes for the trigger (e.g. a different height). */
+  className?: string;
 }
 
 /** Date-only picker (shadcn Popover + Calendar), shown as 25 Nov 2026. */
@@ -48,6 +50,7 @@ export function DatePicker({
   invalid,
   error,
   describedBy,
+  className,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
   const selected = ymdToDate(value);
@@ -89,7 +92,8 @@ export function DatePicker({
               "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-[6px] border border-[#E5E7EB] bg-white px-3 text-left text-[13px] font-normal text-[#142B49] max-sm:min-h-11 max-sm:text-base transition-colors duration-150 hover:border-[#CBD5E1] focus-visible:outline-none focus-visible:border-[#DE896A] focus-visible:ring-2 focus-visible:ring-[#DE896A]/15 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
               open && "border-[#DE896A] ring-2 ring-[#DE896A]/15",
               isInvalid && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
-              !selected && "text-[#64748B]"
+              !selected && "text-[#64748B]",
+              className
             )}
           >
             <span className="min-w-0 flex-1 truncate tabular-nums">
