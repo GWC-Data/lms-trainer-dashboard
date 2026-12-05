@@ -31,6 +31,7 @@ import type {
   SessionType,
 } from "@/services/types/trainerCalendar.types";
 import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
+import { useSessionConflict } from "./useSessionConflict";
 import { CALENDAR_PATH, batchEligibility, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
 import { SessionScopePicker, defaultScope, type ScopeValue } from "./SessionScopePicker";
 
@@ -498,16 +499,29 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     (value: Values[K]) => {
       setValues((prev) => ({ ...prev, [key]: value }));
       setErrors((prev) => {
-        if (!prev[key] && !prev.form && !(key === "sessionDate" && prev.batchIds)) return prev;
+        if (Object.keys(prev).length === 0) return prev;
         const next = { ...prev };
         delete next[key];
-        if (key === "startTime") delete next.endTime;
+        if (key === "sessionDate" || key === "startTime" || key === "endTime") {
+          // A server-side clash is about the whole date + time slot, whichever field it was reported on.
+          delete next.sessionDate;
+          delete next.startTime;
+          delete next.endTime;
+        }
         if (key === "sessionDate") delete next.batchIds;
         delete next.form;
         return next;
       });
       setServerDetails([]);
     };
+
+  const conflict = useSessionConflict({
+    date: values.sessionDate,
+    start: values.startTime,
+    end: values.endTime,
+    batchIds: scope.batchIds,
+  });
+  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
 
   // Submission needs at least one batch that can take a session on the chosen date.
   const hasEligible = useMemo(
@@ -517,7 +531,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
 
   const onScope = (next: ScopeValue) => {
     setScope(next);
-    setErrors((prev) => ({ ...prev, courseId: undefined, batchIds: undefined, form: undefined }));
+    setErrors((prev) => ({ ...prev, courseId: undefined, batchIds: undefined, startTime: undefined, form: undefined }));
     setServerDetails([]);
   };
 
@@ -609,7 +623,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
           ref={layoutRef}
           className={`grid items-start gap-4 ${twoColumn ? "grid-cols-[minmax(0,62fr)_minmax(0,38fr)]" : "grid-cols-1"}`}
         >
-          <SchedulingCard values={values} errors={errors} set={set} scheduleLocked={false} minDate={today} wide={wideSchedule} />
+          <SchedulingCard values={values} errors={scheduleErrors} set={set} scheduleLocked={false} minDate={today} wide={wideSchedule} />
           <div className="flex min-w-0 flex-col gap-4">
           <FormCard id="s-sec-scope" title="Academic scope" plain className="[animation-delay:30ms]">
             {/* One primary eligibility message; per-batch reasons appear under the selectors once a course is chosen. */}
@@ -712,10 +726,14 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     (value: Values[K]) => {
       setValues((prev) => ({ ...prev, [key]: value }));
       setErrors((prev) => {
-        if (!prev[key] && !prev.form) return prev;
+        if (Object.keys(prev).length === 0) return prev;
         const next = { ...prev };
         delete next[key];
-        if (key === "startTime") delete next.endTime;
+        if (key === "sessionDate" || key === "startTime" || key === "endTime") {
+          delete next.sessionDate;
+          delete next.startTime;
+          delete next.endTime;
+        }
         delete next.form;
         return next;
       });
@@ -730,6 +748,16 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     (values.sessionDate !== session.sessionDate ||
       values.startTime !== session.startTime ||
       values.endTime !== (session.endTime ?? ""));
+  const conflict = useSessionConflict({
+    date: values.sessionDate,
+    start: values.startTime,
+    end: values.endTime,
+    batchIds: session ? (editScope === "GROUP" ? [session.batchId, ...group.map((g) => g.batchId)] : [session.batchId]) : [],
+    // The edited session never clashes with itself; when the whole group moves, neither do its siblings.
+    excludeIds: session ? (editScope === "GROUP" ? [session.id, ...group.map((g) => g.id)] : [session.id]) : [],
+    enabled: Boolean(session) && scheduleChanged && !scheduleLocked,
+  });
+  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
   const editableGroup = group.filter((g) => g.canEdit);
   const lockedSiblings = group.filter((g) => !g.canEdit);
 
@@ -837,7 +865,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
         >
           <SchedulingCard
             values={values}
-            errors={errors}
+            errors={scheduleErrors}
             set={set}
             scheduleLocked={scheduleLocked}
             minDate={values.sessionDate && values.sessionDate < today ? values.sessionDate : today}
@@ -863,7 +891,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
               <fieldset className="space-y-2">
                 <legend className="text-[13px] font-medium text-[#142B49]">This session is shared by {session.groupSize} batches. Apply changes to</legend>
                 <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "SINGLE" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
-                  <input type="radio" name="edit-scope" checked={editScope === "SINGLE"} onChange={() => setEditScope("SINGLE")} className="mt-1 accent-[#DE896A]" />
+                  <input type="radio" name="edit-scope" checked={editScope === "SINGLE"} onChange={() => { setEditScope("SINGLE"); setErrors((p) => ({ ...p, startTime: undefined, form: undefined })); setServerDetails([]); }} className="mt-1 accent-[#DE896A]" />
                   <span>
                     <span className="block font-medium text-[#142B49]">Only this batch</span>
                     <span className="block text-[12px] text-[#64748B]">
@@ -872,7 +900,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
                   </span>
                 </label>
                 <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "GROUP" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
-                  <input type="radio" name="edit-scope" checked={editScope === "GROUP"} onChange={() => setEditScope("GROUP")} className="mt-1 accent-[#DE896A]" />
+                  <input type="radio" name="edit-scope" checked={editScope === "GROUP"} onChange={() => { setEditScope("GROUP"); setErrors((p) => ({ ...p, startTime: undefined, form: undefined })); setServerDetails([]); }} className="mt-1 accent-[#DE896A]" />
                   <span>
                     <span className="block font-medium text-[#142B49]">All {editableGroup.length || session.groupSize} batches in this group</span>
                     <span className="block text-[12px] text-[#64748B]">The same changes are applied to every batch below.</span>

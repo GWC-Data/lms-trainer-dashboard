@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { Button } from "@/components/ui/Button";
@@ -31,6 +32,7 @@ function CompactRecords({
   totalRecords,
   onPage,
   caption,
+  onRowClick,
 }: {
   columns: Column[];
   rows: Row[];
@@ -46,6 +48,7 @@ function CompactRecords({
   totalRecords: number;
   onPage: (page: number) => void;
   caption: string;
+  onRowClick?: (row: Row) => void;
 }) {
   const [titleCol, ...rest] = columns;
   const badgeCols = rest.filter((c) => BADGE_KEYS.has(c.key));
@@ -100,7 +103,18 @@ function CompactRecords({
         {rows.map((row) => (
           <li
             key={String(row.id)}
-            className="min-w-0 px-4 py-3 [&_.truncate]:!overflow-visible [&_.truncate]:!whitespace-normal [&_.truncate]:![text-overflow:clip] [&_.truncate]:break-words"
+            onClick={
+              onRowClick
+                ? (event) => {
+                    if ((event.target as Element).closest("a, button, input, select, textarea")) return;
+                    onRowClick(row);
+                  }
+                : undefined
+            }
+            className={cn(
+              "min-w-0 px-4 py-3 [&_.truncate]:!overflow-visible [&_.truncate]:!whitespace-normal [&_.truncate]:![text-overflow:clip] [&_.truncate]:break-words",
+              onRowClick && "cursor-pointer hover:bg-[#FDF8F6]/70"
+            )}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1 text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere] [&_a]:min-h-[44px] [&_a]:items-center">
@@ -177,6 +191,7 @@ export default function RelatedList({
   footerClassName = "py-1.5 min-h-[44px]",
   onTotalRecordsChange,
   compactBelow,
+  rowHref,
 }: {
   path: string;
   params?: Record<string, string | number | undefined>;
@@ -197,7 +212,16 @@ export default function RelatedList({
   onTotalRecordsChange?: (total: number) => void;
   /** Opt-in: below this container width (px) show compact record rows instead of the grid. */
   compactBelow?: number;
+  /** Makes every row open this URL when clicked (the name cell should also be a real link, see `linkCol`). */
+  rowHref?: (row: Record<string, unknown>) => string | undefined;
 }) {
+  const router = useRouter();
+  const onRowClick = rowHref
+    ? (row: Record<string, unknown>) => {
+        const href = rowHref(row);
+        if (href) router.push(href);
+      }
+    : undefined;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [wrapRef, width] = useElementWidth<HTMLDivElement>();
@@ -231,6 +255,7 @@ export default function RelatedList({
           emptyTitle={emptyTitle}
           emptyHint={emptyHint}
           actions={actions}
+          onRowClick={onRowClick}
           page={page}
           totalPages={list.totalPages}
           totalRecords={list.totalRecords}
@@ -248,7 +273,8 @@ export default function RelatedList({
           actionsWidth={actionsWidth}
           actionsMinWidth={actionsMinWidth}
           actionsHeaderClass={actionsHeaderClass}
-          containerClassName={containerClassName}
+          onRowClick={onRowClick}
+          containerClassName={cn(onRowClick && "[&_.ag-row:hover]:!bg-[#FDF8F6]/70", containerClassName)}
           footerClassName={footerClassName}
           loading={list.loading}
           error={list.error}

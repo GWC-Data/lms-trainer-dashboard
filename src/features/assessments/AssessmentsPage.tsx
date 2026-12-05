@@ -190,36 +190,6 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
   useEffect(() => onDataChanged(() => setCountsTick((n) => n + 1), "/assessments"), []);
 
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      // One aggregate request: the list endpoint returns collection-wide counts in `meta.summary` on request.
-      const res = await deduplicatedGet<Envelope<Row[]>>("/assessments", {
-        params: { assessmentType: kind, includeSummary: "true", page: 1, limit: 1 },
-      });
-      const summary = (res?.meta?.summary ?? {}) as Partial<SummaryCounts>;
-      if (typeof summary.total !== "number" || typeof summary.published !== "number" || typeof summary.draft !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-      } else {
-        setCounts({ total: summary.total, published: summary.published, draft: summary.draft });
-      }
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, kind]);
-
-  useEffect(() => {
-    void loadCounts();
-  }, [loadCounts, countsTick]);
 
   // Institution -> Course -> Batch, derived from the signed-in trainer's own authorised batches (GET /batches is
   // scoped to their assignments and loaded in full), so nothing unauthorised is offered and stale picks fall away.
@@ -241,6 +211,40 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     : institutions.length === 1
     ? institutions[0].id
     : "";
+
+  // The KPI cards follow the institution filter (the table already does).
+  const loadCounts = useCallback(async () => {
+    if (!canRead) {
+      setCountsLoading(false);
+      return;
+    }
+    setCountsLoading(true);
+    setCountsFailed(false);
+    try {
+      // One aggregate request: the list endpoint returns collection-wide counts in `meta.summary` on request.
+      const res = await deduplicatedGet<Envelope<Row[]>>("/assessments", {
+        params: { assessmentType: kind, includeSummary: "true", page: 1, limit: 1, institutionId: institutionFilter || undefined },
+      });
+      const summary = (res?.meta?.summary ?? {}) as Partial<SummaryCounts>;
+      if (typeof summary.total !== "number" || typeof summary.published !== "number" || typeof summary.draft !== "number") {
+        setCountsFailed(true);
+        setCounts(null);
+      } else {
+        setCounts({ total: summary.total, published: summary.published, draft: summary.draft });
+      }
+    } catch {
+      setCountsFailed(true);
+      setCounts(null);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [canRead, kind, institutionFilter]);
+
+  useEffect(() => {
+    if (canReadBatches && !batchesSettled) return; // wait for the institution list so the first request is already scoped
+    void loadCounts();
+  }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
+
   const institutionBatches = useMemo(
     () => (institutionFilter ? batches.filter((b) => String(b.institutionId ?? "") === institutionFilter) : batches),
     [batches, institutionFilter]

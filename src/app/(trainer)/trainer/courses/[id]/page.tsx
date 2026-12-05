@@ -5,7 +5,8 @@ import { useParams, useSearchParams } from "next/navigation";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import RecordDetail from "@/features/detail/RecordDetail";
 import RelatedList from "@/features/detail/RelatedList";
-import { col } from "@/features/detail/columns";
+import { col, linkCol } from "@/features/detail/columns";
+import { assessmentHref, batchHref, materialHref, moduleHref } from "@/features/detail/rowLinks";
 import { resolveBatchStatus } from "@/lib/batchStatus";
 
 function CourseDetailInner() {
@@ -14,6 +15,10 @@ function CourseDetailInner() {
   const backHref = institutionId
     ? `/trainer/courses?institutionId=${encodeURIComponent(institutionId)}`
     : "/trainer/courses";
+
+  // Modules remember this page so their Back link returns here instead of the modules list.
+  const selfHref = `/trainer/courses/${encodeURIComponent(id)}${institutionId ? `?institutionId=${encodeURIComponent(institutionId)}` : ""}`;
+  const openModule = (row: Record<string, unknown>) => moduleHref(row, selfHref);
 
   return (
     <RecordDetail
@@ -40,9 +45,22 @@ function CourseDetailInner() {
             <RelatedList
               label="Modules"
               path={`/courses/${id}/modules`}
+              params={institutionId ? { institutionId } : undefined}
+              rowHref={openModule}
               columns={[
                 col("sequence", "Order", "number"),
-                col("title", "Module"),
+                linkCol("title", "Module", openModule),
+                {
+                  key: "batchName",
+                  header: "Scope",
+                  minWidth: 170,
+                  cell: (row) => {
+                    // Shared (admin) modules apply to every batch; a batch's own module says which batch and institution.
+                    if (!row.batchId) return <span className="text-[13px] text-[#64748B]">Shared · All batches</span>;
+                    const where = [row.batchName, row.institutionName].filter(Boolean).map(String).join(" · ");
+                    return <span className="block min-w-0 truncate text-[13px] text-[#142B49]" title={where}>{where || "Batch"}</span>;
+                  },
+                },
                 col("durationHours", "Hours", "number"),
               ]}
               emptyTitle="No modules yet"
@@ -58,9 +76,10 @@ function CourseDetailInner() {
             <RelatedList
               label="Learning materials"
               path="/materials"
-              params={{ courseId: id }}
+              params={institutionId ? { courseId: id, scopeInstitutionId: institutionId } : { courseId: id }}
+              rowHref={materialHref}
               columns={[
-                col("title", "Title"),
+                linkCol("title", "Title", materialHref),
                 col("type", "Type", "enum"),
                 col("batchName", "Batch"),
                 col("status", "Status", "status"),
@@ -79,9 +98,10 @@ function CourseDetailInner() {
               label="Batches"
               path="/batches"
               params={institutionId ? { courseId: id, institutionId } : { courseId: id }}
+              rowHref={batchHref}
               columns={[
                 col("code", "Code"),
-                col("name", "Batch"),
+                linkCol("name", "Batch", batchHref),
                 col("institutionName", "Institution"),
                 col("startDate", "Starts", "date"),
                 col("endDate", "Ends", "date"),
@@ -105,8 +125,9 @@ function CourseDetailInner() {
               label="Assessments"
               path="/assessments"
               params={institutionId ? { courseId: id, institutionId } : { courseId: id }}
+              rowHref={assessmentHref}
               columns={[
-                col("title", "Title"),
+                linkCol("title", "Title", assessmentHref),
                 col("type", "Type", "enum"),
                 col("batchName", "Batch"),
                 col("totalMarks", "Marks", "number"),

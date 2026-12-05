@@ -34,7 +34,7 @@ import { formatMarks } from "@/features/workspace/questionUtils";
 import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { parseApiError } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
+import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag, isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { APP_TIME_ZONE, dateOnly, endOfDayIso, formatDateOnly, startOfDayIso } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
@@ -343,7 +343,8 @@ export function CreateQuizWizard({
     Promise.all([listAll("/batches"), listAll("/courses").catch(() => [] as Row[])])
       .then(([batchRows, courseRows]) => {
         if (cancelled) return;
-        setBatches(batchRows.filter((b) => !isBatchCancelled(b)));
+        // New quizzes only go to active or upcoming batches; completed / ended / cancelled ones are not offered.
+        setBatches(batchRows.filter(isBatchEligibleForNewContent));
         setCourses(courseRows);
       })
       .catch((cause) => {
@@ -1280,7 +1281,7 @@ export function CreateQuizWizard({
           <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
             {lockedRow("Course", selectedCourseName)}
             {lockedRow("Institution", String(quiz?.institutionName ?? "—"))}
-            {lockedRow("Batch", String(quiz?.batchName ?? "—"))}
+            {lockedRow("Batch", [String(quiz?.batchName ?? "—"), closedBatchTag(quiz?.batchStatus)].filter(Boolean).join(" · "))}
           </dl>
         </div>
       ) : scopeState === "loading" ? (
@@ -1311,9 +1312,9 @@ export function CreateQuizWizard({
           role="status"
           className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-3 text-[13px] text-[#475569]"
         >
-          <p className="font-medium text-[#142B49]">No courses assigned</p>
+          <p className="font-medium text-[#142B49]">No active or upcoming batches</p>
           <p className="mt-0.5 text-[12px] text-[#64748B]">
-            No active batches are assigned to your trainer profile yet. Once an administrator assigns you to a batch, its course and institutions will appear here.
+            Quizzes can only be created for active or upcoming batches, and none are assigned to you right now. Completed and ended batches are not offered.
           </p>
         </div>
       ) : (
@@ -1361,7 +1362,7 @@ export function CreateQuizWizard({
           {activeCourseId &&
             (courseInstitutions.length === 0 ? (
               <p className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-3 text-[13px] text-[#64748B]">
-                No eligible batches for this course.
+                {NO_ELIGIBLE_BATCHES_TEXT}
               </p>
             ) : (
               <div className="min-w-0 space-y-1.5">
@@ -1789,7 +1790,7 @@ export function CreateQuizWizard({
                           {String(quiz?.institutionName ?? "Assigned institution")}
                         </span>
                       </p>
-                      <p className="break-words pl-6 text-[13px] text-[#64748B]">{String(quiz?.batchName ?? "—")}</p>
+                      <p className="break-words pl-6 text-[13px] text-[#64748B]">{[String(quiz?.batchName ?? "—"), closedBatchTag(quiz?.batchStatus)].filter(Boolean).join(" · ")}</p>
                     </div>
                   ) : selectedGroups.length > 0 ? (
                     <>

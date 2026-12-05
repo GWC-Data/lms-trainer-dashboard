@@ -544,6 +544,8 @@ export interface DropdownOption {
   description?: string;
   disabled?: boolean;
   group?: string;
+  /** Optional coloured dot (a `bg-*` class) shown before the label, in the list and in the closed trigger. */
+  dot?: string;
 }
 
 export interface DropdownSelectProps {
@@ -575,7 +577,16 @@ export function DropdownSelect({
   "aria-label": ariaLabel,
 }: DropdownSelectProps) {
   const selected = options.find((opt) => opt.value === value);
-  const displayLabel = selected ? selected.label : undefined;
+  const displayLabel = selected
+    ? selected.dot
+      ? (
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", selected.dot)} />
+            <span className="truncate">{selected.label}</span>
+          </span>
+        )
+      : selected.label
+    : undefined;
 
   return (
     <Select value={value} onValueChange={onValueChange} disabled={disabled}>
@@ -614,6 +625,11 @@ export function DropdownSelect({
                     <span className="mt-0.5 block break-words text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
                       {opt.description}
                     </span>
+                  </span>
+                ) : opt.dot ? (
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", opt.dot)} />
+                    {opt.label}
                   </span>
                 ) : (
                   opt.label

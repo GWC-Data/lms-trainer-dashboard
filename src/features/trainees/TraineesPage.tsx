@@ -29,6 +29,8 @@ interface AssignedBatch {
   batchName: string;
   courseId?: string;
   courseName: string;
+  institutionId?: string;
+  institutionName?: string;
 }
 
 interface TraineeSummaryCounts {
@@ -97,10 +99,13 @@ function BatchCellRenderer({
   activeBatchId,
   activeCourseId,
   institutionBatchIds,
+  showInstitution,
 }: ICellRendererParams<Row> & {
   activeBatchId: string;
   activeCourseId: string;
   institutionBatchIds: Set<string> | null;
+  /** "All institutions" is selected: say which institution each batch belongs to. */
+  showInstitution: boolean;
 }) {
   if (!data) return null;
   const raw = batchesOf(data);
@@ -111,9 +116,10 @@ function BatchCellRenderer({
   const ordered = prioritizeBatches(raw, activeBatchId, activeCourseId, institutionBatchIds);
   const primary = ordered[0];
   const remaining = ordered.slice(1);
-  const primaryTooltip = primary.courseName
-    ? `${primary.batchName} · ${primary.courseName}`
-    : primary.batchName;
+  const subtitleOf = (item: AssignedBatch) =>
+    [item.courseName, showInstitution ? item.institutionName : ""].filter(Boolean).join(" · ");
+  const primarySubtitle = subtitleOf(primary);
+  const primaryTooltip = primarySubtitle ? `${primary.batchName} · ${primarySubtitle}` : primary.batchName;
 
   return (
     <div className="flex w-full min-w-0 items-center justify-between gap-2">
@@ -121,9 +127,9 @@ function BatchCellRenderer({
         <p className="truncate text-[13.5px] font-medium leading-[18px] text-[#142B49]">
           {primary.batchName}
         </p>
-        {primary.courseName && (
+        {primarySubtitle && (
           <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B]">
-            {primary.courseName}
+            {primarySubtitle}
           </p>
         )}
       </OverflowTooltip>
@@ -155,9 +161,9 @@ function BatchCellRenderer({
                   <p className="break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
                     {item.batchName}
                   </p>
-                  {item.courseName && (
+                  {subtitleOf(item) && (
                     <p className="mt-0.5 break-words text-[12px] font-normal leading-4 text-[#64748B]">
-                      {item.courseName}
+                      {subtitleOf(item)}
                     </p>
                   )}
                 </li>
@@ -239,60 +245,6 @@ export default function TraineesPage() {
     };
   }, [canReadBatches, batchesTick]);
 
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      const [traineesRes, allBatchesRes, overviewRes] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1 } }),
-        canReadBatches
-          ? listAll("/batches").catch(() => null)
-          : Promise.resolve(null),
-        canReadDashboard
-          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
-              () => null
-            )
-          : Promise.resolve(null),
-      ]);
-
-      const uniqueTrainees = traineesRes?.pagination?.totalRecords;
-      if (typeof uniqueTrainees !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-        return;
-      }
-
-      const assignedBatches = Array.isArray(allBatchesRes) ? allBatchesRes.length : null;
-
-      const rawAttendance = overviewRes?.data?.averageAttendancePct;
-      // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
-      const recordedCount = overviewRes?.data?.attendanceRecordedCount;
-      const noAttendanceData = recordedCount != null && Number(recordedCount) === 0;
-      const parsedAttendance =
-        !noAttendanceData && rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
-          ? Math.round(Number(rawAttendance))
-          : null;
-
-      setCounts({
-        uniqueTrainees,
-        assignedBatches,
-        avgAttendance: parsedAttendance,
-      });
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, canReadBatches, canReadDashboard]);
-
-  useEffect(() => {
-    void loadCounts();
-  }, [loadCounts, countsTick]);
 
   // Institution -> Course -> Batch, derived strictly by ID from the trainer's authorised batches.
   const institutions = useMemo(() => {
@@ -313,6 +265,69 @@ export default function TraineesPage() {
     : institutions.length === 1
       ? institutions[0].id
       : "";
+
+  // The KPI cards follow the institution filter (the table already does).
+  const loadCounts = useCallback(async () => {
+    if (!canRead) {
+      setCountsLoading(false);
+      return;
+    }
+    setCountsLoading(true);
+    setCountsFailed(false);
+    try {
+      const [traineesRes, allBatchesRes, overviewRes] = await Promise.all([
+        deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1, institutionId: institutionFilter || undefined } }),
+        canReadBatches
+          ? listAll("/batches").catch(() => null)
+          : Promise.resolve(null),
+        canReadDashboard
+          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
+              () => null
+            )
+          : Promise.resolve(null),
+      ]);
+
+      const uniqueTrainees = traineesRes?.pagination?.totalRecords;
+      if (typeof uniqueTrainees !== "number") {
+        setCountsFailed(true);
+        setCounts(null);
+        return;
+      }
+
+      const assignedBatches = Array.isArray(allBatchesRes)
+        ? allBatchesRes.filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter).length
+        : null;
+
+      const rawAttendance = overviewRes?.data?.averageAttendancePct;
+      // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
+      const recordedCount = overviewRes?.data?.attendanceRecordedCount;
+      const noAttendanceData = recordedCount != null && Number(recordedCount) === 0;
+      // /dashboard/overview has no institution filter, so a per-institution average is not available here when
+      // a trainer spans multiple institutions: show "—" with a helper rather than mixing in another institution.
+      const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
+      const parsedAttendance =
+        !attendanceScopedAway &&
+        !noAttendanceData && rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
+          ? Math.round(Number(rawAttendance))
+          : null;
+
+      setCounts({
+        uniqueTrainees,
+        assignedBatches,
+        avgAttendance: parsedAttendance,
+      });
+    } catch {
+      setCountsFailed(true);
+      setCounts(null);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [canRead, canReadBatches, canReadDashboard, institutionFilter, institutions.length]);
+
+  useEffect(() => {
+    if (canReadBatches && !batchesSettled) return; // wait for the institution list so the first request is already scoped
+    void loadCounts();
+  }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
 
   const institutionBatches = useMemo(
     () =>
@@ -436,6 +451,7 @@ export default function TraineesPage() {
             activeBatchId={batchId}
             activeCourseId={courseId}
             institutionBatchIds={institutionBatchIds}
+            showInstitution={!institutionFilter && institutions.length > 1}
           />
         ),
       },
@@ -518,7 +534,7 @@ export default function TraineesPage() {
         ),
       },
     ],
-    [batchId, courseId, institutionBatchIds, compactStatus]
+    [batchId, courseId, institutionBatchIds, institutionFilter, institutions.length, compactStatus]
   );
 
   if (!canRead) {
@@ -688,10 +704,13 @@ export default function TraineesPage() {
     </div>
   );
 
+  const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
+  const showAttendanceCard = countsLoading || counts?.avgAttendance !== null || attendanceScopedAway;
+
   const visibleCardCount =
     1 +
     (countsLoading || counts?.assignedBatches !== null ? 1 : 0) +
-    (countsLoading || counts?.avgAttendance !== null ? 1 : 0);
+    (showAttendanceCard ? 1 : 0);
 
   return (
     <div className="space-y-3.5">
@@ -741,7 +760,7 @@ export default function TraineesPage() {
             </div>
           )}
 
-          {(countsLoading || counts?.avgAttendance !== null) && (
+          {showAttendanceCard && (
             <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
               <div className="min-w-0">
                 <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">
@@ -750,9 +769,16 @@ export default function TraineesPage() {
                 {countsLoading && !counts ? (
                   <Skeleton className="mt-1 h-[30px] w-14" />
                 ) : (
-                  <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#142B49] tabular-nums">
-                    {counts?.avgAttendance == null ? "—" : `${counts.avgAttendance}%`}
-                  </p>
+                  <>
+                    <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#142B49] tabular-nums">
+                      {counts?.avgAttendance == null ? "—" : `${counts.avgAttendance}%`}
+                    </p>
+                    {attendanceScopedAway && counts?.avgAttendance == null && (
+                      <p className="mt-0.5 text-[11.5px] leading-4 text-[#64748B]">
+                        Available when All institutions is selected
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
               <UserCheck className="h-5 w-5 shrink-0 text-[#10B981] stroke-[1.75]" aria-hidden="true" />

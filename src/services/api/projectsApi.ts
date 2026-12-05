@@ -136,6 +136,9 @@ export interface AssignmentCounts {
 export interface AssignmentBatch {
   id: string;
   name: string;
+  /** Which institution the batch belongs to (a project can span batches of two institutions). */
+  institutionId?: string | null;
+  institutionName?: string | null;
 }
 
 export interface ProjectAssignment {

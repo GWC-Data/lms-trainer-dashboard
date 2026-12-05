@@ -280,7 +280,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
   if (row.qualification) additionalFields.push({ label: "Qualification", value: String(row.qualification) });
 
   const tabTriggerClass =
-    "h-11 gap-2 px-3 py-0 text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] focus-visible:bg-transparent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FF6E40]/40 data-[state=active]:border-[#FF6E40] data-[state=active]:text-[#8C4438] sm:h-10 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-current";
+    "h-11 gap-2 px-3 py-0 text-[13px] font-medium text-[#64748B] no-underline outline-none ring-0 hover:text-[#0F172A] hover:no-underline focus:outline-none focus:ring-0 focus-visible:bg-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:border-[#FF6E40]/60 focus-visible:text-[#8C4438] focus-visible:no-underline data-[state=active]:border-[#FF6E40] data-[state=active]:text-[#8C4438] data-[state=active]:no-underline sm:h-10 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-current";
 
   const metrics: Array<{ label: string; value: string; note?: string; icon: IconType }> = [
     {

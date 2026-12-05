@@ -136,7 +136,9 @@ export function BatchesPage() {
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      const allBatchRows = await listAll("/batches");
+      const allBatchRows = (await listAll("/batches")).filter(
+        (row) => !institutionFilter || String(row.institutionId ?? "") === institutionFilter
+      );
       const assigned = allBatchRows.length;
       const active = allBatchRows.filter((row) => isBatchActive(row)).length;
       const enrolments =
@@ -153,7 +155,7 @@ export function BatchesPage() {
     } finally {
       setCountsLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, institutionFilter]);
 
   useEffect(() => {
     void loadCounts();

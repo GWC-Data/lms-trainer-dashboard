@@ -28,6 +28,8 @@ export interface AssignmentRecord {
   batchId: string;
   batchName: string;
   batchCode: string;
+  /** Effective lifecycle status of the batch (ACTIVE, PLANNED, ENDED, COMPLETED, CANCELLED). */
+  batchStatus?: string;
   courseId: string;
   courseName: string;
   institutionId: string | null;

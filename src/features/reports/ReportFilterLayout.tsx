@@ -258,7 +258,7 @@ export function AcademicScopeFields({
           disabled={courses.length === 0}
           value={courseValue}
           onValueChange={(val) => val && onCourseChange(val)}
-          placeholder={courses.length === 0 ? "Select institution" : "Select course"}
+          placeholder={!batchesLoaded ? "Loading courses…" : "Select course"}
           options={courses.map((c) => ({ value: c.id, label: c.name }))}
         />
       </ReportFilterField>

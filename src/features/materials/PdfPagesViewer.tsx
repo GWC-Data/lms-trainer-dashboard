@@ -8,6 +8,10 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/utils";
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+/** Documents open at 100%. This is the CSS zoom only: canvas resolution is scaled separately by devicePixelRatio. */
+export const DEFAULT_ZOOM = 1;
+/** Below this container width (phones) the page is fitted to the width instead, but never above DEFAULT_ZOOM. */
+const PHONE_WIDTH = 768;
 const PAGE_GAP = 12;
 const GUTTER = 24;
 /** Pages within this distance of the viewport keep a rendered canvas; others are released. */
@@ -125,7 +129,7 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState("");
   const [baseSize, setBaseSize] = useState<PageSize | null>(null);
-  const [zoom, setZoom] = useState<number | null>(null); // null = fit width
+  const [zoom, setZoom] = useState<number | null>(null); // null = the default zoom (100%, fit-to-width capped at 100% on phones)
   const [containerWidth, setContainerWidth] = useState(0);
   const [current, setCurrent] = useState(1);
   const [draft, setDraft] = useState("1");
@@ -182,7 +186,8 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
     if (!baseSize || containerWidth <= 0) return 1;
     return Math.max(0.2, (containerWidth - GUTTER) / baseSize.width);
   }, [baseSize, containerWidth]);
-  const scale = zoom ?? fitScale;
+  const defaultScale = containerWidth > 0 && containerWidth < PHONE_WIDTH ? Math.min(DEFAULT_ZOOM, fitScale) : DEFAULT_ZOOM;
+  const scale = zoom ?? defaultScale;
 
   const registerEl = useCallback((page: number, el: HTMLDivElement | null) => {
     if (el) pageEls.current.set(page, el);
@@ -258,7 +263,7 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
             variant="ghost"
             size="sm"
             onClick={() => setZoom(null)}
-            title="Fit width"
+            title="Reset zoom to 100%"
             className="h-7 min-w-[52px] px-2 text-[13px] font-medium tabular-nums text-[#0F172A]"
           >
             {Math.round(scale * 100)}%

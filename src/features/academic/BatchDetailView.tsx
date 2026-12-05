@@ -34,6 +34,7 @@ import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { resolveBatchStatus } from "@/lib/batchStatus";
 import { parseApiError } from "@/lib/apiErrors";
+import { assessmentHref, materialHref, traineeHref } from "@/features/detail/rowLinks";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { deduplicatedGet } from "@/services/api/apiClient";
@@ -470,7 +471,12 @@ export default function BatchDetailView({ id }: { id: string }) {
                   <ClipboardList className="h-4 w-4 stroke-[1.75]" />
                 )}
               </span>
-              <span className="truncate text-[13px] font-medium text-[#142B49]">{title}</span>
+              <Link
+                href={assessmentHref(row)}
+                className="min-w-0 truncate rounded-sm text-[13px] font-medium text-[#142B49] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+              >
+                {title}
+              </Link>
             </div>
           );
         },
@@ -562,9 +568,12 @@ export default function BatchDetailView({ id }: { id: string }) {
                 )}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]">
+                <Link
+                  href={materialHref(row)}
+                  className="block truncate rounded-sm text-[13px] font-medium leading-[18px] text-[#142B49] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                >
                   {title}
-                </p>
+                </Link>
                 {meta && (
                   <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B]">
                     {meta}
@@ -707,6 +716,7 @@ export default function BatchDetailView({ id }: { id: string }) {
           path={`/batches/${encodeURIComponent(id)}/trainees`}
           params={{ search: traineeTerm || undefined }}
           columns={traineeColumns}
+          rowHref={(row) => (row.traineeId ? traineeHref(row) : undefined)}
           rowHeight={52}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"
@@ -863,6 +873,7 @@ export default function BatchDetailView({ id }: { id: string }) {
           path="/assessments"
           params={{ batchId: id }}
           columns={assessmentColumns}
+          rowHref={assessmentHref}
           rowHeight={46}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"
@@ -889,6 +900,7 @@ export default function BatchDetailView({ id }: { id: string }) {
           path="/materials"
           params={{ batchId: id }}
           columns={materialColumns}
+          rowHref={materialHref}
           rowHeight={52}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"

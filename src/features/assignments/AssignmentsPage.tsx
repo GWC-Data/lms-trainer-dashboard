@@ -111,8 +111,10 @@ export default function AssignmentsPage() {
         .sort((x, y) => x.name.localeCompare(y.name)),
     [live]
   );
-  // No "all institutions": the first assigned institution is selected until the trainer picks another.
-  const institutionId = institutions.some((i) => i.id === institutionPick) ? institutionPick : institutions[0]?.id ?? "";
+  // "" = All institutions (default with 2+); a single institution is always selected.
+  const institutionId =
+    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+  const showInstitution = !institutionId && institutions.length > 1;
   const courses = useMemo(
     () =>
       Array.from(
@@ -213,11 +215,14 @@ export default function AssignmentsPage() {
       header: "Course and batch",
       minWidth: 200,
       flex: 1.6,
-      tooltipValue: (r) => `${r.courseName} · ${r.batchName}`,
+      tooltipValue: (r) => [r.courseName, r.batchName, showInstitution ? r.institutionName : ""].filter(Boolean).join(" · "),
       cell: (r) => (
         <div className="min-w-0 leading-tight">
           <p className="truncate text-[13px] text-[#142B49]">{r.courseName}</p>
-          <p className="mt-[3px] truncate text-[12px] text-[#64748B]">{r.batchName}</p>
+          <p className="mt-[3px] truncate text-[12px] text-[#64748B]">
+            {r.batchName}
+            {showInstitution && r.institutionName ? ` · ${r.institutionName}` : ""}
+          </p>
         </div>
       ),
     },
@@ -313,12 +318,12 @@ export default function AssignmentsPage() {
               className="h-9 text-[13px]"
               value={institutionId}
               onValueChange={(v) => {
-                if (!v) return;
                 setInstitutionPick(v);
                 setCourseId("");
                 setBatchId("");
               }}
-              options={institutions.map((i) => ({ value: i.id, label: i.name }))}
+              placeholder="All institutions"
+              options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
             />
           </div>
         ) : (

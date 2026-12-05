@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
+  Building2,
   MessageSquareHeart,
   MessageSquareText,
   RefreshCw,
@@ -77,7 +78,8 @@ const RATING_WORD: Record<number, string> = {
 
 interface FilterOptions {
   courses: [string, string][];
-  batches: { id: string; name: string; courseId: string }[];
+  batches: { id: string; name: string; courseId: string; institutionId?: string }[];
+  institutions: [string, string][];
 }
 
 type State =
@@ -93,7 +95,7 @@ type SummaryState =
       available: boolean;
       summary: TrainerFeedbackSummary | null;
       completedCourses: [string, string][];
-      completedBatches: { id: string; name: string; courseId: string }[];
+      completedBatches: { id: string; name: string; courseId: string; institutionId?: string }[];
     };
 
 export default function FeedbackReceivedPage() {
@@ -102,7 +104,11 @@ export default function FeedbackReceivedPage() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: "loading" });
   const [tick, setTick] = useState(0);
-  const [options, setOptions] = useState<FilterOptions>({ courses: [], batches: [] });
+  const [options, setOptions] = useState<FilterOptions>({ courses: [], batches: [], institutions: [] });
+  // The first (page-wide) summary request reads the current institution without depending on it, so changing the
+  // institution refreshes only the rating summary (below) and never blanks the page.
+  const institutionRef = useRef<string | undefined>(undefined);
+  institutionRef.current = filters.institutionId;
   const [fallbackTotal, setFallbackTotal] = useState<number | null>(null);
 
   const filtered = Object.values(filters).some(Boolean);
@@ -111,13 +117,14 @@ export default function FeedbackReceivedPage() {
     const controller = new AbortController();
     setSummaryState({ status: "loading" });
     Promise.all([
-      getTrainerFeedbackSummary(controller.signal),
+      getTrainerFeedbackSummary(controller.signal, institutionRef.current),
       listAll("/batches").catch(() => []),
     ])
       .then(([summaryResult, batchRows]) => {
         if (controller.signal.aborted) return;
         const coursesMap = new Map<string, string>();
-        const batchesMap = new Map<string, { id: string; name: string; courseId: string }>();
+        const batchesMap = new Map<string, { id: string; name: string; courseId: string; institutionId?: string }>();
+        const institutionsMap = new Map<string, string>();
 
         batchRows.forEach((row) => {
           if (!isBatchCompleted(row)) return;
@@ -126,7 +133,9 @@ export default function FeedbackReceivedPage() {
           const courseName = row.courseName ? String(row.courseName) : "Course";
           const batchName = row.name ? String(row.name) : "Batch";
           if (courseId) coursesMap.set(courseId, courseName);
-          if (batchId) batchesMap.set(batchId, { id: batchId, name: batchName, courseId });
+          const institutionId = row.institutionId ? String(row.institutionId) : undefined;
+          if (institutionId) institutionsMap.set(institutionId, row.institutionName ? String(row.institutionName) : "Institution");
+          if (batchId) batchesMap.set(batchId, { id: batchId, name: batchName, courseId, institutionId });
         });
 
         const completedCourses = [...coursesMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
@@ -136,9 +145,11 @@ export default function FeedbackReceivedPage() {
           const mergedCourses = new Map([...prev.courses, ...completedCourses]);
           const mergedBatches = new Map(prev.batches.map((b) => [b.id, b]));
           completedBatches.forEach((b) => mergedBatches.set(b.id, b));
+          const mergedInstitutions = new Map([...prev.institutions, ...institutionsMap]);
           return {
             courses: [...mergedCourses.entries()].sort((a, b) => a[1].localeCompare(b[1])),
             batches: [...mergedBatches.values()].sort((a, b) => a.name.localeCompare(b.name)),
+            institutions: [...mergedInstitutions.entries()].sort((a, b) => a[1].localeCompare(b[1])),
           };
         });
 
@@ -181,14 +192,17 @@ export default function FeedbackReceivedPage() {
           setFallbackTotal(result.totalRecords);
 
           const coursesMap = new Map<string, string>();
-          const batchesMap = new Map<string, { id: string; name: string; courseId: string }>();
+          const batchesMap = new Map<string, { id: string; name: string; courseId: string; institutionId?: string }>();
+          const institutionsMap = new Map<string, string>();
           result.items.forEach((item) => {
             if (item.courseId) coursesMap.set(item.courseId, item.courseName ?? "Course");
+            if (item.institutionId) institutionsMap.set(item.institutionId, item.institutionName ?? "Institution");
             if (item.batchId) {
               batchesMap.set(item.batchId, {
                 id: item.batchId,
                 name: item.batchName ?? "Batch",
                 courseId: item.courseId ?? "",
+                institutionId: item.institutionId ?? undefined,
               });
             }
           });
@@ -196,9 +210,11 @@ export default function FeedbackReceivedPage() {
             const mergedCourses = new Map([...prev.courses, ...coursesMap]);
             const mergedBatches = new Map(prev.batches.map((b) => [b.id, b]));
             batchesMap.forEach((v, k) => mergedBatches.set(k, v));
+            const mergedInstitutions = new Map([...prev.institutions, ...institutionsMap]);
             return {
               courses: [...mergedCourses.entries()].sort((a, b) => a[1].localeCompare(b[1])),
               batches: [...mergedBatches.values()].sort((a, b) => a.name.localeCompare(b.name)),
+              institutions: [...mergedInstitutions.entries()].sort((a, b) => a[1].localeCompare(b[1])),
             };
           });
         }
@@ -213,15 +229,48 @@ export default function FeedbackReceivedPage() {
     return () => controller.abort();
   }, [filters, page, tick]);
 
+  // Course and batch choices narrow to the chosen institution (all of them when "All institutions").
+  const institutionBatches = useMemo(
+    () => (filters.institutionId ? options.batches.filter((b) => b.institutionId === filters.institutionId) : options.batches),
+    [options.batches, filters.institutionId]
+  );
+  const visibleCourses = useMemo(() => {
+    if (!filters.institutionId) return options.courses;
+    const ids = new Set(institutionBatches.map((b) => b.courseId));
+    return options.courses.filter(([id]) => ids.has(id));
+  }, [options.courses, institutionBatches, filters.institutionId]);
   const visibleBatches = useMemo(() => {
-    if (!filters.courseId) return options.batches;
-    return options.batches.filter((b) => b.courseId === filters.courseId);
-  }, [options.batches, filters.courseId]);
+    if (!filters.courseId) return institutionBatches;
+    return institutionBatches.filter((b) => b.courseId === filters.courseId);
+  }, [institutionBatches, filters.courseId]);
+
+  // Ratings follow the institution filter. Skipped on the first run: the page-wide request above already used it.
+  const summaryFirstRun = useRef(true);
+  useEffect(() => {
+    if (summaryFirstRun.current) {
+      summaryFirstRun.current = false;
+      return;
+    }
+    const controller = new AbortController();
+    getTrainerFeedbackSummary(controller.signal, filters.institutionId)
+      .then((summaryResult) => {
+        if (controller.signal.aborted || !summaryResult?.available) return;
+        setSummaryState((prev) => (prev.status === "ready" ? { ...prev, summary: summaryResult.summary } : prev));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [filters.institutionId]);
 
   const setFilter = (key: keyof ReceivedFeedbackFilters, value: string) => {
     setPage(1);
     setFilters((prev) => {
       const next: ReceivedFeedbackFilters = { ...prev, [key]: value || undefined };
+      if (key === "institutionId") {
+        // A course / batch of another institution no longer applies.
+        const keep = (batch: FilterOptions["batches"][number]) => !value || batch.institutionId === value;
+        if (prev.batchId && !options.batches.some((b) => b.id === prev.batchId && keep(b))) next.batchId = undefined;
+        if (prev.courseId && !options.batches.some((b) => b.courseId === prev.courseId && keep(b))) next.courseId = undefined;
+      }
       if (
         key === "courseId" &&
         prev.batchId &&
@@ -264,7 +313,8 @@ export default function FeedbackReceivedPage() {
     (result && !result.available) ||
     (summaryState.status === "ready" && !summaryState.available);
 
-  const activeFilterCount = [filters.courseId, filters.batchId, filters.category, filters.rating].filter(Boolean).length;
+  const activeFilterCount = [filters.institutionId, filters.courseId, filters.batchId, filters.category, filters.rating].filter(Boolean).length;
+  const multiInstitution = options.institutions.length > 1;
   const selectCls = "h-9 w-full rounded-[6px] text-[14px] max-sm:min-h-11";
 
   return (
@@ -314,7 +364,21 @@ export default function FeedbackReceivedPage() {
           {/* Filters: four selects directly under the header, no outer card */}
           {(totalUnfiltered > 0 || filtered) && (
             <div className="form-enter flex min-w-0 flex-col gap-2">
-              <div className="grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-4">
+              <div className={cn("grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2", multiInstitution ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
+                {multiInstitution && (
+                  <DropdownSelect
+                    className={selectCls}
+                    id="fb-institution"
+                    aria-label="Filter by institution"
+                    value={filters.institutionId ?? ""}
+                    onValueChange={(val) => setFilter("institutionId", val)}
+                    placeholder="All institutions"
+                    options={[
+                      { value: "", label: "All institutions" },
+                      ...options.institutions.map(([id, name]) => ({ value: id, label: name })),
+                    ]}
+                  />
+                )}
                 <DropdownSelect
                   className={selectCls}
                   id="fb-course"
@@ -324,7 +388,7 @@ export default function FeedbackReceivedPage() {
                   placeholder="All courses"
                   options={[
                     { value: "", label: "All courses" },
-                    ...options.courses.map(([id, name]) => ({ value: id, label: name })),
+                    ...visibleCourses.map(([id, name]) => ({ value: id, label: name })),
                   ]}
                 />
                 <DropdownSelect
@@ -481,6 +545,12 @@ export default function FeedbackReceivedPage() {
                         <Users className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 break-words">{item.batchName ?? "Batch not available"}</span>
                       </span>
+                      {item.institutionName && (
+                        <span className="inline-flex min-w-0 items-start gap-1.5">
+                          <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-words">{item.institutionName}</span>
+                        </span>
+                      )}
                     </div>
                   </li>
                 ))}

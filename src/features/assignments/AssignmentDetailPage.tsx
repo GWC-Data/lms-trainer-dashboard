@@ -36,6 +36,7 @@ import {
   type MarksRegister,
   type RegisterRow,
 } from "@/services/api/assignmentsApi";
+import { closedBatchTag } from "@/lib/batchStatus";
 import { useAppSelector } from "@/store/hooks";
 import { MarksUploadDialog } from "./MarksUploadDialog";
 
@@ -289,6 +290,9 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
               <span>{assignment.courseName}</span>
               <span aria-hidden="true">·</span>
               <span>{assignment.batchName}</span>
+              {closedBatchTag(assignment.batchStatus) && (
+                <span className="rounded-[4px] border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 text-[11px] font-medium text-[#475569]">{closedBatchTag(assignment.batchStatus)}</span>
+              )}
             </p>
           </div>
 

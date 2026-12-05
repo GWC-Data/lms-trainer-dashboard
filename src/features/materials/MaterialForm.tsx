@@ -35,7 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
-import { isBatchSelectable } from "@/lib/batchStatus";
+import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
@@ -219,7 +219,7 @@ export default function MaterialForm({
     listAll("/batches")
       .then((rows) => {
         if (cancelled) return;
-        const usable = rows.filter(isBatchSelectable);
+        const usable = rows.filter(isBatchEligibleForNewContent);
         const forCourse = lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable;
         const lockedBatchId = lockedContext?.batchId;
         setBatches(lockedBatchId ? forCourse.filter((b) => String(b.id) === lockedBatchId) : forCourse);

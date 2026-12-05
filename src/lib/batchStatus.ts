@@ -122,6 +122,24 @@ export const isBatchSelectable = (batch: BatchStatusLike | null | undefined): bo
   return status !== "COMPLETED" && status !== "CANCELLED";
 };
 
+/**
+ * Whether a batch can receive NEW quizzes, assignments, projects or sessions: effective status ACTIVE or PLANNED only
+ * (COMPLETED, ENDED and CANCELLED are refused, mirroring the server's BATCH_NOT_ELIGIBLE rule). Creation pickers only;
+ * existing content on an ended batch stays visible everywhere else.
+ */
+export const isBatchEligibleForNewContent = (batch: BatchStatusLike | null | undefined): boolean => {
+  const status = resolveBatchStatus(batch);
+  return status === "ACTIVE" || status === "PLANNED";
+};
+
+/** "Completed" / "Ended" / "Cancelled" for a batch that can no longer take new content, "" while it is active or upcoming. */
+export const closedBatchTag = (status: unknown): string => {
+  const normalized = normalizeEffectiveStatus(status);
+  return normalized === "COMPLETED" ? "Completed" : normalized === "ENDED" ? "Ended" : normalized === "CANCELLED" ? "Cancelled" : "";
+};
+
+export const NO_ELIGIBLE_BATCHES_TEXT = "No active or upcoming batches for this course.";
+
 /** True when a batch has started or finished running (excludes PLANNED and CANCELLED). */
 export const isBatchLiveOrPast = (batch: BatchStatusLike | null | undefined): boolean => {
   const status = resolveBatchStatus(batch);

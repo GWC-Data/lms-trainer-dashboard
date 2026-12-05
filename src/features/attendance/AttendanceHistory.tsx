@@ -20,6 +20,13 @@ import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { formatDateOnly } from "@/lib/dateOnly";
+import { cn } from "@/lib/utils";
+import {
+  ATTENDANCE_STATUS_STYLES,
+  MUTED_NUMBER,
+  MUTED_TILE,
+  type AttendanceStatusKey,
+} from "./statusStyles";
 import { apiClient } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
@@ -30,7 +37,12 @@ const fullName = (row: Row): string =>
 
 const STATUS_CHOICES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
-export default function AttendanceHistory() {
+export default function AttendanceHistory({
+  initialFilter,
+}: {
+  /** Opens the list already filtered (e.g. from "Attendance already taken" on Take attendance). */
+  initialFilter?: { institutionId?: string; batchId?: string; date?: string };
+}) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canCorrect = permissions.includes("attendance:correct");
 
@@ -59,9 +71,9 @@ export default function AttendanceHistory() {
     return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [batches]);
 
-  const [institutionId, setInstitutionId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [date, setDate] = useState("");
+  const [institutionId, setInstitutionId] = useState(initialFilter?.institutionId ?? "");
+  const [batchId, setBatchId] = useState(initialFilter?.batchId ?? "");
+  const [date, setDate] = useState(initialFilter?.date ?? "");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -138,11 +150,11 @@ export default function AttendanceHistory() {
     },
     ...(
       [
-        ["marked", "Total", "markedCount", "text-[#142B49]"],
-        ["present", "Present", "presentCount", "text-emerald-700"],
-        ["absent", "Absent", "absentCount", "text-red-700"],
-        ["late", "Late", "lateCount", "text-amber-700"],
-        ["excused", "Excused", "excusedCount", "text-[#475569]"],
+        ["marked", "Total", "markedCount", null],
+        ["present", "Present", "presentCount", ATTENDANCE_STATUS_STYLES.PRESENT],
+        ["absent", "Absent", "absentCount", ATTENDANCE_STATUS_STYLES.ABSENT],
+        ["late", "Late", "lateCount", ATTENDANCE_STATUS_STYLES.LATE],
+        ["excused", "Excused", "excusedCount", ATTENDANCE_STATUS_STYLES.EXCUSED],
       ] as const
     ).map(
       ([key, header, field, tone]): Column => ({
@@ -151,7 +163,20 @@ export default function AttendanceHistory() {
         align: "right",
         width: key === "marked" ? 82 : 92,
         minWidth: 76,
-        cell: (row) => <span className={`text-[13px] font-medium tabular-nums ${tone}`}>{num(row[field])}</span>,
+        cell: (row) => {
+          const value = num(row[field]);
+          const zero = String(value) === "0";
+          return (
+            <span
+              className={cn(
+                "inline-flex min-w-[28px] items-center justify-center rounded-[6px] px-1.5 py-0.5 text-[13px] font-medium tabular-nums",
+                tone === null ? "text-[#142B49]" : zero ? "text-[#94A3B8]" : cn(tone.text, tone.tile.split(" ").filter((c) => c.startsWith("bg-")).join(" "))
+              )}
+            >
+              {value}
+            </span>
+          );
+        },
       })
     ),
     {
@@ -373,16 +398,28 @@ function SessionRegisterDialog({
             <div className="flex flex-wrap items-center gap-2 border-b border-[#F1F5F9] px-5 py-3 text-[12.5px]">
               <StatusBadge status={session?.status} />
               {[
-                ["Total", counts.total, "text-[#142B49]"],
-                ["Present", counts.present, "text-emerald-700"],
-                ["Absent", counts.absent, "text-red-700"],
-                ["Late", counts.late, "text-amber-700"],
-                ["Excused", counts.excused, "text-[#475569]"],
-              ].map(([label, value, tone]) => (
-                <span key={String(label)} className="rounded-[6px] bg-[#F8FAFC] px-2.5 py-1 text-[#64748B]">
-                  {label} <b className={`ml-0.5 tabular-nums ${tone}`}>{value}</b>
-                </span>
-              ))}
+                ["Total", counts.total, null],
+                ["Present", counts.present, ATTENDANCE_STATUS_STYLES.PRESENT],
+                ["Absent", counts.absent, ATTENDANCE_STATUS_STYLES.ABSENT],
+                ["Late", counts.late, ATTENDANCE_STATUS_STYLES.LATE],
+                ["Excused", counts.excused, ATTENDANCE_STATUS_STYLES.EXCUSED],
+              ].map(([label, value, tone]) => {
+                const style = tone as (typeof ATTENDANCE_STATUS_STYLES)[AttendanceStatusKey] | null;
+                const zero = value === 0;
+                return (
+                  <span
+                    key={String(label)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-[6px] border border-l-[3px] px-2.5 py-1 text-[#475569]",
+                      !style ? "border-[#EEF1F5] border-l-[#94A3B8] bg-[#F8FAFC]" : zero ? MUTED_TILE : style.tile
+                    )}
+                  >
+                    {style && !zero && <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", style.dot)} />}
+                    {label as string}{" "}
+                    <b className={cn("ml-0.5 tabular-nums", !style ? "text-[#142B49]" : zero ? MUTED_NUMBER : style.text)}>{value as number}</b>
+                  </span>
+                );
+              })}
             </div>
 
             {error ? (

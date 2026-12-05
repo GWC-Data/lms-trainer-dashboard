@@ -5,12 +5,19 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Lock, ArrowLeft, CheckCircle2, AlertCircle, Loader2, Sparkles, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { authApi } from "@/services/api/authApi";
 import { AuthCardWrapper } from "@/components/auth/AuthCardWrapper";
 import { toast } from "sonner";
+import {
+  PASSWORD_RULES,
+  PasswordInput,
+  PasswordMatchStatus,
+  PasswordRequirements,
+  evaluatePasswordRules,
+} from "@/components/account/PasswordChecklist";
+import { apiErrorMessage, isInvalidLinkError, parseApiError } from "@/lib/apiErrors";
 
 function SetPasswordContent() {
   const router = useRouter();
@@ -28,6 +35,7 @@ function SetPasswordContent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!token) {
@@ -52,10 +60,7 @@ function SetPasswordContent() {
       } catch (err: any) {
         if (!isMounted) return;
         setTokenValid(false);
-        setTokenError(
-          err.response?.data?.message ||
-            "Unable to verify activation link. It may have expired or already been activated."
-        );
+        setTokenError(parseApiError(err, "Unable to verify activation link. It may have expired or already been activated.").message);
       } finally {
         if (isMounted) setIsVerifying(false);
       }
@@ -67,19 +72,15 @@ function SetPasswordContent() {
     };
   }, [token, emailParam]);
 
+  const { allMet } = evaluatePasswordRules(PASSWORD_RULES, newPassword);
+  const matches = confirmPassword.length > 0 && confirmPassword === newPassword;
+  const canSubmit = allMet && matches;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-
-    if (newPassword.length < 8) {
-      setFormError("Password must be at least 8 characters long.");
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setFormError("Passwords do not match. Please re-enter.");
-      return;
-    }
+    setPasswordError(null);
+    if (!canSubmit || isSubmitting) return;
 
     setIsSubmitting(true);
     try {
@@ -96,12 +97,17 @@ function SetPasswordContent() {
         setFormError(response.message || "Failed to set account password.");
       }
     } catch (err: any) {
-      const msg =
-        err.response?.data?.message ||
-        err.message ||
-        "An unexpected error occurred while activating your account.";
-      setFormError(msg);
-      toast.error(msg);
+      const parsed = parseApiError(err, "An unexpected error occurred while activating your account.");
+      const msg = apiErrorMessage(err, "An unexpected error occurred while activating your account.");
+      if (isInvalidLinkError(err)) {
+        setTokenError(msg);
+        setTokenValid(false);
+      } else if (parsed.fieldErrors.newPassword) {
+        setPasswordError(parsed.fieldErrors.newPassword);
+      } else {
+        setFormError(msg);
+        toast.error(msg);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -207,41 +213,55 @@ function SetPasswordContent() {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <label htmlFor="set-new-password" className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                 <Lock className="h-3.5 w-3.5 text-muted-foreground" />
                 Choose Password
               </label>
-              <Input
-                type="password"
-                placeholder="••••••••••••"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
+              <PasswordInput
+                id="set-new-password"
                 autoComplete="new-password"
+                placeholder="Enter new password"
                 disabled={isSubmitting}
+                invalid={Boolean(passwordError)}
+                describedBy={passwordError ? "set-password-error set-new-password-rules" : "set-new-password-rules"}
+                value={newPassword}
+                onChange={(val) => {
+                  setNewPassword(val);
+                  if (passwordError) setPasswordError(null);
+                }}
               />
+              {passwordError && (
+                <p id="set-password-error" role="alert" className="text-[12px] font-medium leading-4 text-destructive">
+                  {passwordError}
+                </p>
+              )}
             </div>
 
+            <PasswordRequirements id="set-new-password" rules={PASSWORD_RULES} password={newPassword} />
+
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <label htmlFor="set-confirm-password" className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                 <Lock className="h-3.5 w-3.5 text-muted-foreground" />
                 Confirm Password
               </label>
-              <Input
-                type="password"
-                placeholder="••••••••••••"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
+              <PasswordInput
+                id="set-confirm-password"
                 autoComplete="new-password"
+                placeholder="Re-enter new password"
                 disabled={isSubmitting}
+                invalid={confirmPassword.length > 0 && !matches}
+                describedBy="set-confirm-status"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
               />
+              <PasswordMatchStatus id="set-confirm-status" password={newPassword} confirm={confirmPassword} />
             </div>
 
             <Button
               type="submit"
               className="w-full mt-2 font-semibold"
               isLoading={isSubmitting}
+              disabled={isSubmitting || !canSubmit}
             >
               Activate Account
             </Button>

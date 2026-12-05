@@ -26,6 +26,8 @@ export interface ReceivedFeedback {
   batchName: string | null;
   courseId: string;
   courseName: string | null;
+  institutionId: string | null;
+  institutionName: string | null;
   rating: number;
   category: string;
   comment: string;
@@ -33,6 +35,7 @@ export interface ReceivedFeedback {
 }
 
 export interface ReceivedFeedbackFilters {
+  institutionId?: string;
   batchId?: string;
   courseId?: string;
   category?: string;
@@ -68,6 +71,8 @@ const toItem = (row: Record<string, unknown>): ReceivedFeedback => ({
   batchName: text(row.batchName),
   courseId: String(row.courseId ?? ""),
   courseName: text(row.courseName),
+  institutionId: text(row.institutionId),
+  institutionName: text(row.institutionName),
   rating: Math.max(1, Math.min(5, Math.round(Number(row.rating) || 0))),
   category: String(row.category ?? "OTHER"),
   comment: String(row.comment ?? ""),
@@ -96,9 +101,10 @@ export async function listReceivedFeedback(page: number, limit: number, filters:
   }
 }
 
-export async function getTrainerFeedbackSummary(signal?: AbortSignal): Promise<TrainerFeedbackSummaryResult | null> {
+/** `institutionId` narrows the ratings (and the completed-batch count) to one institution; omit it for all of them. */
+export async function getTrainerFeedbackSummary(signal?: AbortSignal, institutionId?: string): Promise<TrainerFeedbackSummaryResult | null> {
   try {
-    const response = await apiClient.get("/trainer/feedback/summary", { signal });
+    const response = await apiClient.get("/trainer/feedback/summary", { signal, params: institutionId ? { institutionId } : undefined });
     const data = (response.data?.data ?? {}) as Record<string, unknown>;
     const rawCounts = Array.isArray(data.counts) ? data.counts : [];
     const countsByStar = new Map<number, number>();

@@ -162,7 +162,7 @@ export default function TrainerProfilePage() {
             <TabsTrigger
               key={id}
               value={id}
-              className="h-11 gap-2 rounded-none border-0 bg-transparent px-3.5 py-0 text-[14px] font-medium text-[#64748B] shadow-none hover:text-[#142B49] outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:bg-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:shadow-none [&:focus-visible>span]:underline [&:focus-visible>span]:decoration-[#DE896A]/60 [&:focus-visible>span]:underline-offset-4 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-[#8C4438] data-[state=active]:text-[#8C4438]"
+              className="h-11 gap-2 rounded-none border-0 bg-transparent px-3.5 py-0 text-[14px] font-medium text-[#64748B] no-underline shadow-none hover:text-[#142B49] hover:no-underline outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:bg-transparent focus-visible:no-underline focus-visible:outline-none focus-visible:ring-0 focus-visible:text-[#8C4438] focus-visible:shadow-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-[#8C4438] data-[state=active]:no-underline [&>span]:no-underline"
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{label}</span>
