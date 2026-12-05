@@ -1,0 +1,99 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Home, ChevronRight, Menu } from "lucide-react";
+import { useAppDispatch } from "@/store/hooks";
+import { toggleMobileDrawer } from "@/store/slices/uiSlice";
+import { UUID_SEGMENT, useCrumbTitles } from "@/lib/crumbTitles";
+import { TrainerNotificationMenu } from "@/components/layouts/TrainerNotificationMenu";
+
+const LABELS: Record<string, string> = {
+  trainer: "Trainer",
+  dashboard: "Dashboard",
+  courses: "Courses",
+  content: "Content",
+  modules: "Modules",
+  documents: "Materials",
+  quizzes: "Quizzes",
+  assessments: "Assessments",
+  assignments: "Assignments",
+  batches: "Batches",
+  attendance: "Attendance",
+  trainees: "Trainees",
+  reports: "Reports",
+  quiz: "Quiz",
+  feedback: "Feedback",
+  profile: "Account Settings",
+  calendar: "Calendar",
+};
+
+function CrumbLabel({ href, className, children }: { href?: string; className?: string; children: React.ReactNode }) {
+  return href ? <Link href={href} className={className}>{children}</Link> : <span className={className} aria-current="page">{children}</span>;
+}
+
+export function TrainerTopbar() {
+  const pathname = usePathname();
+  const dispatch = useAppDispatch();
+  const crumbTitles = useCrumbTitles();
+
+  const segments = pathname.split("/").filter(Boolean);
+  const displaySegments = segments.filter((s) => s !== "trainer");
+
+  const crumbs =
+    displaySegments.length === 0
+      ? ["Dashboard"]
+      : displaySegments.map((s) => (UUID_SEGMENT.test(s) ? crumbTitles[s] ?? "Details" : LABELS[s] || s));
+
+  return (
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center justify-between border-b border-[#E5E7EB] bg-white px-3 transition-all sm:px-4 lg:px-5">
+      <div className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-[#64748B]">
+        <button
+          type="button"
+          onClick={() => dispatch(toggleMobileDrawer())}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[#64748B] hover:bg-primary-50 hover:text-primary-800 border border-[#E5E7EB] sm:border-transparent sm:hover:border-[#E5E7EB] transition-colors cursor-pointer md:hidden"
+          aria-label="Toggle Navigation Drawer"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+
+        {/* Mobile-only page title */}
+        <span className="font-medium text-[#142B49] text-[13px] sm:hidden truncate">
+          {crumbs[crumbs.length - 1] || "Dashboard"}
+        </span>
+
+        {/* Desktop full breadcrumbs */}
+        <div className="hidden min-w-0 sm:flex items-center gap-1.5">
+          <Link
+            href="/trainer/dashboard"
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#64748B] hover:bg-primary-50 hover:text-primary-800 transition-colors shrink-0"
+            title="Dashboard"
+            aria-label="Dashboard"
+          >
+            <Home className="h-4 w-4" />
+          </Link>
+          {crumbs.map((crumb, i) => (
+            <span key={i} className="flex min-w-0 items-center gap-1.5">
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B]/60" aria-hidden="true" />
+              <CrumbLabel
+                href={i < crumbs.length - 1 && displaySegments[i] !== "content" ? "/" + ["trainer", ...displaySegments.slice(0, i + 1)].join("/") : undefined}
+                className={
+                  i === crumbs.length - 1
+                    ? "max-w-[260px] font-medium text-[#142B49] text-[13px] truncate"
+                    : "max-w-[200px] font-medium text-[13px] text-[#64748B] truncate hover:text-[#142B49] transition-colors"
+                }
+              >
+                {crumb}
+              </CrumbLabel>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <TrainerNotificationMenu />
+      </div>
+    </header>
+  );
+}

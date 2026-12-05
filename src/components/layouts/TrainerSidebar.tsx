@@ -1,0 +1,406 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  LayoutGrid,
+  BookOpen,
+  Boxes,
+  FileText,
+  ClipboardList,
+  // PencilLine, // used by the disabled Assignments menu item
+  Layers,
+  Calendar as CalendarIcon,
+  UserCheck,
+  Users,
+  BarChart3,
+  Settings,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+  MessageSquareHeart,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { toggleSidebar, setMobileDrawerOpen, setSidebarCollapsed } from "@/store/slices/uiSlice";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { logoutThunk } from "@/store/slices/authSlice";
+import { Avatar, getInitials } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/Dialog";
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+interface NavSection {
+  label?: string;
+  items: NavItem[];
+}
+
+const NAV_SECTIONS: NavSection[] = [
+  {
+    items: [
+      { href: "/trainer/dashboard", label: "Dashboard", icon: LayoutGrid },
+      { href: "/trainer/courses", label: "Courses", icon: BookOpen },
+    ],
+  },
+  {
+    label: "Content Management",
+    items: [
+      { href: "/trainer/content/modules", label: "Modules", icon: Boxes },
+      { href: "/trainer/content/documents", label: "Materials", icon: FileText },
+    ],
+  },
+  {
+    label: "Assessment",
+    items: [
+      { href: "/trainer/quizzes", label: "Quizzes", icon: ClipboardList },
+      // Assignments temporarily disabled; uncomment this line (and PencilLine in the icon import) to re-enable.
+      // { href: "/trainer/assignments", label: "Assignments", icon: PencilLine },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { href: "/trainer/batches", label: "Batches", icon: Layers },
+      { href: "/trainer/calendar", label: "Calendar", icon: CalendarIcon },
+      { href: "/trainer/attendance", label: "Attendance", icon: UserCheck },
+      { href: "/trainer/trainees", label: "Trainees", icon: Users },
+      { href: "/trainer/reports", label: "Reports", icon: BarChart3 },
+      { href: "/trainer/feedback", label: "Feedback", icon: MessageSquareHeart },
+    ],
+  },
+  {
+    label: "Account",
+    items: [{ href: "/trainer/profile", label: "Settings", icon: Settings }],
+  },
+];
+
+export function TrainerSidebar() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const dispatch = useAppDispatch();
+  const isCollapsed = useAppSelector((state) => state.ui.isSidebarCollapsed);
+  const isMobileOpen = useAppSelector((state) => state.ui.isMobileDrawerOpen);
+  const { user } = useAppSelector((state) => state.auth);
+
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+
+  const trainerName =
+    [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+    user?.name ||
+    "Trainer";
+  const trainerInitials = getInitials(trainerName);
+  /** Desktop icon-rail: collapsed and not the mobile drawer. */
+  const railMode = isCollapsed && !isMobileOpen;
+  const trainerRole = user?.role || "TRAINER";
+
+  const handleLogout = async () => {
+    setShowLogoutConfirm(false);
+    await dispatch(logoutThunk());
+    router.replace("/login");
+  };
+
+  const closeMobile = useCallback(() => {
+    dispatch(setMobileDrawerOpen(false));
+  }, [dispatch]);
+
+  // Tablet widths start with the compact icon-only rail; the user can still expand it.
+  const tabletCheckedRef = useRef(false);
+  useEffect(() => {
+    if (tabletCheckedRef.current) return;
+    tabletCheckedRef.current = true;
+    if (window.matchMedia("(min-width: 768px) and (max-width: 1023px)").matches) {
+      dispatch(setSidebarCollapsed(true));
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!isMobileOpen) {
+      if (lastFocusedRef.current) {
+        lastFocusedRef.current.focus();
+        lastFocusedRef.current = null;
+      }
+      return;
+    }
+
+    lastFocusedRef.current = document.activeElement as HTMLElement | null;
+    const raf = requestAnimationFrame(() => closeBtnRef.current?.focus());
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeMobile();
+        return;
+      }
+      if (e.key === "Tab" && asideRef.current) {
+        const focusables = Array.from(
+          asideRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isMobileOpen, closeMobile]);
+
+  return (
+    <>
+      {/* Mobile backdrop */}
+      {isMobileOpen && (
+        <div
+          onClick={closeMobile}
+          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] transition-opacity md:hidden"
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        ref={asideRef}
+        role={isMobileOpen ? "dialog" : undefined}
+        aria-modal={isMobileOpen ? true : undefined}
+        aria-label={isMobileOpen ? "Trainer navigation" : undefined}
+        className={cn(
+          "h-dvh shrink-0 flex-col border-r border-[#E5E7EB] bg-white transition-[width,transform] duration-200 ease-out motion-reduce:transition-none z-50",
+          isMobileOpen
+            ? "fixed inset-y-0 left-0 flex w-[240px] max-w-[80vw] shadow-2xl translate-x-0"
+            : "hidden md:flex md:static md:translate-x-0",
+          isCollapsed ? "md:w-[76px]" : "md:w-[240px]"
+        )}
+      >
+        {/* Brand Header: on desktop the logo itself is the collapse / expand control */}
+        <div
+          className={cn(
+            "flex h-12 shrink-0 items-center px-4",
+            isMobileOpen ? "justify-between" : "md:justify-start",
+            railMode && "md:justify-center md:px-0"
+          )}
+        >
+          {isMobileOpen ? (
+            <>
+              <Link
+                href="/trainer/dashboard"
+                onClick={closeMobile}
+                className="flex shrink-0 items-center overflow-hidden"
+                aria-label="TeqCertify – Dashboard"
+              >
+                <BrandLogo height={24} accent="coral" />
+              </Link>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                onClick={closeMobile}
+                className="flex h-9 w-9 items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-[#F4F5F7] hover:text-[#142B49] cursor-pointer"
+                aria-label="Close sidebar"
+              >
+                <X className="h-[18px] w-[18px]" />
+              </button>
+            </>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => dispatch(toggleSidebar())}
+                  aria-label={railMode ? "Expand sidebar" : "Collapse sidebar"}
+                  className="group relative hidden h-9 shrink-0 cursor-pointer items-center rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 md:flex"
+                >
+                  <BrandLogo collapsed={railMode} height={railMode ? 28 : 26} accent="coral" />
+                  {/* Covers only the brand mark (left-most square), so the wordmark stays and nothing shifts. */}
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "absolute left-0 top-1/2 grid -translate-y-1/2 place-items-center rounded-[6px] bg-white text-[#64748B] opacity-0 transition-opacity duration-150 motion-reduce:transition-none",
+                      "group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+                      railMode ? "h-7 w-7" : "h-[26px] w-[26px]"
+                    )}
+                  >
+                    {railMode ? (
+                      <PanelLeftOpen className="h-[18px] w-[18px]" />
+                    ) : (
+                      <PanelLeftClose className="h-[18px] w-[18px]" />
+                    )}
+                  </span>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{railMode ? "Expand sidebar" : "Collapse sidebar"}</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+
+        {/* Navigation items area */}
+        <nav className={cn("min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden px-3 py-1 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]", railMode && "md:space-y-2")}>
+          {NAV_SECTIONS.map((section, idx) => (
+            <div key={idx} className={cn(railMode && idx > 0 && "md:border-t md:border-[#F1F5F9] md:pt-2")}>
+              {section.label && (!isCollapsed || isMobileOpen) && (
+                <p className="mb-1 px-2.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[#64748B]">
+                  {section.label}
+                </p>
+              )}
+              <ul className="space-y-[2px]">
+                {section.items.map((item) => {
+                  const isActive =
+                    pathname === item.href ||
+                    (item.href !== "/trainer/dashboard" && pathname.startsWith(item.href + "/"));
+                  const Icon = item.icon;
+
+                  const iconOnly = isCollapsed && !isMobileOpen;
+                  const navLink = (
+                      <Link
+                        href={item.href}
+                        onClick={closeMobile}
+                        aria-current={isActive ? "page" : undefined}
+                        aria-label={iconOnly ? item.label : undefined}
+                        className={cn(
+                          "group flex h-9 items-center gap-3 rounded-[6px] px-3 text-[13px] leading-4 shadow-none transition-colors duration-150 motion-reduce:transition-none",
+                          railMode && "md:justify-center md:px-0",
+                          isActive
+                            ? "bg-primary-500 font-medium text-white shadow-glow-sm"
+                            : "font-normal text-[#141413] hover:bg-primary-50 hover:text-[#141413]"
+                        )}
+                      >
+                        <Icon className="h-[18px] w-[18px] shrink-0" />
+                        {(!isCollapsed || isMobileOpen) && (
+                          <span className="truncate">{item.label}</span>
+                        )}
+                      </Link>
+                  );
+                  return (
+                    <li key={item.href}>
+                      {iconOnly ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>{navLink}</TooltipTrigger>
+                          <TooltipContent side="right">{item.label}</TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        navLink
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {/* Trainer Profile Footer */}
+        <div className={cn("shrink-0 px-3 pb-3 pt-2", railMode && "md:px-3")}>
+          <div
+            className={cn(
+              "flex items-center gap-2.5 rounded-[6px] border border-[#E5E7EB] bg-white p-2 transition-colors",
+              railMode && "md:flex-col md:justify-center md:gap-1.5 md:p-1.5"
+            )}
+          >
+            {railMode ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div className="relative shrink-0" tabIndex={0} aria-label={`${trainerName}, ${trainerRole}`}>
+                    <Avatar initials={trainerInitials} className="h-8 w-8 shrink-0 text-xs font-medium" />
+                    <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#10B981] ring-2 ring-white" />
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {trainerName} · {trainerRole}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <>
+                <div className="relative shrink-0">
+                  <Avatar initials={trainerInitials} className="h-8 w-8 shrink-0 text-xs font-medium" />
+                  <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-[#10B981] ring-2 ring-white" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-[#142B49]">{trainerName}</p>
+                  <p className="truncate text-[10.5px] font-medium uppercase tracking-wide text-[#64748B]">{trainerRole}</p>
+                </div>
+              </>
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={() => setShowLogoutConfirm(true)}
+                  aria-label="Log out"
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[#64748B] transition-colors duration-150 hover:bg-primary-50 hover:text-[#141413] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                >
+                  <LogOut className="h-[18px] w-[18px] shrink-0" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side={railMode ? "right" : "top"}>Log out</TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+      </aside>
+
+      {/* Logout Confirmation Dialog */}
+      <Dialog open={showLogoutConfirm} onOpenChange={setShowLogoutConfirm}>
+        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-[420px] p-6 rounded-lg border border-border bg-card shadow-lg">
+          <div className="flex items-start gap-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] bg-primary/10 text-primary">
+              <LogOut className="h-5 w-5" />
+            </div>
+            <div className="space-y-1 pr-6">
+              <DialogTitle className="text-foreground">
+                Are you sure you want to logout?
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
+                You will be signed out of your TeqCertify Trainer session.
+              </DialogDescription>
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-row items-center justify-end gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowLogoutConfirm(false)}
+              className="h-9 px-4 text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleLogout}
+              className="h-9 px-4 text-xs"
+            >
+              <LogOut className="mr-1.5 h-3.5 w-3.5" />
+              Logout
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

@@ -1,0 +1,28 @@
+.questionFade {
+  animation: qpr-fade 180ms ease-out both;
+}
+
+.optionCard {
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+@keyframes qpr-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .questionFade {
+    animation: none;
+  }
+
+  .optionCard {
+    transition: none;
+  }
+}

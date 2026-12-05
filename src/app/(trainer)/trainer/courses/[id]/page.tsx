@@ -1,0 +1,27 @@
+"use client";
+import { useParams } from "next/navigation";
+import RecordDetail from "@/features/detail/RecordDetail";
+import RelatedList from "@/features/detail/RelatedList";
+import { col } from "@/features/detail/columns";
+
+export default function CourseDetailPage() {
+  const id = String(useParams<{ id: string }>().id);
+  return (
+    <RecordDetail
+      path="/courses" id={id} titleKey="name" subtitleKeys={["code", "categoryName"]} backHref="/trainer/courses" backLabel="All courses"
+      fields={[
+        { key: "deliveryMode", label: "Delivery mode", kind: "enum" },
+        { key: "durationHours", label: "Duration", kind: "number", suffix: " hours" },
+        { key: "minAttendancePct", label: "Minimum attendance", kind: "percent" },
+        { key: "minScorePct", label: "Minimum score", kind: "percent" },
+        { key: "description", label: "Description" },
+      ]}
+      tabs={[
+        { id: "modules", label: "Modules", permission: "module:read", content: <RelatedList label="Modules" path={`/courses/${id}/modules`} columns={[col("sequence", "Order", "number"), col("title", "Module"), col("durationHours", "Hours", "number")]} emptyTitle="No modules yet" emptyHint="Modules for this course are created by your administrator." /> },
+        { id: "materials", label: "Learning materials", permission: "material:read", content: <RelatedList label="Learning materials" path="/materials" params={{ courseId: id }} columns={[col("title", "Title"), col("type", "Type", "enum"), col("batchName", "Batch"), col("status", "Status", "status")]} emptyTitle="No learning materials yet" emptyHint="Link materials added for this course will appear here." /> },
+        { id: "batches", label: "Batches", permission: "batch:read", content: <RelatedList label="Batches" path="/batches" params={{ courseId: id }} columns={[col("code", "Code"), col("name", "Batch"), col("institutionName", "Institution"), col("startDate", "Starts", "date"), col("endDate", "Ends", "date"), col("status", "Status", "status")]} emptyTitle="No batches" emptyHint="You are not assigned to a batch of this course." /> },
+        { id: "assessments", label: "Assessments", permission: "assessment:read", content: <RelatedList label="Assessments" path="/assessments" params={{ courseId: id }} columns={[col("title", "Title"), col("type", "Type", "enum"), col("batchName", "Batch"), col("totalMarks", "Marks", "number"), col("status", "Status", "status")]} emptyTitle="No assessments yet" emptyHint="Quizzes and assignments for this course will appear here." /> },
+      ]}
+    />
+  );
+}
