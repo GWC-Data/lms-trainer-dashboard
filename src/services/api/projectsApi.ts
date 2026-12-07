@@ -468,6 +468,8 @@ export interface ProjectMarkRow {
   remarks: string | null;
   evaluatedAt: string | null;
   status: ProjectMarkStatus;
+  /** The evaluation version to send back as expectedVersion when saving (0 = not evaluated yet). */
+  version?: number;
 }
 
 export interface ProjectMarksSummary {

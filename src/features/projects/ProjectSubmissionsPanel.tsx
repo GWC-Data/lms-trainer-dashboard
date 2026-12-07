@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, FileText, FolderOpen, RefreshCw, SearchX, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data/DataTable";
@@ -13,10 +12,20 @@ import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AssignmentPickerDialog } from "@/features/assignments/AssignmentPickerDialog";
 import { MarksUploadDialog, type MarksSource } from "@/features/assignments/MarksUploadDialog";
+import {
+  EditedMarker,
+  MarksInputCell,
+  RemarksInputCell,
+  UnsavedMarksBar,
+  saveDraftGroups,
+  useDraftCount,
+  useMarkDraftStore,
+  type MarkBase,
+} from "@/features/assignments/inlineMarks";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
+import { confirmDiscardChanges, useLeaveGuard, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { onDataChanged } from "@/lib/dataEvents";
 import { useUrlParams } from "@/lib/useUrlParams";
 import {
@@ -52,6 +61,9 @@ const STATUS_OPTIONS = [
 interface Row {
   key: string;
   projectAssignmentId: string | null;
+  enrollmentId: string | null;
+  version: number;
+  remarks: string | null;
   projectTitle: string | null;
   traineeName: string | null;
   registrationNumber: string | null;
@@ -71,6 +83,9 @@ interface Row {
 const fromMark = (r: ProjectMarkRow): Row => ({
   key: `${r.projectAssignmentId}:${r.enrollmentId}`,
   projectAssignmentId: r.projectAssignmentId,
+  enrollmentId: r.enrollmentId,
+  version: Number(r.version ?? 0),
+  remarks: r.remarks ?? null,
   projectTitle: r.projectTitle,
   traineeName: r.traineeName,
   registrationNumber: r.registrationNumber,
@@ -90,6 +105,9 @@ const fromMark = (r: ProjectMarkRow): Row => ({
 const fromUpload = (p: ProjectRecord): Row => ({
   key: `upload:${p.id}`,
   projectAssignmentId: null,
+  enrollmentId: null,
+  version: 0,
+  remarks: null,
   projectTitle: null,
   traineeName: p.traineeName,
   registrationNumber: p.registrationNumber,
@@ -106,6 +124,20 @@ const fromUpload = (p: ProjectRecord): Row => ({
   status: UNLINKED,
 });
 
+/** The inline-edit identity of a row: only a submitted row of a graded project can take marks. */
+const toBase = (r: Row): MarkBase => ({
+  key: r.key,
+  groupId: r.projectAssignmentId ?? "",
+  enrollmentId: r.enrollmentId ?? "",
+  traineeName: r.traineeName ?? "",
+  maxMarks: r.maxMarks ?? 0,
+  savedMarks: r.marks,
+  savedRemarks: r.remarks,
+  version: r.version,
+});
+const isEditable = (r: Row) => Boolean(r.projectAssignmentId && r.enrollmentId && r.submissionId && r.maxMarks !== null && r.status !== "NOT_SUBMITTED" && r.status !== UNLINKED);
+const readOnlyReason = (r: Row) => (r.status === "NOT_SUBMITTED" ? "Not submitted" : r.maxMarks === null ? "Not graded" : undefined);
+
 const marksHref = (r: Row) => `/trainer/projects/assignments/${encodeURIComponent(r.projectAssignmentId ?? "")}#marks`;
 const rowHref = (r: Row) => (r.projectAssignmentId ? marksHref(r) : `/trainer/projects/${encodeURIComponent(r.submissionId ?? "")}`);
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
@@ -119,7 +151,6 @@ const UNLINKED_PAGES = 5;
  * (or the submission, for an unlinked upload). Trainer-only: Download template / Upload marks for a graded project.
  */
 export function ProjectSubmissionsPanel() {
-  const router = useRouter();
   const url = useUrlParams();
   const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
@@ -141,6 +172,13 @@ export function ProjectSubmissionsPanel() {
   const [size, setSize] = useState(10);
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [tick, setTick] = useState(0);
+
+  // Inline marks: drafts live in a store so the column definitions stay stable while typing.
+  const store = useMarkDraftStore();
+  const draftCount = useDraftCount(store);
+  const { setDirty, leave } = useLeaveGuard();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setDirty(draftCount > 0), [draftCount, setDirty]);
 
   const [rows, setRows] = useState<Row[]>([]);
   const [summary, setSummary] = useState<ProjectMarksSummary | null>(null);
@@ -260,7 +298,9 @@ export function ProjectSubmissionsPanel() {
         controller.signal
       );
       if (controller.signal.aborted) return;
-      setRows(result.rows.map(fromMark));
+      const mapped = result.rows.map(fromMark);
+      setRows(mapped);
+      store.rebase(mapped.filter(isEditable).map(toBase));
       setPagination(result.pagination);
       if (result.summary) setSummary(result.summary);
     };
@@ -273,7 +313,7 @@ export function ProjectSubmissionsPanel() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, unlinkedMode, term, page, size, tick]);
+  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, unlinkedMode, term, page, size, tick, store]);
 
   const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveProject || status || term || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
@@ -330,8 +370,25 @@ export function ProjectSubmissionsPanel() {
 
   const open = (r: Row, event?: MouseEvent | KeyboardEvent) => {
     if (event && (event.ctrlKey || event.metaKey)) window.open(rowHref(r), "_blank", "noopener");
-    else router.push(rowHref(r));
+    else void leave(rowHref(r));
   };
+
+  const saveAll = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await saveDraftGroups(store, (id, entries) => saveProjectMarks(id, entries, "MANUAL"));
+      if (result.saved > 0) toast.success(`Marks saved for ${result.saved} trainee${result.saved === 1 ? "" : "s"}`);
+      if (result.failedRows > 0) toast.error(`${result.failedRows} row${result.failedRows === 1 ? "" : "s"} could not be saved`, { description: "See the message on each row." });
+      setTick((n) => n + 1);
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, store]);
+
+  const discardAll = useCallback(async () => {
+    if (await confirmDiscardChanges()) store.clear();
+  }, [store]);
 
   const download = async (r: Row) => {
     if (!r.submissionId || downloading) return;
@@ -345,7 +402,7 @@ export function ProjectSubmissionsPanel() {
     }
   };
 
-  const columns: Column<Row>[] = [
+  const columns = useMemo<Column<Row>[]>(() => [
     {
       key: "traineeName",
       header: "Trainee",
@@ -353,9 +410,12 @@ export function ProjectSubmissionsPanel() {
       flex: 1.2,
       tooltipValue: (r) => [r.traineeName, r.registrationNumber].filter(Boolean).join(" · "),
       cell: (r) => (
-        <div className="min-w-0 leading-tight">
-          <p className="truncate text-[13px] font-medium text-[#142B49]">{r.traineeName || "—"}</p>
-          {r.registrationNumber && <p className="mt-[3px] truncate text-[12px] tabular-nums text-[#64748B]">{r.registrationNumber}</p>}
+        <div className="flex min-w-0 items-center">
+          <EditedMarker store={store} rowKey={r.key} />
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-[13px] font-medium text-[#142B49]">{r.traineeName || "—"}</p>
+            {r.registrationNumber && <p className="mt-[3px] truncate text-[12px] tabular-nums text-[#64748B]">{r.registrationNumber}</p>}
+          </div>
         </div>
       ),
     },
@@ -434,14 +494,21 @@ export function ProjectSubmissionsPanel() {
       header: "Marks / Max",
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
-      minWidth: 104,
-      maxWidth: 128,
+      minWidth: 150,
+      maxWidth: 170,
       cell: (r) =>
         r.maxMarks === null ? (
           <span className="text-[13px] text-[#64748B]">—</span>
         ) : (
-          <span className="text-[13px] tabular-nums text-[#142B49]">{r.marks == null ? `— / ${fmt(r.maxMarks)}` : `${fmt(r.marks)} / ${fmt(r.maxMarks)}`}</span>
+          <MarksInputCell store={store} base={toBase(r)} editable={canEvaluate && isEditable(r)} reason={readOnlyReason(r)} />
         ),
+    },
+    {
+      key: "remarks",
+      header: "Remarks",
+      minWidth: 180,
+      flex: 1.2,
+      cell: (r) => (isEditable(r) ? <RemarksInputCell store={store} base={toBase(r)} editable={canEvaluate} /> : <span className="text-[13px] text-[#64748B]">—</span>),
     },
     {
       key: "status",
@@ -452,7 +519,7 @@ export function ProjectSubmissionsPanel() {
       maxWidth: 148,
       cell: (r) => (r.status === UNLINKED ? <span className="text-[12.5px] text-[#64748B]">Unlinked</span> : <StatusBadge status={r.status} />),
     },
-  ];
+  ], [store, canEvaluate]);
 
   const toolbar = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
@@ -645,6 +712,8 @@ export function ProjectSubmissionsPanel() {
         pageSize={size}
         onPageSize={setSize}
       />
+
+      <UnsavedMarksBar store={store} saving={saving} onSave={() => void saveAll()} onDiscard={() => void discardAll()} />
     </div>
   );
 }

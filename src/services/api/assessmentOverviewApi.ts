@@ -87,6 +87,8 @@ export interface AssignmentMarkRow {
   remarks: string | null;
   status: "EVALUATED" | "PENDING";
   evaluatedAt: string | null;
+  /** The evaluation version to send back as expectedVersion when saving (0 = not evaluated yet). */
+  version?: number;
 }
 
 export interface AssignmentMarksSummary {

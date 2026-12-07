@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, RefreshCw, SearchX } from "lucide-react";
 import { toast } from "sonner";
@@ -16,9 +16,19 @@ import { formatSubmittedAt } from "@/features/projects/format";
 import { DateTimeCell } from "@/features/projects/DateTimeCell";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { downloadAuthenticatedFile, listAll } from "@/features/workspace/api";
-import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
+import { confirmDiscardChanges, useLeaveGuard, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { useAppSelector } from "@/store/hooks";
-import { marksTemplatePath } from "@/services/api/assignmentsApi";
+import { marksTemplatePath, saveMarks } from "@/services/api/assignmentsApi";
+import {
+  EditedMarker,
+  MarksInputCell,
+  RemarksInputCell,
+  UnsavedMarksBar,
+  saveDraftGroups,
+  useDraftCount,
+  useMarkDraftStore,
+  type MarkBase,
+} from "./inlineMarks";
 import { AssignmentPickerDialog } from "./AssignmentPickerDialog";
 import { MarksUploadDialog } from "./MarksUploadDialog";
 import { apiErrorMessage } from "@/lib/apiErrors";
@@ -34,6 +44,16 @@ const STATUS_OPTIONS = [
 const marksHref = (r: AssignmentMarkRow) => `/trainer/assignments/${encodeURIComponent(r.assignmentId)}#marks`;
 const rowKey = (r: AssignmentMarkRow) => `${r.assignmentId}:${r.enrollmentId}`;
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
+const toBase = (r: AssignmentMarkRow): MarkBase => ({
+  key: rowKey(r),
+  groupId: r.assignmentId,
+  enrollmentId: r.enrollmentId,
+  traineeName: r.traineeName ?? "trainee",
+  maxMarks: r.maxMarks,
+  savedMarks: r.obtainedMarks,
+  savedRemarks: r.remarks,
+  version: r.version ?? 0,
+});
 
 /**
  * Assignments -> Marks: every trainee's mark (or pending slot) across the trainer's published assignments. Filters live in
@@ -66,6 +86,13 @@ export function AssignmentMarksPanel() {
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Inline marks: drafts live in a store (stable column definitions keep the inputs focused while typing).
+  const store = useMarkDraftStore();
+  const draftCount = useDraftCount(store);
+  const { setDirty, leave } = useLeaveGuard();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setDirty(draftCount > 0), [draftCount, setDirty]);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -138,6 +165,7 @@ export function AssignmentMarksPanel() {
       .then((result) => {
         if (controller.signal.aborted) return;
         setRows(result.rows);
+        store.rebase(result.rows.map(toBase));
         setPagination(result.pagination);
         // Totals cover the whole filtered set (not the page), so they follow every filter, as on Projects.
         if (result.summary) setSummary(result.summary);
@@ -149,7 +177,7 @@ export function AssignmentMarksPanel() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term, page, size, tick, scopeKey]);
+  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term, page, size, tick, scopeKey, store]);
 
   const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveAssignment || status || term || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
@@ -190,12 +218,35 @@ export function AssignmentMarksPanel() {
     if (mode === "upload") setUploadFor(id);
     else if (mode === "template") void downloadTemplate(id);
   };
+  // Marks can be edited here only where they can be uploaded: published assignments on active or planned batches.
+  useEffect(() => {
+    store.setAllowedGroups(optionsLoading ? null : new Set(uploadable.map((a) => a.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, optionsLoading, options]);
+
   const open = (r: AssignmentMarkRow, event?: MouseEvent | KeyboardEvent) => {
     if (event && (event.ctrlKey || event.metaKey)) window.open(marksHref(r), "_blank", "noopener");
-    else router.push(marksHref(r));
+    else void leave(marksHref(r));
   };
 
-  const columns: Column<AssignmentMarkRow>[] = [
+  const saveAll = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await saveDraftGroups(store, (id, entries) => saveMarks(id, entries, "MANUAL"));
+      if (result.saved > 0) toast.success(`Marks saved for ${result.saved} trainee${result.saved === 1 ? "" : "s"}`);
+      if (result.failedRows > 0) toast.error(`${result.failedRows} row${result.failedRows === 1 ? "" : "s"} could not be saved`, { description: "See the message on each row." });
+      setTick((n) => n + 1);
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, store]);
+
+  const discardAll = useCallback(async () => {
+    if (await confirmDiscardChanges()) store.clear();
+  }, [store]);
+
+  const columns = useMemo<Column<AssignmentMarkRow>[]>(() => [
     {
       key: "traineeName",
       header: "Trainee",
@@ -203,9 +254,12 @@ export function AssignmentMarksPanel() {
       flex: 1.3,
       tooltipValue: (r) => [r.traineeName, r.registrationNumber].filter(Boolean).join(" · "),
       cell: (r) => (
-        <div className="min-w-0 leading-tight">
+        <div className="flex min-w-0 items-center">
+          <EditedMarker store={store} rowKey={rowKey(r)} />
+          <div className="min-w-0 leading-tight">
           <p className="truncate text-[13px] font-medium text-[#142B49]">{r.traineeName || "—"}</p>
           {r.registrationNumber && <p className="mt-[3px] truncate text-[12px] tabular-nums text-[#64748B]">{r.registrationNumber}</p>}
+          </div>
         </div>
       ),
     },
@@ -235,19 +289,16 @@ export function AssignmentMarksPanel() {
       header: "Marks / Max",
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
-      minWidth: 104,
-      maxWidth: 128,
-      cell: (r) => (
-        <span className="text-[13px] tabular-nums text-[#142B49]">{r.obtainedMarks == null ? `— / ${fmt(r.maxMarks)}` : `${fmt(r.obtainedMarks)} / ${fmt(r.maxMarks)}`}</span>
-      ),
+      minWidth: 150,
+      maxWidth: 170,
+      cell: (r) => <MarksInputCell store={store} base={toBase(r)} editable={canEvaluate} />,
     },
     {
       key: "remarks",
       header: "Remarks",
-      minWidth: 150,
-      flex: 1.1,
-      tooltipValue: (r) => r.remarks ?? "",
-      cell: (r) => <span className="block truncate text-[13px] text-[#64748B]">{r.remarks || "—"}</span>,
+      minWidth: 200,
+      flex: 1.4,
+      cell: (r) => <RemarksInputCell store={store} base={toBase(r)} editable={canEvaluate} />,
     },
     {
       key: "status",
@@ -266,7 +317,7 @@ export function AssignmentMarksPanel() {
       tooltipValue: (r) => (r.evaluatedAt ? formatSubmittedAt(r.evaluatedAt) : ""),
       cell: (r) => <DateTimeCell value={r.evaluatedAt} />,
     },
-  ];
+  ], [store, canEvaluate]);
 
   const toolbar = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:items-center lg:gap-2.5">
@@ -442,6 +493,8 @@ export function AssignmentMarksPanel() {
         pageSize={size}
         onPageSize={setSize}
       />
+
+      <UnsavedMarksBar store={store} saving={saving} onSave={() => void saveAll()} onDiscard={() => void discardAll()} />
     </div>
   );
 }
