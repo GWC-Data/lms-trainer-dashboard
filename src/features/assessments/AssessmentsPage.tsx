@@ -519,8 +519,8 @@ export default function AssessmentsPage({
   ];
 
   const filterControls = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0 lg:min-w-[220px] lg:flex-1">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="assess-search" className="sr-only">
           Search {copy.title.toLowerCase()}
         </label>
@@ -528,14 +528,13 @@ export default function AssessmentsPage({
           id="assess-search"
           type="search"
           placeholder={`Search ${copy.title.toLowerCase()}...`}
-          className="h-9 text-[13px]"
+          className="h-11 text-[13px]"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
       </div>
 
       <ResponsiveFilters
-        className="lg:flex-1 lg:justify-end"
         activeCount={[institutionPick, courseFilter, batchFilter, statusFilter].filter(Boolean).length}
         trailing={
           <Tooltip>
@@ -544,7 +543,7 @@ export default function AssessmentsPage({
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={handleRefresh}
                 disabled={list.loading}
                 aria-label={`Refresh ${copy.title.toLowerCase()}`}
@@ -560,9 +559,9 @@ export default function AssessmentsPage({
         }
       >
         {institutions.length > 0 && (
-          <div className="w-full sm:w-[220px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+          <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Institution filter"
               value={institutionFilter}
               onValueChange={(val) => {
@@ -580,9 +579,9 @@ export default function AssessmentsPage({
         )}
 
         {courseOptions.length > 0 && (
-          <div className="w-full sm:w-[170px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+          <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Course filter"
               value={courseFilter}
               onValueChange={(val) => {
@@ -597,11 +596,11 @@ export default function AssessmentsPage({
 
         {batchOptions.length > 0 && (
           <div
-            className="w-full sm:w-[170px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={String(batchOptions.find((b) => String(b.id) === batchFilter)?.name ?? "") || undefined}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Batch filter"
               value={batchFilter}
               onValueChange={setBatchPick}
@@ -614,9 +613,9 @@ export default function AssessmentsPage({
           </div>
         )}
 
-        <div className="w-full sm:w-[160px]">
+        <div className="w-full sm:w-[160px] sm:shrink-0">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Status filter"
             value={statusFilter}
             onValueChange={setStatusFilter}

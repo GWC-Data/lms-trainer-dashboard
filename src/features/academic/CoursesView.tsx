@@ -533,8 +533,8 @@ export function CoursesPage() {
       </section>
 
       {/* 3. Unified toolbar */}
-      <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-3 lg:flex-row lg:items-center">
-        <div className="w-full min-w-0 lg:min-w-[220px] lg:flex-1">
+      <div className="flex flex-col gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
           <label htmlFor="courses-search" className="sr-only">
             Search courses
           </label>
@@ -544,19 +544,18 @@ export function CoursesPage() {
             placeholder="Search courses..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-9 max-sm:min-h-11 rounded-[6px] text-[13px]"
+            className="h-11 max-sm:min-h-11 rounded-[6px] text-[13px]"
           />
         </div>
 
         <ResponsiveFilters
-          className="lg:flex-1 lg:items-center"
           activeCount={activeFilterCount}
           trailing={
             <div className="ml-auto flex shrink-0 items-center gap-2">
               <div
                 role="group"
                 aria-label="Course view layout"
-                className="relative flex h-9 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5"
+                className="relative flex h-11 items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5"
               >
                 <span
                   aria-hidden="true"
@@ -602,7 +601,7 @@ export function CoursesPage() {
                     onClick={reload}
                     disabled={loading}
                     aria-label="Refresh courses"
-                    className="h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px] transition-colors duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+                    className="h-11 w-11 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px] transition-colors duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
                   >
                     <RefreshCw
                       className={cn(
@@ -622,13 +621,13 @@ export function CoursesPage() {
             <div
               aria-label="Institution"
               title={institutions[0].name}
-              className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] max-sm:min-h-11 sm:w-[220px] sm:min-w-[240px] sm:max-w-[380px]"
+              className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] max-sm:min-h-11 sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px] sm:min-w-[240px] sm:max-w-[380px]"
             >
               <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
               <span className="truncate font-medium">{institutions[0].name}</span>
             </div>
           ) : institutions.length > 1 ? (
-            <div className="w-full sm:w-[220px]" title={selectedInstitutionName}>
+            <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={selectedInstitutionName}>
               <DropdownSelect
                 aria-label="Filter by institution"
                 value={institutionFilter}
@@ -638,19 +637,19 @@ export function CoursesPage() {
                 }}
                 placeholder="All institutions"
                 options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
-                className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
+                className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
               />
             </div>
           ) : (
             <div
               aria-label="Institution"
-              className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] max-sm:min-h-11 sm:w-[220px]"
+              className="flex h-11 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] max-sm:min-h-11 sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
             >
               {loading ? "Loading institutions…" : error ? "Unable to load" : "No institutions assigned"}
             </div>
           )}
 
-          <div className="w-full sm:w-[160px]">
+          <div className="w-full sm:w-[160px] sm:shrink-0">
             <DropdownSelect
               aria-label="Filter by delivery mode"
               value={deliveryFilter}
@@ -659,11 +658,11 @@ export function CoursesPage() {
                 setPage(1);
               }}
               options={deliveryOptions}
-              className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
+              className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
           </div>
 
-          <div className="w-full sm:w-[160px]">
+          <div className="w-full sm:w-[160px] sm:shrink-0">
             <DropdownSelect
               aria-label="Filter by status"
               value={statusFilter}
@@ -677,7 +676,7 @@ export function CoursesPage() {
                 { value: "DRAFT", label: "Status: Draft" },
                 { value: "ARCHIVED", label: "Status: Archived" },
               ]}
-              className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
+              className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
           </div>
         </ResponsiveFilters>

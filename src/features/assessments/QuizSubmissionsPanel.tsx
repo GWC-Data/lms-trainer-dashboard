@@ -237,7 +237,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
   ];
 
   const toolbar = (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-3 xl:flex-nowrap">
       <div className="col-span-3 min-w-0 sm:col-span-4 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="qs-search" className="sr-only">
           Search submissions
@@ -246,7 +246,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
           id="qs-search"
           type="search"
           placeholder="Search trainee or reg. no."
-          className="h-9 rounded-[6px] text-[13px]"
+          className="h-11 rounded-[6px] text-[13px]"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
         />
@@ -255,10 +255,10 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
       {!embedded && <ScopeFilters scope={scope} />}
 
       {!embedded && (
-        <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0">
+        <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0 xl:shrink xl:min-w-[150px]">
           <DropdownSelect
             aria-label="Quiz filter"
-            className="h-9 rounded-[6px] text-[13px]"
+            className="h-11 rounded-[6px] text-[13px]"
             value={effectiveQuiz}
             onValueChange={setQuizId}
             placeholder="All quizzes"
@@ -267,11 +267,11 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
         </div>
       )}
 
-      <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0">
+      <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0 lg:gap-3">
         <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
           <DropdownSelect
             aria-label="Status filter"
-            className="h-9 rounded-[6px] text-[13px]"
+            className="h-11 rounded-[6px] text-[13px]"
             value={status}
             onValueChange={setStatus}
             placeholder="All statuses"
@@ -285,7 +285,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0 rounded-[6px]"
+                className="h-11 w-11 shrink-0 rounded-[6px]"
                 onClick={() => setTick((n) => n + 1)}
                 disabled={loading}
                 aria-label="Refresh submissions"

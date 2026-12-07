@@ -652,8 +652,8 @@ export function ModulesPage() {
 
   // Order: Search -> Institution -> Course -> Batch -> Refresh
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-      <div className="w-full min-w-0 lg:min-w-[220px] lg:flex-1">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="modules-search" className="sr-only">
           Search modules
         </label>
@@ -666,12 +666,11 @@ export function ModulesPage() {
             setSearch(event.target.value);
             setPage(1);
           }}
-          className="h-9 max-sm:min-h-11 rounded-[6px] text-[13px]"
+          className="h-11 max-sm:min-h-11 rounded-[6px] text-[13px]"
         />
       </div>
 
       <ResponsiveFilters
-        className="lg:flex-1 lg:items-center"
         activeCount={[courseFilter !== ALL_COURSES, scopeFilter !== ALL_SCOPES].filter(Boolean).length}
         trailing={
           <Tooltip>
@@ -683,7 +682,7 @@ export function ModulesPage() {
                 onClick={handleRefresh}
                 disabled={isLoading}
                 aria-label="Refresh modules"
-                className="ml-auto h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px]"
+                className="ml-auto h-11 w-11 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px]"
               >
                 <RefreshCw
                   className={`h-4 w-4 text-[#64748B] ${
@@ -698,7 +697,7 @@ export function ModulesPage() {
         }
       >
         {institutions.length > 1 ? (
-          <div className="w-full sm:w-[220px]" title={activeInstitutionName}>
+          <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={activeInstitutionName}>
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
@@ -710,7 +709,7 @@ export function ModulesPage() {
               }}
               placeholder="All institutions"
               options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
-              className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
+              className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
           </div>
         ) : institutions.length === 1 ? (
@@ -718,7 +717,7 @@ export function ModulesPage() {
             <TooltipTrigger asChild>
               <div
                 aria-label="Institution"
-                className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] font-medium text-[#142B49] max-sm:min-h-11 sm:w-auto sm:min-w-[230px] sm:max-w-[360px]"
+                className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] font-medium text-[#142B49] max-sm:min-h-11 sm:w-auto sm:min-w-[230px] sm:max-w-[360px]"
               >
                 <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
                 <span className="truncate">{activeInstitutionName}</span>
@@ -729,7 +728,7 @@ export function ModulesPage() {
         ) : null}
 
         <div
-          className="w-full sm:w-[170px]"
+          className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
           title={selectedCourse ? String(selectedCourse.name ?? "") : undefined}
         >
           <DropdownSelect
@@ -757,11 +756,11 @@ export function ModulesPage() {
                 description: c.code ? String(c.code) : undefined,
               })),
             ]}
-            className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
+            className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
           />
         </div>
 
-        <div className="w-full sm:w-[170px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
             id="m-batch-select"
             aria-label="Batch filter"
@@ -780,7 +779,7 @@ export function ModulesPage() {
                 description: b.code ? String(b.code) : undefined,
               })),
             ]}
-            className="h-9 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
+            className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
           />
         </div>
       </ResponsiveFilters>

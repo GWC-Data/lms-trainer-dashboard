@@ -189,7 +189,7 @@ export default function AttendanceHistory({
   ];
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-end">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap sm:justify-end">
       <ResponsiveFilters
         activeCount={[institutionId, batchId, date].filter(Boolean).length}
         trailing={
@@ -199,7 +199,7 @@ export default function AttendanceHistory({
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={() => sessions.reload()}
                 disabled={sessions.loading}
                 aria-label="Refresh attendance history"
@@ -211,9 +211,9 @@ export default function AttendanceHistory({
           </Tooltip>
         }
       >
-        <div className="w-full sm:w-[220px]">
+        <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by institution"
             value={institutionId}
             onValueChange={(v) => {
@@ -225,9 +225,9 @@ export default function AttendanceHistory({
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
         </div>
-        <div className="w-full sm:w-[170px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by batch"
             value={batchId}
             onValueChange={(v) => {
@@ -238,9 +238,10 @@ export default function AttendanceHistory({
             options={[{ value: "", label: "All batches" }, ...visibleBatches.map((b) => ({ value: String(b.id), label: String(b.name) }))]}
           />
         </div>
-        <div className="w-full sm:w-[170px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DatePicker
             id="hist-date"
+            className="h-11"
             value={date}
             clearable
             placeholder="Any date"

@@ -567,8 +567,8 @@ export default function TraineesPage() {
   };
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-2.5">
-      <div className="min-w-0 flex-1 lg:min-w-[220px]">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="t-search" className="sr-only">
           Search trainees by name, email or registration number
         </label>
@@ -578,7 +578,7 @@ export default function TraineesPage() {
           placeholder="Search name, email or registration no."
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="h-9 text-[13px]"
+          className="h-11 text-[13px]"
         />
       </div>
 
@@ -591,7 +591,7 @@ export default function TraineesPage() {
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={handleRefresh}
                 disabled={list.loading}
                 aria-label="Refresh trainees"
@@ -608,11 +608,11 @@ export default function TraineesPage() {
       >
         {institutions.length > 0 && (
           <div
-            className="w-full sm:w-[220px]"
+            className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
             title={institutions.find((i) => i.id === institutionFilter)?.name}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by institution"
               value={institutionFilter}
               onValueChange={(val) => {
@@ -632,11 +632,11 @@ export default function TraineesPage() {
 
         {courses.length > 0 && (
           <div
-            className="w-full sm:w-[170px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={courses.find((c) => c.id === courseId)?.name}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by course"
               value={courseId}
               onValueChange={(val) => {
@@ -664,11 +664,11 @@ export default function TraineesPage() {
 
         {visibleBatches.length > 0 && (
           <div
-            className="w-full sm:w-[170px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={String(visibleBatches.find((b) => String(b.id) === batchId)?.name ?? "") || undefined}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by batch"
               value={batchId}
               onValueChange={(val) => {
@@ -688,9 +688,9 @@ export default function TraineesPage() {
           </div>
         )}
 
-        <div className="w-full sm:w-[160px]">
+        <div className="w-full sm:w-[160px] sm:shrink-0">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by account status"
             value={status}
             onValueChange={(val) => {

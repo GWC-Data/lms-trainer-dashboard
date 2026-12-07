@@ -411,21 +411,20 @@ export default function MaterialsPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5 lg:flex-row lg:items-center">
-        <div className="min-w-0 lg:min-w-[220px] lg:flex-1">
+      <div className="flex flex-col gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
           <label htmlFor="materials-search" className="sr-only">Search materials</label>
           <Input
             id="materials-search"
             type="search"
             placeholder="Search materials..."
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         <ResponsiveFilters
-          className="lg:flex-1 lg:justify-end"
           activeCount={[courseFilter, typeFilter, statusFilter].filter(Boolean).length}
           trailing={
             <Tooltip>
@@ -434,7 +433,7 @@ export default function MaterialsPage() {
                   type="button"
                   variant="outline"
                   size="icon"
-                  className="h-9 w-9 shrink-0"
+                  className="h-11 w-11 shrink-0"
                   onClick={handleRefresh}
                   disabled={list.loading}
                   aria-label="Refresh materials"
@@ -450,9 +449,9 @@ export default function MaterialsPage() {
           }
         >
           {institutions.length > 0 && (
-            <div className="w-full sm:w-[220px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+            <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
               <DropdownSelect
-                className="h-9 text-[13px]"
+                className="h-11 text-[13px]"
                 aria-label="Institution filter"
                 value={institutionFilter}
                 onValueChange={(val) => {
@@ -466,9 +465,9 @@ export default function MaterialsPage() {
           )}
 
           {courseOptions.length > 0 && (
-            <div className="w-full sm:w-[170px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+            <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
               <DropdownSelect
-                className="h-9 text-[13px]"
+                className="h-11 text-[13px]"
                 aria-label="Course filter"
                 value={courseFilter}
                 onValueChange={setCoursePick}
@@ -478,9 +477,9 @@ export default function MaterialsPage() {
             </div>
           )}
 
-          <div className="w-full sm:w-[160px]">
+          <div className="w-full sm:w-[160px] sm:shrink-0">
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Material type filter"
               value={typeFilter}
               onValueChange={setTypeFilter}
@@ -489,9 +488,9 @@ export default function MaterialsPage() {
             />
           </div>
 
-          <div className="w-full sm:w-[160px]">
+          <div className="w-full sm:w-[160px] sm:shrink-0">
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Material status filter"
               value={statusFilter}
               onValueChange={setStatusFilter}
