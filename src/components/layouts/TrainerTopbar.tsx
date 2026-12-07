@@ -26,6 +26,7 @@ const LABELS: Record<string, string> = {
   trainees: "Trainees",
   reports: "Reports",
   quiz: "Quiz",
+  submissions: "Submissions",
   feedback: "Feedback",
   profile: "Account Settings",
   calendar: "Calendar",
@@ -44,7 +45,7 @@ const PAGE_ROUTES = new Set([
   "content/documents", "content/documents/*", "content/documents/*/edit", "content/documents/create",
   "content/modules", "content/modules/*", "content/modules/*/edit", "content/modules/create",
   "courses", "courses/*", "dashboard", "feedback", "profile", "projects", "projects/*", "projects/assignments/*",
-  "quizzes", "quizzes/*/edit", "quizzes/create", "reports", "reports/quiz", "reports/quiz/*", "settings", "trainees", "trainees/*",
+  "quizzes", "quizzes/*/edit", "quizzes/create", "quizzes/submissions", "quizzes/submissions/*", "reports", "reports/quiz", "settings", "trainees", "trainees/*",
 ]);
 
 const routeExists = (segments: string[]): boolean =>

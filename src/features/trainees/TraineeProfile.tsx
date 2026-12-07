@@ -677,7 +677,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                           if (reviewable) {
                             return (
                               <Link
-                                href={`/trainer/reports/quiz/${encodeURIComponent(String(r.id))}`}
+                                href={`/trainer/quizzes/submissions/${encodeURIComponent(String(r.id))}`}
                                 className="group inline-flex max-w-full items-center gap-1.5 rounded-[4px] text-[13.5px] font-medium text-[#0F172A] transition-colors hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6E40]/40"
                               >
                                 <span className="truncate">{title}</span>

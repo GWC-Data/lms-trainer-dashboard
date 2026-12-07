@@ -173,8 +173,8 @@ export default function AssessmentsPage({
   const viewAttempt = (sub: Row, event?: MouseEvent | KeyboardEvent) => {
     if (sub.status === "IN_PROGRESS") return;
     if (isQuiz) {
-      // Quiz attempts open the same review page Reports -> Quiz uses (question, chosen answer, correct answer, score).
-      const href = `/trainer/reports/quiz/${encodeURIComponent(String(sub.id))}?from=quizzes`;
+      // Quiz attempts open the dedicated attempt review page (question, chosen answer, correct answer, score).
+      const href = `/trainer/quizzes/submissions/${encodeURIComponent(String(sub.id))}`;
       if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
       else router.push(href);
     } else setReviewing(sub);

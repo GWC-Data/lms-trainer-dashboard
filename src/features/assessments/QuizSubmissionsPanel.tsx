@@ -26,7 +26,7 @@ const STATUS_OPTIONS = [
 ];
 
 const traineeName = (r: QuizSubmissionRow) => [r.firstName, r.lastName].filter(Boolean).join(" ") || "—";
-const attemptHref = (r: QuizSubmissionRow) => `/trainer/reports/quiz/${encodeURIComponent(r.id)}?from=quizzes`;
+const attemptHref = (r: QuizSubmissionRow) => `/trainer/quizzes/submissions/${encodeURIComponent(r.id)}`;
 const num = (value: unknown) => (value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
 
 /**
