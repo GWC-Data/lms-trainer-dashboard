@@ -30,6 +30,8 @@ function AssignmentsTabs() {
   // The list's batch filter pre-selects the batch on the create form.
   const [batchId, setBatchId] = useState("");
   const tab = url.get("tab") === "marks" ? "marks" : "assignments";
+  // Download template / Upload marks render on the tab bar line, only while the Marks tab is open.
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
 
   return (
     <div className="space-y-4 pb-4">
@@ -63,12 +65,13 @@ function AssignmentsTabs() {
         <TabsList aria-label="Assignments views">
           <TabsTrigger value="assignments">Assignments</TabsTrigger>
           <TabsTrigger value="marks">Marks</TabsTrigger>
+          <div ref={setActionsSlot} className="ml-auto flex shrink-0 items-center gap-2 pb-1 pl-2" />
         </TabsList>
         <TabsContent value="assignments" className="mt-0">
           <AssignmentsListPanel embedded onBatchChange={setBatchId} />
         </TabsContent>
         <TabsContent value="marks" className="mt-0">
-          <AssignmentMarksPanel />
+          <AssignmentMarksPanel actionsSlot={actionsSlot} />
         </TabsContent>
       </Tabs>
     </div>

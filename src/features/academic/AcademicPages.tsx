@@ -314,7 +314,7 @@ export function BatchesPage() {
 
   const toolbar = (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="w-full min-w-0 lg:w-[230px] lg:shrink-0">
+      <div className="w-full min-w-0 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="batches-search" className="sr-only">
           Search batches
         </label>
@@ -354,7 +354,7 @@ export function BatchesPage() {
         }
       >
         {institutions.length > 0 && (
-          <div className="w-full sm:w-[230px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+          <div className="w-full sm:w-[220px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
@@ -373,7 +373,7 @@ export function BatchesPage() {
         )}
 
         {courseOptions.length > 0 && (
-          <div className="w-full sm:w-[210px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+          <div className="w-full sm:w-[170px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
             <DropdownSelect
               aria-label="Course filter"
               value={courseFilter}
@@ -388,7 +388,7 @@ export function BatchesPage() {
           </div>
         )}
 
-        <div className="w-full sm:w-[138px]">
+        <div className="w-full sm:w-[160px]">
           <DropdownSelect
             aria-label="Status filter"
             value={statusFilter}

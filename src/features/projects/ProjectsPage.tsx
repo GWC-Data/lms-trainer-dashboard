@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlParams } from "@/lib/useUrlParams";
@@ -23,6 +23,8 @@ export default function ProjectsPage() {
 function ProjectsTabs() {
   // The selected tab lives in the URL (?tab=submissions) so a refresh or Back keeps it. The old ?tab=marks now means Submissions.
   const url = useUrlParams();
+  // The tabs' action buttons (Assign project / Download template / Upload marks) render on the tab bar line.
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   const rawTab = url.get("tab");
   const tab = rawTab === "submissions" || rawTab === "marks" ? "submissions" : "assigned";
   useEffect(() => {
@@ -46,12 +48,13 @@ function ProjectsTabs() {
         <TabsList aria-label="Projects views">
           <TabsTrigger value="assigned">Assigned projects</TabsTrigger>
           <TabsTrigger value="submissions">Submissions</TabsTrigger>
+          <div ref={setActionsSlot} className="ml-auto flex shrink-0 items-center gap-2 pb-1 pl-2" />
         </TabsList>
         <TabsContent value="assigned" className="mt-0">
-          <AssignedProjectsPanel />
+          <AssignedProjectsPanel actionsSlot={actionsSlot} />
         </TabsContent>
         <TabsContent value="submissions" className="mt-0">
-          <ProjectSubmissionsPanel />
+          <ProjectSubmissionsPanel actionsSlot={actionsSlot} />
         </TabsContent>
       </Tabs>
     </div>

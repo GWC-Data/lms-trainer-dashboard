@@ -534,7 +534,7 @@ export function CoursesPage() {
 
       {/* 3. Unified toolbar */}
       <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-3 lg:flex-row lg:items-center">
-        <div className="w-full min-w-0 lg:w-[220px] lg:shrink-0">
+        <div className="w-full min-w-0 lg:min-w-[220px] lg:flex-1">
           <label htmlFor="courses-search" className="sr-only">
             Search courses
           </label>
@@ -622,13 +622,13 @@ export function CoursesPage() {
             <div
               aria-label="Institution"
               title={institutions[0].name}
-              className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] max-sm:min-h-11 sm:w-auto sm:min-w-[240px] sm:max-w-[380px]"
+              className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] max-sm:min-h-11 sm:w-[220px] sm:min-w-[240px] sm:max-w-[380px]"
             >
               <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
               <span className="truncate font-medium">{institutions[0].name}</span>
             </div>
           ) : institutions.length > 1 ? (
-            <div className="w-full sm:w-[270px]" title={selectedInstitutionName}>
+            <div className="w-full sm:w-[220px]" title={selectedInstitutionName}>
               <DropdownSelect
                 aria-label="Filter by institution"
                 value={institutionFilter}
@@ -644,13 +644,13 @@ export function CoursesPage() {
           ) : (
             <div
               aria-label="Institution"
-              className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] max-sm:min-h-11 sm:w-[230px]"
+              className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] max-sm:min-h-11 sm:w-[220px]"
             >
               {loading ? "Loading institutions…" : error ? "Unable to load" : "No institutions assigned"}
             </div>
           )}
 
-          <div className="w-full sm:w-[152px]">
+          <div className="w-full sm:w-[160px]">
             <DropdownSelect
               aria-label="Filter by delivery mode"
               value={deliveryFilter}
@@ -663,7 +663,7 @@ export function CoursesPage() {
             />
           </div>
 
-          <div className="w-full sm:w-[144px]">
+          <div className="w-full sm:w-[160px]">
             <DropdownSelect
               aria-label="Filter by status"
               value={statusFilter}

@@ -653,7 +653,7 @@ export function ModulesPage() {
   // Order: Search -> Institution -> Course -> Batch -> Refresh
   const toolbar = (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-      <div className="w-full min-w-0 lg:w-[220px] lg:shrink-0">
+      <div className="w-full min-w-0 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="modules-search" className="sr-only">
           Search modules
         </label>
@@ -698,7 +698,7 @@ export function ModulesPage() {
         }
       >
         {institutions.length > 1 ? (
-          <div className="w-full sm:w-[260px]" title={activeInstitutionName}>
+          <div className="w-full sm:w-[220px]" title={activeInstitutionName}>
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
@@ -729,7 +729,7 @@ export function ModulesPage() {
         ) : null}
 
         <div
-          className="w-full sm:w-[205px]"
+          className="w-full sm:w-[170px]"
           title={selectedCourse ? String(selectedCourse.name ?? "") : undefined}
         >
           <DropdownSelect
@@ -761,7 +761,7 @@ export function ModulesPage() {
           />
         </div>
 
-        <div className="w-full sm:w-[195px]">
+        <div className="w-full sm:w-[170px]">
           <DropdownSelect
             id="m-batch-select"
             aria-label="Batch filter"

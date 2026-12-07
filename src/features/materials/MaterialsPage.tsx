@@ -412,7 +412,7 @@ export default function MaterialsPage() {
       )}
 
       <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5 lg:flex-row lg:items-center">
-        <div className="min-w-0 lg:w-[220px] lg:shrink-0">
+        <div className="min-w-0 lg:min-w-[220px] lg:flex-1">
           <label htmlFor="materials-search" className="sr-only">Search materials</label>
           <Input
             id="materials-search"
@@ -450,7 +450,7 @@ export default function MaterialsPage() {
           }
         >
           {institutions.length > 0 && (
-            <div className="w-full sm:w-[230px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+            <div className="w-full sm:w-[220px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
               <DropdownSelect
                 className="h-9 text-[13px]"
                 aria-label="Institution filter"
@@ -466,7 +466,7 @@ export default function MaterialsPage() {
           )}
 
           {courseOptions.length > 0 && (
-            <div className="w-full sm:w-[190px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+            <div className="w-full sm:w-[170px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
               <DropdownSelect
                 className="h-9 text-[13px]"
                 aria-label="Course filter"
@@ -478,7 +478,7 @@ export default function MaterialsPage() {
             </div>
           )}
 
-          <div className="w-full sm:w-[130px]">
+          <div className="w-full sm:w-[160px]">
             <DropdownSelect
               className="h-9 text-[13px]"
               aria-label="Material type filter"
@@ -489,7 +489,7 @@ export default function MaterialsPage() {
             />
           </div>
 
-          <div className="w-full sm:w-[138px]">
+          <div className="w-full sm:w-[160px]">
             <DropdownSelect
               className="h-9 text-[13px]"
               aria-label="Material status filter"

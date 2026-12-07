@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ClipboardList, Lock, LockOpen, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
@@ -57,7 +58,7 @@ export function DeadlineCell({ deadline, status }: { deadline: string; status: A
 }
 
 /** "Assigned projects" tab: what the trainer asked batches to build, with progress. Create / edit / close / delete. */
-export function AssignedProjectsPanel() {
+export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const router = useRouter();
   const scope = useBatchScope();
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
@@ -296,7 +297,7 @@ export function AssignedProjectsPanel() {
 
   const toolbar = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
-      <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[240px]">
+      <div className="col-span-3 min-w-0 sm:col-span-4 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="asg-search" className="sr-only">
           Search assigned projects
         </label>
@@ -305,11 +306,12 @@ export function AssignedProjectsPanel() {
 
       <ScopeFilters scope={scope} />
 
-      <div className="col-span-3 min-w-0 sm:col-span-2 lg:flex-[0.8]">
-        <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => setStatus(v as AssignmentStatus | "")} placeholder="All statuses" options={STATUS_OPTIONS} />
-      </div>
+      <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0">
+        <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
+          <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => setStatus(v as AssignmentStatus | "")} placeholder="All statuses" options={STATUS_OPTIONS} />
+        </div>
 
-      <div className="justify-self-end lg:shrink-0">
+        <div className="shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0 rounded-[6px]" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assigned projects">
@@ -318,13 +320,15 @@ export function AssignedProjectsPanel() {
           </TooltipTrigger>
           <TooltipContent>Refresh</TooltipContent>
         </Tooltip>
+        </div>
       </div>
     </div>
   );
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex justify-end">
+      {actionsSlot
+        ? createPortal(
         <Button
           type="button"
           onClick={() => {
@@ -332,12 +336,15 @@ export function AssignedProjectsPanel() {
             setFormOpen(true);
           }}
           disabled={scopeReady && institutions.length === 0}
-          className="max-sm:w-full"
+          className="h-9 rounded-[6px] px-3.5 text-[13px]"
         >
           <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
           Assign project
         </Button>
-      </div>
+,
+        actionsSlot
+      )
+        : null}
 
       <DataTable<ProjectAssignment>
         caption="Assigned projects"

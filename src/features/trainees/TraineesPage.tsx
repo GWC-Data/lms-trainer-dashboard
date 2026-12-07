@@ -568,7 +568,7 @@ export default function TraineesPage() {
 
   const toolbar = (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-2.5">
-      <div className="min-w-0 flex-1 lg:min-w-[200px]">
+      <div className="min-w-0 flex-1 lg:min-w-[220px]">
         <label htmlFor="t-search" className="sr-only">
           Search trainees by name, email or registration number
         </label>
@@ -608,7 +608,7 @@ export default function TraineesPage() {
       >
         {institutions.length > 0 && (
           <div
-            className="w-full sm:w-[190px] xl:w-[210px]"
+            className="w-full sm:w-[220px]"
             title={institutions.find((i) => i.id === institutionFilter)?.name}
           >
             <DropdownSelect
@@ -632,7 +632,7 @@ export default function TraineesPage() {
 
         {courses.length > 0 && (
           <div
-            className="w-full sm:w-[165px] xl:w-[180px]"
+            className="w-full sm:w-[170px]"
             title={courses.find((c) => c.id === courseId)?.name}
           >
             <DropdownSelect
@@ -664,7 +664,7 @@ export default function TraineesPage() {
 
         {visibleBatches.length > 0 && (
           <div
-            className="w-full sm:w-[180px] xl:w-[205px]"
+            className="w-full sm:w-[170px]"
             title={String(visibleBatches.find((b) => String(b.id) === batchId)?.name ?? "") || undefined}
           >
             <DropdownSelect
@@ -688,7 +688,7 @@ export default function TraineesPage() {
           </div>
         )}
 
-        <div className="w-full sm:w-[132px]">
+        <div className="w-full sm:w-[160px]">
           <DropdownSelect
             className="h-9 text-[13px]"
             aria-label="Filter by account status"

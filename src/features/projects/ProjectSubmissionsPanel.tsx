@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, FileText, FolderOpen, RefreshCw, SearchX, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data/DataTable";
@@ -163,7 +164,7 @@ const UNLINKED_PAGES = 5;
  * "Unlinked uploads" filter for old submissions that answer no assigned project. Row click opens the project's marks register
  * (or the submission, for an unlinked upload). Trainer-only: Download template / Upload marks for a graded project.
  */
-export function ProjectSubmissionsPanel() {
+export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const url = useUrlParams();
   const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
@@ -536,7 +537,7 @@ export function ProjectSubmissionsPanel() {
 
   const toolbar = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
-      <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[250px]">
+      <div className="col-span-3 min-w-0 sm:col-span-4 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="ps-search" className="sr-only">
           Search submissions
         </label>
@@ -553,22 +554,23 @@ export function ProjectSubmissionsPanel() {
       <ScopeFilters scope={scope} />
 
       <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0">
-        <DropdownSelect
-          aria-label="Project filter"
-          className="h-9 rounded-[6px] text-[13px]"
-          value={unlinkedMode ? ALL : effectiveProject}
-          onValueChange={setProjectId}
-          placeholder="All projects"
-          disabled={unlinkedMode}
-          options={[{ value: ALL, label: "All projects" }, ...projects.map((p) => ({ value: p.id, label: p.title }))]}
-        />
+          <DropdownSelect
+            aria-label="Project filter"
+            className="h-9 rounded-[6px] text-[13px]"
+            value={unlinkedMode ? ALL : effectiveProject}
+            onValueChange={setProjectId}
+            placeholder="All projects"
+            disabled={unlinkedMode}
+            options={[{ value: ALL, label: "All projects" }, ...projects.map((p) => ({ value: p.id, label: p.title }))]}
+          />
       </div>
 
-      <div className="col-span-1 min-w-0 sm:col-span-1 lg:w-[150px] lg:shrink-0">
-        <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
-      </div>
+      <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0">
+        <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
+          <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+        </div>
 
-      <div className="col-span-3 flex items-center justify-self-end gap-2 sm:col-span-4 lg:shrink-0">
+        <div className="shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -585,6 +587,7 @@ export function ProjectSubmissionsPanel() {
           </TooltipTrigger>
           <TooltipContent>Refresh submissions</TooltipContent>
         </Tooltip>
+        </div>
       </div>
     </div>
   );
@@ -627,7 +630,8 @@ export function ProjectSubmissionsPanel() {
         onMissing={() => setTick((n) => n + 1)}
       />
 
-      {canEvaluate && (
+      {canEvaluate && actionsSlot
+        ? createPortal(
         <div className="flex flex-wrap items-center justify-end gap-2">
         <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("template")} disabled={downloadingTemplate}>
           <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -637,8 +641,10 @@ export function ProjectSubmissionsPanel() {
           <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
           <span>Upload marks</span>
         </Button>
-        </div>
-      )}
+        </div>,
+        actionsSlot
+      )
+        : null}
 
       <ReportKpiStrip
         className="sm:gap-4"

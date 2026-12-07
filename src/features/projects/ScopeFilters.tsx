@@ -12,7 +12,7 @@ export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope
   const { institutions, courses, scopedBatches, effectiveInstitution, effectiveCourse, effectiveBatch, state } = scope;
   return (
     <>
-      <div className="col-span-3 min-w-0 sm:col-span-1 lg:w-[200px] lg:shrink-0">
+      <div className="col-span-3 min-w-0 sm:col-span-1 lg:w-[220px] lg:shrink-0">
         {institutions.length === 1 ? (
           <div
             aria-label="Institution"

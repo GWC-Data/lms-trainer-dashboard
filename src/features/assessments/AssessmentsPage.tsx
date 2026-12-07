@@ -520,7 +520,7 @@ export default function AssessmentsPage({
 
   const filterControls = (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0 lg:w-[220px] lg:shrink-0">
+      <div className="min-w-0 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="assess-search" className="sr-only">
           Search {copy.title.toLowerCase()}
         </label>
@@ -560,7 +560,7 @@ export default function AssessmentsPage({
         }
       >
         {institutions.length > 0 && (
-          <div className="w-full sm:w-[210px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+          <div className="w-full sm:w-[220px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
             <DropdownSelect
               className="h-9 text-[13px]"
               aria-label="Institution filter"
@@ -580,7 +580,7 @@ export default function AssessmentsPage({
         )}
 
         {courseOptions.length > 0 && (
-          <div className="w-full sm:w-[190px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+          <div className="w-full sm:w-[170px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
             <DropdownSelect
               className="h-9 text-[13px]"
               aria-label="Course filter"
@@ -597,7 +597,7 @@ export default function AssessmentsPage({
 
         {batchOptions.length > 0 && (
           <div
-            className="w-full sm:w-[210px]"
+            className="w-full sm:w-[170px]"
             title={String(batchOptions.find((b) => String(b.id) === batchFilter)?.name ?? "") || undefined}
           >
             <DropdownSelect
@@ -614,7 +614,7 @@ export default function AssessmentsPage({
           </div>
         )}
 
-        <div className="w-full sm:w-[140px]">
+        <div className="w-full sm:w-[160px]">
           <DropdownSelect
             className="h-9 text-[13px]"
             aria-label="Status filter"

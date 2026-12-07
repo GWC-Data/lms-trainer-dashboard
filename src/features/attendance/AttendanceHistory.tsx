@@ -225,7 +225,7 @@ export default function AttendanceHistory({
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
         </div>
-        <div className="w-full sm:w-[220px]">
+        <div className="w-full sm:w-[170px]">
           <DropdownSelect
             className="h-9 text-[13px]"
             aria-label="Filter by batch"

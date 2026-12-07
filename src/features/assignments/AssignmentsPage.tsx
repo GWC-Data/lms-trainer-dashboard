@@ -292,7 +292,7 @@ export function AssignmentsListPanel({
 
   const toolbar = (
     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0 flex-1 lg:min-w-[220px] lg:max-w-[300px]">
+      <div className="min-w-0 flex-1 lg:min-w-[220px]">
         <label htmlFor="asg-search" className="sr-only">
           Search assignments
         </label>
@@ -315,13 +315,13 @@ export function AssignmentsListPanel({
           <div
             aria-label="Institution"
             title={institutions[0].name}
-            className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] sm:w-[200px]"
+            className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] sm:w-[220px]"
           >
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
             <span className="truncate font-medium">{institutions[0].name}</span>
           </div>
         ) : institutions.length > 1 ? (
-          <div className="w-full sm:w-[200px]" title={institutions.find((i) => i.id === institutionId)?.name}>
+          <div className="w-full sm:w-[220px]" title={institutions.find((i) => i.id === institutionId)?.name}>
             <DropdownSelect
               aria-label="Institution filter"
               className="h-9 text-[13px]"
@@ -338,7 +338,7 @@ export function AssignmentsListPanel({
         ) : (
           <div
             aria-label="Institution"
-            className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] sm:w-[200px]"
+            className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] sm:w-[220px]"
           >
             {batchesState === "loading" ? "Loading institutions…" : batchesState === "error" ? "Unable to load" : "No institutions assigned"}
           </div>
@@ -366,7 +366,7 @@ export function AssignmentsListPanel({
             options={[{ value: "", label: "All batches" }, ...scopedBatches.map((b) => ({ value: String(b.id), label: String(b.name) }))]}
           />
         </div>
-        <div className="w-full sm:w-[140px]">
+        <div className="w-full sm:w-[160px]">
           <DropdownSelect aria-label="Assignment status filter" className="h-9 text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
         </div>
       </ResponsiveFilters>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, RefreshCw, SearchX } from "lucide-react";
 import { toast } from "sonner";
@@ -60,7 +61,7 @@ const toBase = (r: AssignmentMarkRow): MarkBase => ({
  * the URL (?tab=marks&assignmentId=...). The server scopes rows to the trainer's batches before paging; a row opens that
  * assignment's Marks register.
  */
-export function AssignmentMarksPanel() {
+export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const router = useRouter();
   const url = useUrlParams();
   const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
@@ -321,7 +322,7 @@ export function AssignmentMarksPanel() {
 
   const toolbar = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
-      <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[250px]">
+      <div className="col-span-3 min-w-0 sm:col-span-4 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="am-search" className="sr-only">
           Search marks
         </label>
@@ -338,21 +339,22 @@ export function AssignmentMarksPanel() {
       <ScopeFilters scope={scope} />
 
       <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0">
-        <DropdownSelect
-          aria-label="Assignment filter"
-          className="h-9 rounded-[6px] text-[13px]"
-          value={effectiveAssignment}
-          onValueChange={setAssignmentId}
-          placeholder="All assignments"
-          options={[{ value: ALL, label: "All assignments" }, ...options.map((a) => ({ value: a.id, label: a.title }))]}
-        />
+          <DropdownSelect
+            aria-label="Assignment filter"
+            className="h-9 rounded-[6px] text-[13px]"
+            value={effectiveAssignment}
+            onValueChange={setAssignmentId}
+            placeholder="All assignments"
+            options={[{ value: ALL, label: "All assignments" }, ...options.map((a) => ({ value: a.id, label: a.title }))]}
+          />
       </div>
 
-      <div className="col-span-1 min-w-0 sm:col-span-1 lg:w-[150px] lg:shrink-0">
-        <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
-      </div>
+      <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0">
+        <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
+          <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+        </div>
 
-      <div className="flex items-center justify-self-end gap-2 lg:shrink-0">
+        <div className="shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -369,6 +371,7 @@ export function AssignmentMarksPanel() {
           </TooltipTrigger>
           <TooltipContent>Refresh marks</TooltipContent>
         </Tooltip>
+        </div>
       </div>
     </div>
   );
@@ -401,7 +404,8 @@ export function AssignmentMarksPanel() {
           onMissing={() => setTick((n) => n + 1)}
         />
       )}
-      {canEvaluate && (
+      {canEvaluate && actionsSlot
+        ? createPortal(
         <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           type="button"
@@ -425,8 +429,10 @@ export function AssignmentMarksPanel() {
           <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
           <span>Upload marks</span>
         </Button>
-        </div>
-      )}
+        </div>,
+        actionsSlot
+      )
+        : null}
 
       <ReportKpiStrip
         className="sm:gap-4"
