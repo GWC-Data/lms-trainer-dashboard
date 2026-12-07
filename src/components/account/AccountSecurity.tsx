@@ -163,7 +163,8 @@ export function ChangePasswordForm({
 
   const { allMet } = evaluatePasswordRules(CHANGE_PASSWORD_RULES, newPassword, currentPassword);
   const matches = confirm.length > 0 && confirm === newPassword;
-  const canSubmit = Boolean(currentPassword) && allMet && matches;
+  // Everything is derived from the three typed fields (never from a server response).
+  const canSubmit = !saving && Boolean(currentPassword) && allMet && matches;
 
   const changePassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -233,7 +234,7 @@ export function ChangePasswordForm({
             value={currentPassword}
             onChange={(val) => {
               setCurrentPassword(val);
-              if (fieldErrors.current) setFieldErrors((p) => ({ ...p, current: undefined }));
+              setFieldErrors({});
             }}
           />
           {fieldErrors.current && (
@@ -258,7 +259,7 @@ export function ChangePasswordForm({
             value={newPassword}
             onChange={(val) => {
               setNewPassword(val);
-              if (fieldErrors.next) setFieldErrors((p) => ({ ...p, next: undefined }));
+              setFieldErrors((p) => ({ current: p.current }));
             }}
           />
           {fieldErrors.next && (
@@ -284,7 +285,7 @@ export function ChangePasswordForm({
             value={confirm}
             onChange={(val) => {
               setConfirm(val);
-              if (fieldErrors.confirm) setFieldErrors((p) => ({ ...p, confirm: undefined }));
+              setFieldErrors((p) => ({ current: p.current }));
             }}
           />
           <PasswordMatchStatus id="confirm-password-status" password={newPassword} confirm={confirm} />

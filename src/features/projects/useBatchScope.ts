@@ -12,14 +12,15 @@ export const ALL = "";
  * Batch filters. Every assigned batch counts, ended and completed ones included. A lone institution is selected for the
  * trainer; with several, "All institutions" spans every authorised one. Stale selections fall back to "all".
  */
-export function useBatchScope() {
+export function useBatchScope(initial?: { institutionId?: string; courseId?: string; batchId?: string }) {
   const [batches, setBatches] = useState<Row[]>([]);
   const [state, setState] = useState<"loading" | "error" | "ready">("loading");
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
-  const [institutionId, setInstitutionId] = useState(ALL);
-  const [courseId, setCourseId] = useState(ALL);
-  const [batchId, setBatchId] = useState(ALL);
+  // `initial` restores a selection from the URL; stale ids fall back to "all" below once the batches are known.
+  const [institutionId, setInstitutionId] = useState(initial?.institutionId ?? ALL);
+  const [courseId, setCourseId] = useState(initial?.courseId ?? ALL);
+  const [batchId, setBatchId] = useState(initial?.batchId ?? ALL);
 
   useEffect(() => {
     let cancelled = false;

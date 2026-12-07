@@ -89,16 +89,12 @@ export function QuizReportPanel({
   batchesError = "",
   onRetryBatches,
   refreshKey,
-  onReview,
-  canEvaluate,
 }: {
   batches: Row[];
   batchesLoaded: boolean;
   batchesError?: string;
   onRetryBatches?: () => void;
   refreshKey: number;
-  onReview: (submissionId: string) => void;
-  canEvaluate: boolean;
 }) {
   const [institutionId, setInstitutionId] = useState("");
   const [courseId, setCourseId] = useState("");
@@ -672,8 +668,6 @@ export function QuizReportPanel({
         rows={batchEff && data ? data.rows : []}
         rowKey={(r) => r.traineeId}
         rowHeight={46}
-        actionsWidth={single ? 108 : undefined}
-        actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         toolbar={toolbar}
         loading={loading && !data}
         error={state.error}
@@ -681,24 +675,6 @@ export function QuizReportPanel({
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={hasFilters ? SearchX : FileCheck2}
-        actions={
-          single
-            ? (r) => {
-                const c = r.cells[0];
-                return c?.reviewSubmissionId ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-                    onClick={() => onReview(c.reviewSubmissionId as string)}
-                  >
-                    <Eye className="mr-1 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
-                    <span>{canEvaluate && c.state === "SUBMITTED" ? "Evaluate" : "Review"}</span>
-                  </Button>
-                ) : null;
-              }
-            : undefined
-        }
         page={data?.pagination.page ?? 1}
         totalPages={data?.pagination.totalPages ?? 1}
         totalRecords={data?.pagination.totalRecords ?? 0}

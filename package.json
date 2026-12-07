@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test:paths": "node src/lib/safeInternalPath.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.2",

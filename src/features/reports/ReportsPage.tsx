@@ -88,16 +88,6 @@ export default function ReportsPage() {
     writeJson(REPORTS_STATE_KEY, { tab });
   }, [tab]);
 
-  const openReview = (submissionId: string) => {
-    writeJson(REPORTS_STATE_KEY, { tab: "submissions" });
-    try {
-      sessionStorage.setItem(REPORTS_RESTORE_FLAG, "1");
-    } catch {
-      /* ignore */
-    }
-    router.push(`/trainer/reports/quiz/${encodeURIComponent(submissionId)}`);
-  };
-
   // Opening a submitted project leaves Reports; coming back restores this tab and its filters.
   const openProject = (submissionId: string) => {
     writeJson(REPORTS_STATE_KEY, { tab: "projects" });
@@ -321,8 +311,6 @@ export default function ReportsPage() {
               batchesError={batchesError}
               onRetryBatches={retryBatches}
               refreshKey={countsTick}
-              canEvaluate={has("assessment:evaluate")}
-              onReview={openReview}
             />
           </TabsContent>
         )}

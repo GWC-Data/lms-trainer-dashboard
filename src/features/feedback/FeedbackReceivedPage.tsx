@@ -315,7 +315,8 @@ export default function FeedbackReceivedPage() {
 
   const activeFilterCount = [filters.institutionId, filters.courseId, filters.batchId, filters.category, filters.rating].filter(Boolean).length;
   const multiInstitution = options.institutions.length > 1;
-  const selectCls = "h-9 w-full rounded-[6px] text-[14px] max-sm:min-h-11";
+  const selectCls = "h-11 w-full rounded-[6px] text-[14px]";
+  const slot = (w: string) => `w-full sm:shrink-0 xl:shrink xl:min-w-[130px] ${w}`;
 
   return (
     <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
@@ -364,8 +365,9 @@ export default function FeedbackReceivedPage() {
           {/* Filters: four selects directly under the header, no outer card */}
           {(totalUnfiltered > 0 || filtered) && (
             <div className="form-enter flex min-w-0 flex-col gap-2">
-              <div className={cn("grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2", multiInstitution ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
                 {multiInstitution && (
+                  <div className={slot("sm:w-[220px]")}>
                   <DropdownSelect
                     className={selectCls}
                     id="fb-institution"
@@ -378,7 +380,9 @@ export default function FeedbackReceivedPage() {
                       ...options.institutions.map(([id, name]) => ({ value: id, label: name })),
                     ]}
                   />
+                  </div>
                 )}
+                <div className={slot("sm:w-[170px]")}>
                 <DropdownSelect
                   className={selectCls}
                   id="fb-course"
@@ -391,6 +395,8 @@ export default function FeedbackReceivedPage() {
                     ...visibleCourses.map(([id, name]) => ({ value: id, label: name })),
                   ]}
                 />
+                </div>
+                <div className={slot("sm:w-[170px]")}>
                 <DropdownSelect
                   className={selectCls}
                   id="fb-batch"
@@ -403,6 +409,8 @@ export default function FeedbackReceivedPage() {
                     ...visibleBatches.map((b) => ({ value: b.id, label: b.name })),
                   ]}
                 />
+                </div>
+                <div className={slot("sm:w-[170px]")}>
                 <DropdownSelect
                   className={selectCls}
                   id="fb-topic"
@@ -418,6 +426,8 @@ export default function FeedbackReceivedPage() {
                     })),
                   ]}
                 />
+                </div>
+                <div className={slot("sm:w-[160px]")}>
                 <DropdownSelect
                   className={selectCls}
                   id="fb-rating"
@@ -433,6 +443,7 @@ export default function FeedbackReceivedPage() {
                     })),
                   ]}
                 />
+                </div>
               </div>
               {filtered && (
                 <Button

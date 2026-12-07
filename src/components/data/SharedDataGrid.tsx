@@ -118,7 +118,8 @@ export interface SharedDataGridProps<T = AnyRow> {
   containerClassName?: string;
   footerClassName?: string;
   /** Optional row click handler (ignored when clicking links or buttons inside a cell). */
-  onRowClick?: (row: T) => void;
+  /** Whole-row click or Enter on a focused cell. The event lets callers honour Ctrl/Cmd+click and the clicked column. */
+  onRowClick?: (row: T, event?: MouseEvent | KeyboardEvent) => void;
 }
 
 const PAGE_SIZES = [10, 20, 50];
@@ -397,11 +398,26 @@ export function SharedDataGrid<T = AnyRow>({
                     if (target instanceof Element && target.closest("a, button, input, select, textarea")) {
                       return;
                     }
-                    onRowClick(event.data);
+                    // A drag that selected text is not a click on the row.
+                    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+                    if (selection && !selection.isCollapsed && selection.toString().trim() !== "") return;
+                    onRowClick(event.data, event.event as MouseEvent | undefined);
                   }
                 : undefined
             }
-            suppressCellFocus
+            onCellKeyDown={
+              onRowClick
+                ? (event) => {
+                    const key = event.event as KeyboardEvent | undefined;
+                    if (!event.data || key?.key !== "Enter") return;
+                    const target = key.target;
+                    if (target instanceof Element && target.closest("a, button, input, select, textarea")) return;
+                    onRowClick(event.data, key);
+                  }
+                : undefined
+            }
+            // With a row action the cells take keyboard focus (Tab into the grid, arrows, Enter opens the row).
+            suppressCellFocus={!onRowClick}
             suppressDragLeaveHidesColumns
             pagination={false}
             animateRows={false}

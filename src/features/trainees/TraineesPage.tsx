@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColDef, ICellRendererParams } from "ag-grid-community";
 import { ArrowUpRight, Layers, RefreshCw, SearchX, UserCheck, Users } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
@@ -177,6 +178,7 @@ function BatchCellRenderer({
 }
 
 export default function TraineesPage() {
+  const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("trainee:read");
   const canReadBatches = permissions.includes("batch:read");
@@ -490,6 +492,7 @@ export default function TraineesPage() {
       {
         colId: "overallProgressPct",
         headerName: "Progress",
+        headerTooltip: "Based on learning material completion",
         width: 110,
         minWidth: 110,
         maxWidth: 110,
@@ -566,8 +569,8 @@ export default function TraineesPage() {
   };
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-2.5">
-      <div className="min-w-0 flex-1 lg:min-w-[200px]">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="t-search" className="sr-only">
           Search trainees by name, email or registration number
         </label>
@@ -577,7 +580,7 @@ export default function TraineesPage() {
           placeholder="Search name, email or registration no."
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="h-9 text-[13px]"
+          className="h-11 text-[13px]"
         />
       </div>
 
@@ -590,7 +593,7 @@ export default function TraineesPage() {
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={handleRefresh}
                 disabled={list.loading}
                 aria-label="Refresh trainees"
@@ -607,11 +610,11 @@ export default function TraineesPage() {
       >
         {institutions.length > 0 && (
           <div
-            className="w-full sm:w-[190px] xl:w-[210px]"
+            className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
             title={institutions.find((i) => i.id === institutionFilter)?.name}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by institution"
               value={institutionFilter}
               onValueChange={(val) => {
@@ -631,11 +634,11 @@ export default function TraineesPage() {
 
         {courses.length > 0 && (
           <div
-            className="w-full sm:w-[165px] xl:w-[180px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={courses.find((c) => c.id === courseId)?.name}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by course"
               value={courseId}
               onValueChange={(val) => {
@@ -663,11 +666,11 @@ export default function TraineesPage() {
 
         {visibleBatches.length > 0 && (
           <div
-            className="w-full sm:w-[180px] xl:w-[205px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={String(visibleBatches.find((b) => String(b.id) === batchId)?.name ?? "") || undefined}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by batch"
               value={batchId}
               onValueChange={(val) => {
@@ -687,9 +690,9 @@ export default function TraineesPage() {
           </div>
         )}
 
-        <div className="w-full sm:w-[132px]">
+        <div className="w-full sm:w-[160px] sm:shrink-0">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by account status"
             value={status}
             onValueChange={(val) => {
@@ -810,6 +813,7 @@ export default function TraineesPage() {
         columnDefs={columnDefs}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
+        onRowClick={(row, event) => navigateRow(router, `/trainer/trainees/${encodeURIComponent(String(row.id))}`, event)}
         rowHeight={54}
         headerHeight={40}
         containerClassName="[&_.ag-header-cell-text]:text-[13px] [&_.ag-header-cell-text]:font-medium [&_.ag-header-cell-text]:text-[#64748B] [&_.ag-center-aligned-header_.ag-header-cell-label]:justify-center [&_.ag-center-aligned-header_.ag-header-cell-label]:text-center"

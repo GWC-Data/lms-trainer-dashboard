@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { humanize } from "@/components/data/StatusBadge";
-import { usePublishCrumbTitle } from "@/lib/crumbTitles";
+import { usePublishCrumbTitle, usePublishCrumbTrail } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import QuizPageReview, {
   TYPE_LABELS,
@@ -59,7 +59,10 @@ export default function SubmissionReview({
   onClose,
   embedded = false,
   layout = "modal",
+  onLoaded,
 }: {
+  /** Called once the attempt is loaded, with the quiz it belongs to. */
+  onLoaded?: (info: { assessmentId: string; title: string }) => void;
   id: string;
   canEvaluate: boolean;
   onSaved: () => void;
@@ -152,6 +155,23 @@ export default function SubmissionReview({
     layout === "page" ? id : undefined,
     detail?.assessmentTitle ? String(detail.assessmentTitle) : undefined
   );
+  // Quizzes > <quiz> > <trainee> for the dedicated page (the quiz crumb links to its detail page).
+  const quizIdForTrail = detail?.assessmentId ? String(detail.assessmentId) : "";
+  const traineeLabel = [detail?.firstName, detail?.lastName].filter(Boolean).join(" ") || "Attempt";
+  usePublishCrumbTrail(
+    layout === "page" && typeof window !== "undefined" ? window.location.pathname : undefined,
+    quizIdForTrail && detail?.assessmentTitle
+      ? [
+          { label: "Quizzes", href: "/trainer/quizzes" },
+          { label: String(detail.assessmentTitle), href: `/trainer/quizzes/${encodeURIComponent(quizIdForTrail)}` },
+          { label: traineeLabel },
+        ]
+      : undefined
+  );
+  useEffect(() => {
+    if (quizIdForTrail) onLoaded?.({ assessmentId: quizIdForTrail, title: String(detail?.assessmentTitle ?? "") });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quizIdForTrail]);
 
   const items = useMemo<ResolvedItem[]>(() => {
     if (!detail) return [];

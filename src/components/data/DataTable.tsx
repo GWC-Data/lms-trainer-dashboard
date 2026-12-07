@@ -54,7 +54,7 @@ export interface DataTableProps<T = Row> {
   rowClassName?: string;
   footerClassName?: string;
   /** Whole-row click (links, buttons and inputs inside the row keep their own behaviour). */
-  onRowClick?: (row: T) => void;
+  onRowClick?: (row: T, event?: MouseEvent | KeyboardEvent) => void;
 }
 
 const COMPACT_KEYS = new Set(["status", "type", "sequence", "attemptNumber", "marked", "present", "questions", "marks", "submissions", "percentage", "attendancePct", "overallProgressPct", "scorePct"]);

@@ -13,6 +13,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
+  FolderOpen,
   GraduationCap,
   IdCard,
   TrendingUp,
@@ -23,6 +24,7 @@ import { Avatar, getInitials } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AcademicTab, useAcademicCounts } from "./AcademicTabs";
 import { formatPercent } from "@/features/detail/columns";
 import RelatedList from "@/features/detail/RelatedList";
 import type { Envelope } from "@/features/workspace/api";
@@ -141,6 +143,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
   const canReadCertificates = permissions.includes("certificate:read");
   const tabDefault = canReadAttendance ? "attendance" : canReadAssessments ? "quizzes" : "certificates";
   const hasTabs = canReadAttendance || canReadAssessments || canReadCertificates;
+  const academicCounts = useAcademicCounts(id, canReadAssessments);
   const [tab, setTab] = useState(tabDefault);
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -547,11 +550,15 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                     <>
                       <TabsTrigger value="quizzes" className={tabTriggerClass}>
                         <ClipboardList aria-hidden="true" />
-                        <span>Quizzes</span>
+                        <span>Quizzes{academicCounts.quizzes != null ? ` ${academicCounts.quizzes}` : ""}</span>
                       </TabsTrigger>
                       <TabsTrigger value="assignments" className={tabTriggerClass}>
                         <ClipboardCheck aria-hidden="true" />
-                        <span>Assignments</span>
+                        <span>Assignments{academicCounts.assignments != null ? ` ${academicCounts.assignments}` : ""}</span>
+                      </TabsTrigger>
+                      <TabsTrigger value="projects" className={tabTriggerClass}>
+                        <FolderOpen aria-hidden="true" />
+                        <span>Projects{academicCounts.projects != null ? ` ${academicCounts.projects}` : ""}</span>
                       </TabsTrigger>
                     </>
                   )}
@@ -641,261 +648,15 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
             {canReadAssessments && (
               <>
                 <TabsContent value="quizzes" className="tab-fade mt-0">
-                  <RelatedList
-                    label="Quiz submissions"
-                    path="/assessment-submissions"
-                    params={{ traineeId: id, assessmentType: "QUIZ" }}
-                    rowHeight={48}
-                  compactBelow={COMPACT_BELOW}
-                    containerClassName="rounded-none border-0"
-                    footerClassName="min-h-[44px] px-4 py-2.5"
-                    emptyTitle="No quizzes recorded"
-                    emptyHint="Quiz attempts will appear here once the trainee opens or submits a quiz."
-                    emptyState={
-                      <ActivityEmptyState
-                        icon={ClipboardList}
-                        title="No quizzes recorded"
-                        hint="Quiz attempts will appear here once the trainee opens or submits a quiz."
-                      />
-                    }
-                    columns={[
-                      {
-                        key: "assessmentTitle",
-                        header: "Quiz name",
-                        align: "left",
-                        minWidth: 220,
-                        flex: 2,
-                        tooltipValue: (r) =>
-                          String(r.assessmentTitle ?? "").trim() ? String(r.assessmentTitle) : undefined,
-                        cell: (r) => {
-                          const title = String(r.assessmentTitle ?? "").trim();
-                          const statusKey = String(r.status ?? "").toUpperCase();
-                          const reviewable = Boolean(r.id) && statusKey !== "IN_PROGRESS";
-
-                          if (!title) return <span className="text-[13.5px] text-[#64748B]">—</span>;
-
-                          if (reviewable) {
-                            return (
-                              <Link
-                                href={`/trainer/reports/quiz/${encodeURIComponent(String(r.id))}`}
-                                className="group inline-flex max-w-full items-center gap-1.5 rounded-[4px] text-[13.5px] font-medium text-[#0F172A] transition-colors hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6E40]/40"
-                              >
-                                <span className="truncate">{title}</span>
-                                <ArrowUpRight
-                                  className="h-3.5 w-3.5 shrink-0 text-[#64748B] group-hover:text-[#8C4438]"
-                                  aria-hidden="true"
-                                />
-                              </Link>
-                            );
-                          }
-
-                          return (
-                            <span className="block w-full truncate text-[13.5px] font-medium text-[#0F172A]">
-                              {title}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        key: "attemptNumber",
-                        header: "Attempt",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 100,
-                        minWidth: 96,
-                        maxWidth: 110,
-                        cell: (r) => (
-                          <span className="text-[13.5px] font-medium text-[#0F172A] tabular-nums">
-                            {r.attemptNumber == null || r.attemptNumber === ""
-                              ? "—"
-                              : Number(r.attemptNumber)}
-                          </span>
-                        ),
-                      },
-                      {
-                        key: "obtainedMarks",
-                        header: "Marks",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 110,
-                        minWidth: 100,
-                        maxWidth: 120,
-                        cell: (r) => {
-                          const text = formatMarksDisplay(r.obtainedMarks, r.totalMarks);
-                          return (
-                            <span
-                              className={cn(
-                                "whitespace-nowrap text-[13.5px] tabular-nums",
-                                text === "—" ? "text-[#64748B]" : "font-medium text-[#0F172A]"
-                              )}
-                            >
-                              {text}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        key: "percentage",
-                        header: "Score",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 100,
-                        minWidth: 94,
-                        maxWidth: 110,
-                        cell: (r) => {
-                          const pct = formatPercent(r.percentage);
-                          return (
-                            <span
-                              className={cn(
-                                "whitespace-nowrap text-[13.5px] tabular-nums",
-                                pct ? "font-medium text-[#0F172A]" : "text-[#64748B]"
-                              )}
-                            >
-                              {pct || "—"}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        key: "status",
-                        header: "Status",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 120,
-                        minWidth: 110,
-                        maxWidth: 130,
-                        cell: (r) => <StatusBadge status={r.status} className="text-[12px]" />,
-                      },
-                    ]}
-                  />
+                  <AcademicTab traineeId={id} type="quizzes" />
                 </TabsContent>
 
                 <TabsContent value="assignments" className="tab-fade mt-0">
-                  <RelatedList
-                    label="Assignments"
-                    path={`/trainees/${encodeURIComponent(id)}/assignments`}
-                    rowHeight={48}
-                  compactBelow={COMPACT_BELOW}
-                    containerClassName="rounded-none border-0"
-                    footerClassName="min-h-[44px] px-4 py-2.5"
-                    emptyTitle="No assignments recorded"
-                    emptyHint="Published classroom assignments and trainer-recorded evaluations for authorised batches appear here."
-                    emptyState={
-                      <ActivityEmptyState
-                        icon={ClipboardCheck}
-                        title="No assignments recorded"
-                        hint="Published classroom assignments and trainer-recorded evaluations for authorised batches appear here."
-                      />
-                    }
-                    columns={[
-                      {
-                        key: "assignmentTitle",
-                        header: "Assignment",
-                        align: "left",
-                        minWidth: 220,
-                        flex: 2,
-                        tooltipValue: (r) =>
-                          String(r.assignmentTitle ?? "").trim() ? String(r.assignmentTitle) : undefined,
-                        cell: (r) => {
-                          const title = String(r.assignmentTitle ?? "").trim();
-                          const aId = r.assessmentId ? String(r.assessmentId) : "";
-                          if (!title) return <span className="text-[13.5px] text-[#64748B]">—</span>;
-                          return aId ? (
-                            <Link
-                              href={`/trainer/assignments/${encodeURIComponent(aId)}`}
-                              className="group inline-flex max-w-full items-center gap-1.5 rounded-[4px] text-[13.5px] font-medium text-[#0F172A] transition-colors hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6E40]/40"
-                            >
-                              <span className="truncate">{title}</span>
-                              <ArrowUpRight
-                                className="h-3.5 w-3.5 shrink-0 text-[#64748B] group-hover:text-[#8C4438]"
-                                aria-hidden="true"
-                              />
-                            </Link>
-                          ) : (
-                            <span className="block w-full truncate text-[13.5px] font-medium text-[#0F172A]">
-                              {title}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        key: "batchName",
-                        header: "Batch",
-                        align: "left",
-                        minWidth: 160,
-                        flex: 1.2,
-                        tooltipValue: (r) =>
-                          r.institutionName
-                            ? `${String(r.batchName ?? "")} · ${String(r.institutionName)}`
-                            : String(r.batchName ?? ""),
-                        cell: (r) => (
-                          <span className="block w-full truncate text-[13px] text-[#64748B]">
-                            {String(r.batchName ?? "").trim() || "—"}
-                          </span>
-                        ),
-                      },
-                      {
-                        key: "obtainedMarks",
-                        header: "Marks",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 115,
-                        minWidth: 105,
-                        maxWidth: 125,
-                        cell: (r) => {
-                          const text = formatMarksDisplay(r.obtainedMarks, r.maxMarks);
-                          return (
-                            <span
-                              className={cn(
-                                "whitespace-nowrap text-[13.5px] tabular-nums",
-                                text === "—" ? "text-[#64748B]" : "font-medium text-[#0F172A]"
-                              )}
-                            >
-                              {text}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        key: "evaluationStatus",
-                        header: "Status",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 145,
-                        minWidth: 132,
-                        maxWidth: 165,
-                        cell: (r) => {
-                          const evaluated = String(r.evaluationStatus ?? "").toUpperCase() === "EVALUATED";
-                          return (
-                            <span
-                              className={cn(
-                                "inline-flex items-center rounded-full px-2.5 py-0.5 text-[11.5px] font-medium",
-                                evaluated
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-amber-50 text-amber-700"
-                              )}
-                            >
-                              {evaluated ? "Evaluated" : "Pending"}
-                            </span>
-                          );
-                        },
-                      },
-                      {
-                        key: "evaluatedAt",
-                        header: "Evaluated date",
-                        align: "center",
-                        headerClass: "ag-center-aligned-header",
-                        width: 132,
-                        minWidth: 120,
-                        maxWidth: 148,
-                        cell: (r) => (
-                          <span className="whitespace-nowrap text-[13px] text-[#64748B] tabular-nums">
-                            {formatDateOnly(r.evaluatedAt) || "—"}
-                          </span>
-                        ),
-                      },
-                    ]}
-                  />
+                  <AcademicTab traineeId={id} type="assignments" />
+                </TabsContent>
+
+                <TabsContent value="projects" className="tab-fade mt-0">
+                  <AcademicTab traineeId={id} type="projects" />
                 </TabsContent>
               </>
             )}

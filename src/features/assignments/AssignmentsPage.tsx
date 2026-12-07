@@ -37,7 +37,15 @@ const centered = "[&_.ag-header-cell-label]:justify-center";
  * Trainer Assignments: classroom assignments (not online submissions). The list is scoped on the server to the trainer's
  * batches; the filters narrow it by institution / course / batch / status / title before paging.
  */
-export default function AssignmentsPage() {
+export function AssignmentsListPanel({
+  embedded = false,
+  onBatchChange,
+}: {
+  /** The page header (title, Create button) and tabs are rendered by the parent. */
+  embedded?: boolean;
+  /** Reports the selected batch so the parent's Create button can pre-select it. */
+  onBatchChange?: (batchId: string) => void;
+} = {}) {
   const router = useRouter();
   const authUser = useAppSelector((state) => state.auth.user);
   const currentUserId = String(authUser?.id ?? "");
@@ -61,6 +69,7 @@ export default function AssignmentsPage() {
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [size, setSize] = useState(10);
   const [tick, setTick] = useState(0);
+  useEffect(() => onBatchChange?.(batchId), [batchId, onBatchChange]);
 
   const [rows, setRows] = useState<AssignmentRecord[]>([]);
   const [summary, setSummary] = useState<AssignmentListSummary | null>(null);
@@ -282,19 +291,19 @@ export default function AssignmentsPage() {
   }
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0 flex-1 lg:min-w-[220px] lg:max-w-[300px]">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="asg-search" className="sr-only">
           Search assignments
         </label>
-        <Input id="asg-search" type="search" placeholder="Search assignments" className="h-9 text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+        <Input id="asg-search" type="search" placeholder="Search assignments" className="h-11 text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
       </div>
       <ResponsiveFilters
         activeCount={[courseId, batchId, status].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assignments">
+              <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assignments">
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
               </Button>
             </TooltipTrigger>
@@ -306,16 +315,16 @@ export default function AssignmentsPage() {
           <div
             aria-label="Institution"
             title={institutions[0].name}
-            className="flex h-9 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] sm:w-[200px]"
+            className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
           >
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
             <span className="truncate font-medium">{institutions[0].name}</span>
           </div>
         ) : institutions.length > 1 ? (
-          <div className="w-full sm:w-[200px]" title={institutions.find((i) => i.id === institutionId)?.name}>
+          <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionId)?.name}>
             <DropdownSelect
               aria-label="Institution filter"
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               value={institutionId}
               onValueChange={(v) => {
                 setInstitutionPick(v);
@@ -329,15 +338,15 @@ export default function AssignmentsPage() {
         ) : (
           <div
             aria-label="Institution"
-            className="flex h-9 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] sm:w-[200px]"
+            className="flex h-11 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
           >
             {batchesState === "loading" ? "Loading institutions…" : batchesState === "error" ? "Unable to load" : "No institutions assigned"}
           </div>
         )}
-        <div className="w-full sm:w-[170px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
             aria-label="Course filter"
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             value={courseId}
             onValueChange={(v) => {
               setCourseId(v);
@@ -347,18 +356,18 @@ export default function AssignmentsPage() {
             options={[{ value: "", label: "All courses" }, ...courses.map((c) => ({ value: c.id, label: c.name }))]}
           />
         </div>
-        <div className="w-full sm:w-[170px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
             aria-label="Batch filter"
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             value={batchId}
             onValueChange={setBatchId}
             placeholder="All batches"
             options={[{ value: "", label: "All batches" }, ...scopedBatches.map((b) => ({ value: String(b.id), label: String(b.name) }))]}
           />
         </div>
-        <div className="w-full sm:w-[140px]">
-          <DropdownSelect aria-label="Assignment status filter" className="h-9 text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+        <div className="w-full sm:w-[160px] sm:shrink-0">
+          <DropdownSelect aria-label="Assignment status filter" className="h-11 text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
         </div>
       </ResponsiveFilters>
     </div>
@@ -366,24 +375,26 @@ export default function AssignmentsPage() {
 
   return (
     <div className="space-y-4 pb-4">
-      <PageHeader
-        title="Assignments"
-        subtitle="Create classroom assignments, record marks and download performance reports."
-        action={
-          canCreate ? (
-            <Button
-              type="button"
-              className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px]"
-              onClick={() =>
-                router.push(`/trainer/assignments/create${batchId ? `?batchId=${encodeURIComponent(batchId)}` : ""}`)
-              }
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Create assignment
-            </Button>
-          ) : undefined
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title="Assignments"
+          subtitle="Create classroom assignments, record marks and download performance reports."
+          action={
+            canCreate ? (
+              <Button
+                type="button"
+                className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px]"
+                onClick={() =>
+                  router.push(`/trainer/assignments/create${batchId ? `?batchId=${encodeURIComponent(batchId)}` : ""}`)
+                }
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Create assignment
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
 
       <section className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <ReportKpiStrip
@@ -396,6 +407,14 @@ export default function AssignmentsPage() {
           ]}
         />
         <DataTable<AssignmentRecord>
+          // Whole-row click opens the detail page; a click on the Evaluated cell lands on its Marks register. Ctrl/Cmd+click opens a new tab.
+          onRowClick={(row, event) => {
+            const target = event?.target;
+            const onEvaluated = target instanceof Element && target.closest('[col-id="evaluated"]') !== null && row.status !== "DRAFT";
+            const href = `/trainer/assignments/${encodeURIComponent(row.id)}${onEvaluated ? "#marks" : ""}`;
+            if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+            else router.push(href);
+          }}
           caption="Assignments"
           columns={columns}
           rows={rows}

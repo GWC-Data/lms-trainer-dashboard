@@ -147,3 +147,43 @@ export async function submitAttendanceRegister(body: RegisterSubmitBody): Promis
   emitDataChanged("/attendance/records");
   return response.data.data;
 }
+
+// ---------------------------------------------------------------------------
+// In-app register (same service as the Excel submit, JSON instead of a file)
+//
+//   GET  /attendance/roster?batchId&date   -> the eligible roster + its hash
+//   POST /attendance/register              -> { batchId, sessionDate, startTime, endTime, entries[{enrollmentId, status, remarks}] }
+// ---------------------------------------------------------------------------
+
+export interface InAppRosterTrainee {
+  enrollmentId: string;
+  traineeId: string;
+  registrationNumber: string;
+  name: string;
+}
+
+export interface InAppRoster {
+  sessionDate: string;
+  rosterHash: string;
+  trainees: InAppRosterTrainee[];
+}
+
+export async function getAttendanceRoster(batchId: string, date: string, signal?: AbortSignal): Promise<InAppRoster> {
+  const response = await apiClient.get<{ data: InAppRoster }>("/attendance/roster", { params: { batchId, date }, signal });
+  return response.data.data;
+}
+
+export interface InAppRegisterBody {
+  batchId: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>;
+}
+
+export async function submitInAppAttendance(body: InAppRegisterBody): Promise<RegisterSubmitResult> {
+  const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/register", body);
+  emitDataChanged("/attendance/sessions");
+  emitDataChanged("/attendance/records");
+  return response.data.data;
+}
