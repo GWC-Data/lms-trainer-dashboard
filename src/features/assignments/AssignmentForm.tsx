@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, FileText, Lock, RefreshCw } from "lucide-react";
+import { AlertCircle, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AttachmentField } from "@/components/forms/AttachmentField";
 import { FormCard } from "@/components/forms/FormCard";
@@ -21,7 +21,7 @@ import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
+import { NO_ELIGIBLE_BATCHES_TEXT, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
 import {
   createAssignment,
@@ -114,12 +114,11 @@ export function AssignmentForm({
   const clientRequestIdRef = useRef<string>(makeClientRequestId());
 
   const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingBatches, setLoadingBatches] = useState(!assignment);
+  const [loadingBatches, setLoadingBatches] = useState(true);
   const [batchesError, setBatchesError] = useState("");
   const [batchesTick, setBatchesTick] = useState(0);
 
   useEffect(() => {
-    if (editing) return;
     let cancelled = false;
     setLoadingBatches(true);
     setBatchesError("");
@@ -134,30 +133,98 @@ export function AssignmentForm({
     return () => {
       cancelled = true;
     };
-  }, [editing, batchesTick]);
+  }, [batchesTick]);
 
-  const eligible = useMemo(
-    () =>
-      batches
-        .map((b) => ({
-          id: String(b.id ?? ""),
-          name: String(b.name ?? "Batch"),
-          code: b.code ? String(b.code) : undefined,
-          status: resolveBatchStatus(b),
-          institutionId: String(b.institutionId ?? ""),
-          institutionName: String(b.institutionName ?? "Institution"),
-          courseId: String(b.courseId ?? ""),
-          courseName: String(b.courseName ?? "Course"),
-        }))
-        // New assignments only go to active or upcoming batches.
-        .filter((b) => b.id && isBatchEligibleForNewContent({ effectiveStatus: b.status })),
-    [batches]
+  const initialScopeBatches = useMemo(() => {
+    if (!assignment) return [];
+    if (Array.isArray(assignment.scopeBatches) && assignment.scopeBatches.length > 0) {
+      return assignment.scopeBatches;
+    }
+    return assignment.batchId
+      ? [
+          {
+            id: assignment.id,
+            batchId: assignment.batchId,
+            batchName: assignment.batchName,
+            institutionId: assignment.institutionId,
+            institutionName: assignment.institutionName,
+            status: assignment.status,
+            hasActivity: Boolean(assignment.hasActivity),
+          },
+        ]
+      : [];
+  }, [assignment]);
+
+  const lockedBatchIds = useMemo(
+    () => new Set(initialScopeBatches.filter((s) => s.hasActivity).map((s) => s.batchId)),
+    [initialScopeBatches]
   );
 
+  const initialBatchIds = useMemo(
+    () => initialScopeBatches.map((s) => s.batchId),
+    [initialScopeBatches]
+  );
+
+  const initialInstitutionIds = useMemo(
+    () =>
+      Array.from(
+        new Set(initialScopeBatches.map((s) => s.institutionId).filter((id): id is string => Boolean(id)))
+      ),
+    [initialScopeBatches]
+  );
+
+  const eligible = useMemo(() => {
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        code: string | undefined;
+        status: string;
+        institutionId: string;
+        institutionName: string;
+        courseId: string;
+        courseName: string;
+      }
+    >();
+    for (const b of batches) {
+      const id = String(b.id ?? "");
+      const status = resolveBatchStatus(b);
+      if (!id || !isBatchEligibleForNewContent({ effectiveStatus: status })) continue;
+      byId.set(id, {
+        id,
+        name: String(b.name ?? "Batch"),
+        code: b.code ? String(b.code) : undefined,
+        status,
+        institutionId: String(b.institutionId ?? ""),
+        institutionName: String(b.institutionName ?? "Institution"),
+        courseId: String(b.courseId ?? ""),
+        courseName: String(b.courseName ?? "Course"),
+      });
+    }
+    if (assignment) {
+      for (const s of initialScopeBatches) {
+        if (!byId.has(s.batchId) && s.institutionId) {
+          byId.set(s.batchId, {
+            id: s.batchId,
+            name: s.batchName,
+            code: undefined,
+            status: s.status,
+            institutionId: s.institutionId,
+            institutionName: s.institutionName ?? "Institution",
+            courseId: assignment.courseId,
+            courseName: assignment.courseName,
+          });
+        }
+      }
+    }
+    return Array.from(byId.values());
+  }, [batches, assignment, initialScopeBatches]);
+
   const [initial] = useState<Initial>(() => initialOf(assignment));
-  const [courseId, setCourseId] = useState("");
-  const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
-  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [courseId, setCourseId] = useState(() => assignment?.courseId ?? "");
+  const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>(() => initialInstitutionIds);
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>(() => initialBatchIds);
   const [addedBatchIds, setAddedBatchIds] = useState<string[]>([]);
   const [batchFailures, setBatchFailures] = useState<Record<string, string>>({});
   const [scopeEdited, setScopeEdited] = useState(false);
@@ -196,7 +263,7 @@ export function AssignmentForm({
     startTime !== initial.startTime ||
     endDate !== initial.endDate ||
     endTime !== initial.endTime ||
-    (!editing && scopeEdited);
+    scopeEdited;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -278,12 +345,18 @@ export function AssignmentForm({
 
   const handleInstitutionsChange = (nextInstIds: string[]) => {
     setScopeEdited(true);
-    setSelectedInstitutionIds(nextInstIds);
-    const nextInstSet = new Set(nextInstIds);
+    const lockedInstIds = courseInstitutions
+      .filter((inst) => inst.batches.some((b) => lockedBatchIds.has(b.id)))
+      .map((inst) => inst.id);
+    const mergedInstIds = Array.from(new Set([...nextInstIds, ...lockedInstIds]));
+    setSelectedInstitutionIds(mergedInstIds);
+    const nextInstSet = new Set(mergedInstIds);
     const allowedBatches = new Set(
       courseInstitutions.filter((inst) => nextInstSet.has(inst.id)).flatMap((inst) => inst.batches.map((b) => b.id))
     );
-    setSelectedBatchIds((prev) => prev.filter((id) => allowedBatches.has(id)));
+    setSelectedBatchIds((prev) =>
+      Array.from(new Set([...prev.filter((id) => allowedBatches.has(id)), ...lockedBatchIds]))
+    );
     setBatchFailures((prev) => {
       const next: Record<string, string> = {};
       for (const [bId, msg] of Object.entries(prev)) {
@@ -295,6 +368,7 @@ export function AssignmentForm({
   };
 
   const toggleBatch = (batchId: string, next: boolean) => {
+    if (!next && lockedBatchIds.has(batchId)) return;
     setScopeEdited(true);
     setSelectedBatchIds((prev) =>
       next ? (prev.includes(batchId) ? prev : [...prev, batchId]) : prev.filter((id) => id !== batchId)
@@ -312,7 +386,7 @@ export function AssignmentForm({
     setScopeEdited(true);
     const ids = (courseInstitutions.find((i) => i.id === institutionId)?.batches ?? [])
       .map((b) => b.id)
-      .filter((id) => !addedBatchIds.includes(id));
+      .filter((id) => !addedBatchIds.includes(id) && !lockedBatchIds.has(id));
     setSelectedBatchIds((prev) =>
       next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
     );
@@ -326,7 +400,7 @@ export function AssignmentForm({
 
   const toggleAllBatches = (next: boolean) => {
     setScopeEdited(true);
-    const ids = eligibleBatchIds.filter((id) => !addedBatchIds.includes(id));
+    const ids = eligibleBatchIds.filter((id) => !addedBatchIds.includes(id) && !lockedBatchIds.has(id));
     setSelectedBatchIds((prev) =>
       next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
     );
@@ -353,15 +427,13 @@ export function AssignmentForm({
     setFile(candidate);
   };
 
-  const scopeState: "loading" | "error" | "empty" | "ready" = editing
-    ? "ready"
-    : loadingBatches
-      ? "loading"
-      : batchesError
-        ? "error"
-        : eligible.length === 0
-          ? "empty"
-          : "ready";
+  const scopeState: "loading" | "error" | "empty" | "ready" = loadingBatches
+    ? "loading"
+    : batchesError
+      ? "error"
+      : !editing && eligible.length === 0
+        ? "empty"
+        : "ready";
 
   const hasContent = Boolean(description.trim()) || Boolean(file) || Boolean(assignment?.attachmentName);
   // Backend contract: decimal 0.01–100000, stored as NUMERIC(7,2), so at most 2 decimal places.
@@ -390,11 +462,9 @@ export function AssignmentForm({
     if (saving || submittingRef.current) return;
     setError("");
 
-    if (!editing) {
-      if (!activeCourseId) return setError("Choose a course.");
-      if (activeInstitutionIds.length === 0) return setError("Select at least one institution.");
-      if (targetBatchIds.length === 0) return setError("Select at least one batch.");
-    }
+    if (!editing && !activeCourseId) return setError("Choose a course.");
+    if (activeInstitutionIds.length === 0) return setError("Select at least one institution.");
+    if (targetBatchIds.length === 0) return setError("Select at least one batch.");
     if (title.trim().length < 2) return setError("Enter an assignment title of at least 2 characters.");
     if (!marksValid) {
       setMarksTried(true);
@@ -418,6 +488,7 @@ export function AssignmentForm({
           scheduledStart,
           scheduledEnd,
           status: status === "DRAFT" && assignment!.status !== "DRAFT" ? assignment!.status : status,
+          batchIds: targetBatchIds,
         };
         const saved = await updateAssignment(assignment!.id, values, file, setProgress);
         onDirtyChange?.(false);
@@ -543,13 +614,6 @@ export function AssignmentForm({
 
   // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
   const twoColumn = layoutWidth >= 960;
-
-  const lockedRow = (label: string, value: string | null | undefined) => (
-    <div className="flex items-start gap-3 py-2.5">
-      <dt className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">{label}</dt>
-      <dd className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">{value || "—"}</dd>
-    </div>
-  );
 
   const scopeError = (message?: string) =>
     message ? (
@@ -722,19 +786,7 @@ export function AssignmentForm({
 
   const scopeCard = (
     <FormCard compact id="asg-sec-scope" title="Academic scope and schedule" className="[animation-delay:30ms]">
-      {editing ? (
-        <div className="space-y-3">
-          <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
-            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Academic scope is fixed after creation</span>
-          </p>
-          <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
-            {lockedRow("Course", assignment!.courseName)}
-            {lockedRow("Institution", assignment!.institutionName)}
-            {lockedRow("Batch", [assignment!.batchName, closedBatchTag(assignment!.batchStatus)].filter(Boolean).join(" · "))}
-          </dl>
-        </div>
-      ) : scopeState === "loading" ? (
+      {scopeState === "loading" ? (
         <div className="space-y-3" role="status" aria-label="Loading academic scope">
           <Skeleton className="h-9 w-full rounded-[6px]" />
           <Skeleton className="h-9 w-full rounded-[6px]" />
@@ -742,7 +794,14 @@ export function AssignmentForm({
         </div>
       ) : (
         <>
-          {courseOptions.length === 1 ? (
+          {editing ? (
+            <div className="flex items-start gap-3">
+              <span className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">Course</span>
+              <span className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">
+                {assignment!.courseName}
+              </span>
+            </div>
+          ) : courseOptions.length === 1 ? (
             <div className="flex items-start gap-3">
               <span className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">Course</span>
               <span className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">
@@ -790,6 +849,8 @@ export function AssignmentForm({
                 institutions={visibleInstitutions}
                 selected={new Set(selectedBatchIds)}
                 added={new Set(addedBatchIds)}
+                lockedIds={editing ? lockedBatchIds : undefined}
+                lockedLabel="Has submissions"
                 failures={batchFailures}
                 disabled={saving}
                 onToggleBatch={toggleBatch}
