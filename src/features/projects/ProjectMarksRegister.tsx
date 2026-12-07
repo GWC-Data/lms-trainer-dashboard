@@ -39,7 +39,7 @@ const marksProblem = (value: string, max: number): string | null => {
   return Number(text) > max ? `Max ${max}` : null;
 };
 
-const STATUS_LABEL: Record<ProjectRegisterRow["status"], string> = { EVALUATED: "Evaluated", PENDING: "Pending", NOT_SUBMITTED: "Not submitted" };
+const STATUS_LABEL: Record<ProjectRegisterRow["status"], string> = { EVALUATED: "Evaluated", PENDING: "Awaiting evaluation", NOT_SUBMITTED: "Not submitted" };
 
 /**
  * The "Marks register" card of a project: one row per trainee in the assigned batches, with their submission (file, View,
@@ -93,6 +93,24 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
     if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
       document.getElementById("marks")?.scrollIntoView({ block: "start" });
     }
+  }, [register]);
+
+
+  // Arriving from a list row with ?enrollmentId=... scrolls that trainee's row into view and highlights it briefly.
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const highlightDone = useRef(false);
+  useEffect(() => {
+    if (!register || highlightDone.current || typeof window === "undefined") return;
+    const id = new URLSearchParams(window.location.search).get("enrollmentId");
+    highlightDone.current = true;
+    if (!id || !register.rows.some((r) => r.enrollmentId === id)) return;
+    setHighlightId(id);
+    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${id}"]`)?.scrollIntoView({ block: "center" }), 120);
+    const clear = window.setTimeout(() => setHighlightId(null), 3200);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
   }, [register]);
 
   const max = register?.assignment.maxMarks ?? null;
@@ -215,7 +233,7 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              <span className="font-semibold tabular-nums text-[#DE896A]">{summary.pending}</span> pending
+              <span className="font-semibold tabular-nums text-[#DE896A]">{summary.pending}</span> awaiting evaluation
             </span>
             <span aria-hidden="true">·</span>
             <span>
@@ -302,7 +320,11 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
                   const problem = changed && max !== null ? marksProblem(d.marks, max) : null;
                   const canMark = editable && Boolean(r.submissionId);
                   return (
-                    <tr key={r.enrollmentId} className={`h-[56px] align-middle ${changed ? "bg-[#FDF8F6]" : "hover:bg-[#F8FAFC]"}`}>
+                    <tr
+                      key={r.enrollmentId}
+                      data-enrollment-row={r.enrollmentId}
+                      className={`h-[56px] align-middle transition-colors duration-700 ${highlightId === r.enrollmentId ? "bg-[#FFF1D6]" : changed ? "bg-[#FDF8F6]" : "hover:bg-[#F8FAFC]"}`}
+                    >
                       <td className="truncate px-4 text-[13px] tabular-nums text-[#142B49]">{r.registrationNumber || "—"}</td>
                       <td className="px-4">
                         <p className="truncate text-[13.5px] font-medium text-[#142B49]" title={r.name}>{r.name}</p>

@@ -52,7 +52,7 @@ const UNLINKED = "UNLINKED";
 const STATUS_OPTIONS = [
   { value: ALL, label: "All statuses" },
   { value: "NOT_SUBMITTED", label: "Not submitted" },
-  { value: "PENDING", label: "Pending" },
+  { value: "PENDING", label: "Awaiting evaluation" },
   { value: "EVALUATED", label: "Evaluated" },
   { value: UNLINKED, label: "Unlinked uploads" },
 ];
@@ -138,8 +138,21 @@ const toBase = (r: Row): MarkBase => ({
 const isEditable = (r: Row) => Boolean(r.projectAssignmentId && r.enrollmentId && r.submissionId && r.maxMarks !== null && r.status !== "NOT_SUBMITTED" && r.status !== UNLINKED);
 const readOnlyReason = (r: Row) => (r.status === "NOT_SUBMITTED" ? "Not submitted" : r.maxMarks === null ? "Not graded" : undefined);
 
-const marksHref = (r: Row) => `/trainer/projects/assignments/${encodeURIComponent(r.projectAssignmentId ?? "")}#marks`;
-const rowHref = (r: Row) => (r.projectAssignmentId ? marksHref(r) : `/trainer/projects/${encodeURIComponent(r.submissionId ?? "")}`);
+/** Where Back returns to from a submission: this tab with its current filters (only same-app Projects URLs are honoured). */
+const currentBack = () => (typeof window === "undefined" ? "" : `${window.location.pathname}${window.location.search}`);
+
+/**
+ * A submitted row opens that trainee's submission (file preview, marks and remarks); a row with no submission opens the
+ * project's marks register with that trainee highlighted; an old unlinked upload opens its own submission page.
+ */
+const rowHref = (r: Row) => {
+  if (r.submissionId) {
+    const back = currentBack();
+    return `/trainer/projects/${encodeURIComponent(r.submissionId)}${back ? `?back=${encodeURIComponent(back)}` : ""}`;
+  }
+  const enrollment = r.enrollmentId ? `?enrollmentId=${encodeURIComponent(r.enrollmentId)}` : "";
+  return `/trainer/projects/assignments/${encodeURIComponent(r.projectAssignmentId ?? "")}${enrollment}#marks`;
+};
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
 /** Old uploads are listed 100 at a time (the API maximum) and filtered here; this caps how many are read. */
@@ -515,9 +528,9 @@ export function ProjectSubmissionsPanel() {
       header: "Status",
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
-      minWidth: 124,
-      maxWidth: 148,
-      cell: (r) => (r.status === UNLINKED ? <span className="text-[12.5px] text-[#64748B]">Unlinked</span> : <StatusBadge status={r.status} />),
+      minWidth: 150,
+      maxWidth: 172,
+      cell: (r) => (r.status === UNLINKED ? <span className="text-[12.5px] text-[#64748B]">Unlinked</span> : <StatusBadge status={r.status} label={r.status === "PENDING" ? "Awaiting evaluation" : undefined} />),
     },
   ], [store, canEvaluate]);
 
@@ -551,23 +564,11 @@ export function ProjectSubmissionsPanel() {
         />
       </div>
 
-      <div className="col-span-1 min-w-0 sm:col-span-1 lg:w-[160px] lg:shrink-0">
+      <div className="col-span-1 min-w-0 sm:col-span-1 lg:w-[150px] lg:shrink-0">
         <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
       </div>
 
-      <div className="col-span-3 flex items-center justify-self-end gap-2 sm:col-span-4 lg:ml-auto lg:shrink-0">
-        {canEvaluate && (
-          <>
-            <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("template")} disabled={downloadingTemplate}>
-              <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              <span className="max-sm:sr-only">Download template</span>
-            </Button>
-            <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("upload")}>
-              <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              <span className="max-sm:sr-only">Upload marks</span>
-            </Button>
-          </>
-        )}
+      <div className="col-span-3 flex items-center justify-self-end gap-2 sm:col-span-4 lg:shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -626,12 +627,25 @@ export function ProjectSubmissionsPanel() {
         onMissing={() => setTick((n) => n + 1)}
       />
 
+      {canEvaluate && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("template")} disabled={downloadingTemplate}>
+          <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <span>Download template</span>
+        </Button>
+        <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("upload")}>
+          <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <span>Upload marks</span>
+        </Button>
+        </div>
+      )}
+
       <ReportKpiStrip
         className="sm:gap-4"
         loading={loading && !summary}
         items={[
           { label: "Submitted", value: submitted, icon: Upload, iconClass: "text-[#3B82F6]" },
-          { label: "Pending evaluation", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
+          { label: "Awaiting evaluation", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
           { label: "Evaluated", value: summary?.evaluated ?? 0, icon: CheckCircle2, iconClass: "text-[#10B981]" },
           { label: "Avg marks", value: summary?.avgMarks == null ? "—" : fmt(summary.avgMarks), icon: BarChart3, iconClass: "text-[#DE896A]" },
         ]}
@@ -692,7 +706,7 @@ export function ProjectSubmissionsPanel() {
             <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
               <a
                 href={rowHref(r)}
-                aria-label={r.projectTitle ? `Open marks register for ${r.projectTitle}` : `Open submission ${r.fileName ?? ""}`}
+                aria-label={r.submissionId ? `Open submission by ${r.traineeName ?? "trainee"}` : `Open marks register for ${r.projectTitle ?? "project"}`}
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();

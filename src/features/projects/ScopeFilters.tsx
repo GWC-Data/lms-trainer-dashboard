@@ -12,7 +12,7 @@ export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope
   const { institutions, courses, scopedBatches, effectiveInstitution, effectiveCourse, effectiveBatch, state } = scope;
   return (
     <>
-      <div className="col-span-3 min-w-0 sm:col-span-1 lg:flex-[1.15]">
+      <div className="col-span-3 min-w-0 sm:col-span-1 lg:w-[200px] lg:shrink-0">
         {institutions.length === 1 ? (
           <div
             aria-label="Institution"
@@ -40,7 +40,7 @@ export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope
         )}
       </div>
 
-      <div className="col-span-1 min-w-0 lg:flex-[0.9]">
+      <div className="col-span-1 min-w-0 lg:w-[170px] lg:shrink-0">
         <DropdownSelect
           aria-label="Course filter"
           className="h-9 rounded-[6px] text-[13px]"
@@ -51,7 +51,7 @@ export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope
         />
       </div>
 
-      <div className="col-span-1 min-w-0 lg:flex-[0.95]">
+      <div className="col-span-1 min-w-0 lg:w-[170px] lg:shrink-0">
         <DropdownSelect
           aria-label="Batch filter"
           className="h-9 rounded-[6px] text-[13px]"

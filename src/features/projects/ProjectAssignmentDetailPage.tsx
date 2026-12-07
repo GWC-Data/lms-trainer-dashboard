@@ -123,8 +123,8 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     { label: "Assigned", value: counts.assignedTrainees, tone: "text-[#142B49]" },
     { label: "Submitted", value: counts.submitted, tone: "text-emerald-700" },
     { label: "Late", value: counts.late, tone: "text-amber-700" },
-    { label: "Pending", value: counts.pending, tone: "text-[#64748B]" },
-    ...(detail.maxMarks ? [{ label: "Marked", value: counts.evaluated ?? 0, tone: "text-[#142B49]" }] : []),
+    { label: "Not submitted", value: counts.pending, tone: "text-[#64748B]" },
+    { label: "Evaluated", value: counts.evaluated ?? 0, tone: "text-[#142B49]" },
   ];
 
   const metaItems: Array<{ label: string; value: React.ReactNode }> = [

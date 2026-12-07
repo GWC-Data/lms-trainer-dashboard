@@ -38,10 +38,10 @@ import { listAssignmentMarks, type AssignmentMarkRow, type AssignmentMarksSummar
 const STATUS_OPTIONS = [
   { value: ALL, label: "All statuses" },
   { value: "EVALUATED", label: "Evaluated" },
-  { value: "PENDING", label: "Pending" },
+  { value: "PENDING", label: "Not evaluated" },
 ];
 
-const marksHref = (r: AssignmentMarkRow) => `/trainer/assignments/${encodeURIComponent(r.assignmentId)}#marks`;
+const marksHref = (r: AssignmentMarkRow) => `/trainer/assignments/${encodeURIComponent(r.assignmentId)}?enrollmentId=${encodeURIComponent(r.enrollmentId)}#marks`;
 const rowKey = (r: AssignmentMarkRow) => `${r.assignmentId}:${r.enrollmentId}`;
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 const toBase = (r: AssignmentMarkRow): MarkBase => ({
@@ -305,9 +305,9 @@ export function AssignmentMarksPanel() {
       header: "Status",
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
-      minWidth: 105,
-      maxWidth: 125,
-      cell: (r) => <StatusBadge status={r.status} />,
+      minWidth: 120,
+      maxWidth: 140,
+      cell: (r) => <StatusBadge status={r.status} label={r.status === "PENDING" ? "Not evaluated" : undefined} />,
     },
     {
       key: "evaluatedAt",
@@ -320,7 +320,7 @@ export function AssignmentMarksPanel() {
   ], [store, canEvaluate]);
 
   const toolbar = (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:items-center lg:gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
       <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[250px]">
         <label htmlFor="am-search" className="sr-only">
           Search marks
@@ -337,7 +337,7 @@ export function AssignmentMarksPanel() {
 
       <ScopeFilters scope={scope} />
 
-      <div className="col-span-2 min-w-0 sm:col-span-2 lg:flex-[1.1]">
+      <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0">
         <DropdownSelect
           aria-label="Assignment filter"
           className="h-9 rounded-[6px] text-[13px]"
@@ -348,37 +348,11 @@ export function AssignmentMarksPanel() {
         />
       </div>
 
-      <div className="col-span-1 min-w-0 sm:col-span-1 lg:flex-[0.8]">
+      <div className="col-span-1 min-w-0 sm:col-span-1 lg:w-[150px] lg:shrink-0">
         <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
       </div>
 
       <div className="flex items-center justify-self-end gap-2 lg:shrink-0">
-        {canEvaluate && (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 rounded-[6px] px-3 text-[13px]"
-              onClick={() => start("template")}
-              disabled={selectedBlocked || downloadingTemplate}
-              title={selectedBlocked ? blockedHint : undefined}
-            >
-              <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              <span className="max-sm:sr-only">Download template</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 rounded-[6px] px-3 text-[13px]"
-              onClick={() => start("upload")}
-              disabled={selectedBlocked}
-              title={selectedBlocked ? blockedHint : undefined}
-            >
-              <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              <span className="max-sm:sr-only">Upload marks</span>
-            </Button>
-          </>
-        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -427,12 +401,39 @@ export function AssignmentMarksPanel() {
           onMissing={() => setTick((n) => n + 1)}
         />
       )}
+      {canEvaluate && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 rounded-[6px] px-3 text-[13px]"
+          onClick={() => start("template")}
+          disabled={selectedBlocked || downloadingTemplate}
+          title={selectedBlocked ? blockedHint : undefined}
+        >
+          <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <span>Download template</span>
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 rounded-[6px] px-3 text-[13px]"
+          onClick={() => start("upload")}
+          disabled={selectedBlocked}
+          title={selectedBlocked ? blockedHint : undefined}
+        >
+          <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          <span>Upload marks</span>
+        </Button>
+        </div>
+      )}
+
       <ReportKpiStrip
         className="sm:gap-4"
         loading={loading && !summary}
         items={[
           { label: "Evaluated", value: summary?.evaluated ?? 0, icon: CheckCircle2, iconClass: "text-[#10B981]" },
-          { label: "Pending", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
+          { label: "Not evaluated", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
           { label: "Avg marks", value: summary?.avgMarks == null ? "—" : fmt(summary.avgMarks), icon: BarChart3, iconClass: "text-[#DE896A]" },
         ]}
       />

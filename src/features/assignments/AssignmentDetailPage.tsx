@@ -92,6 +92,23 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
       document.getElementById("marks")?.scrollIntoView({ block: "start" });
     }
   }, [register]);
+
+  // Arriving from a list row with ?enrollmentId=... scrolls that trainee's row into view and highlights it briefly.
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const highlightDone = useRef(false);
+  useEffect(() => {
+    if (!register || highlightDone.current || typeof window === "undefined") return;
+    const id = new URLSearchParams(window.location.search).get("enrollmentId");
+    highlightDone.current = true;
+    if (!id || !register.rows.some((r) => r.enrollmentId === id)) return;
+    setHighlightId(id);
+    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${id}"]`)?.scrollIntoView({ block: "center" }), 120);
+    const clear = window.setTimeout(() => setHighlightId(null), 3200);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
+  }, [register]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -440,7 +457,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <span className="font-semibold tabular-nums text-[#DE896A]">{register.summary.pending}</span> pending
+                <span className="font-semibold tabular-nums text-[#DE896A]">{register.summary.pending}</span> not evaluated
               </span>
               {dirty.length > 0 && (
                 <>
@@ -533,7 +550,8 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                     return (
                       <tr
                         key={r.enrollmentId}
-                        className={`h-[52px] align-middle ${changed ? "bg-[#FDF8F6]" : "hover:bg-[#F8FAFC]"}`}
+                        data-enrollment-row={r.enrollmentId}
+                        className={`h-[52px] align-middle transition-colors duration-700 ${highlightId === r.enrollmentId ? "bg-[#FFF1D6]" : changed ? "bg-[#FDF8F6]" : "hover:bg-[#F8FAFC]"}`}
                       >
                         <td className="truncate px-4 text-[13px] tabular-nums text-[#142B49]">
                           {r.registrationNumber || "—"}
@@ -578,7 +596,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                                 : undefined
                             }
                           >
-                            {r.status === "EVALUATED" ? "Evaluated" : "Pending"}
+                            {r.status === "EVALUATED" ? "Evaluated" : "Not evaluated"}
                           </span>
                           {changed && <span className="sr-only"> (unsaved changes)</span>}
                         </td>
