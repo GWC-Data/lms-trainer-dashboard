@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, RefreshCw, SearchX } from "lucide-react";
+import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, FileText, FolderOpen, RefreshCw, SearchX, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { formatFileSize } from "@/components/ui/FileDropzone";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -21,12 +22,16 @@ import { useUrlParams } from "@/lib/useUrlParams";
 import {
   listProjectAssignments,
   listProjectMarks,
+  listProjects,
   previewProjectMarks,
+  projectFileKindLabel,
+  projectFilePath,
   projectMarksTemplatePath,
   saveProjectMarks,
   type ProjectAssignment,
   type ProjectMarkRow,
   type ProjectMarksSummary,
+  type ProjectRecord,
 } from "@/services/api/projectsApi";
 import { useAppSelector } from "@/store/hooks";
 import { DateTimeCell } from "./DateTimeCell";
@@ -34,22 +39,86 @@ import { formatSubmittedAt } from "./format";
 import { ScopeFilters } from "./ScopeFilters";
 import { ALL, useBatchScope } from "./useBatchScope";
 
+const UNLINKED = "UNLINKED";
 const STATUS_OPTIONS = [
   { value: ALL, label: "All statuses" },
-  { value: "EVALUATED", label: "Evaluated" },
-  { value: "PENDING", label: "Pending" },
   { value: "NOT_SUBMITTED", label: "Not submitted" },
+  { value: "PENDING", label: "Pending" },
+  { value: "EVALUATED", label: "Evaluated" },
+  { value: UNLINKED, label: "Unlinked uploads" },
 ];
 
-const marksHref = (r: ProjectMarkRow) => `/trainer/projects/assignments/${encodeURIComponent(r.projectAssignmentId)}#marks`;
-const rowKey = (r: ProjectMarkRow) => `${r.projectAssignmentId}:${r.enrollmentId}`;
+/** One table row: a trainee on an assigned project (from /project-marks) or an old upload with no project (from /projects). */
+interface Row {
+  key: string;
+  projectAssignmentId: string | null;
+  projectTitle: string | null;
+  traineeName: string | null;
+  registrationNumber: string | null;
+  courseName: string;
+  batchName: string;
+  submissionId: string | null;
+  fileName: string | null;
+  mimeType: string;
+  sizeBytes: number | null;
+  submittedAt: string | null;
+  isLate: boolean;
+  marks: number | null;
+  maxMarks: number | null;
+  status: "NOT_SUBMITTED" | "PENDING" | "EVALUATED" | typeof UNLINKED;
+}
+
+const fromMark = (r: ProjectMarkRow): Row => ({
+  key: `${r.projectAssignmentId}:${r.enrollmentId}`,
+  projectAssignmentId: r.projectAssignmentId,
+  projectTitle: r.projectTitle,
+  traineeName: r.traineeName,
+  registrationNumber: r.registrationNumber,
+  courseName: r.courseName,
+  batchName: r.batchName,
+  submissionId: r.submissionId,
+  fileName: r.fileName,
+  mimeType: "",
+  sizeBytes: null,
+  submittedAt: r.submittedAt,
+  isLate: r.isLate,
+  marks: r.marks,
+  maxMarks: r.maxMarks,
+  status: r.status,
+});
+
+const fromUpload = (p: ProjectRecord): Row => ({
+  key: `upload:${p.id}`,
+  projectAssignmentId: null,
+  projectTitle: null,
+  traineeName: p.traineeName,
+  registrationNumber: p.registrationNumber,
+  courseName: p.courseName,
+  batchName: p.batchName,
+  submissionId: p.id,
+  fileName: p.fileName,
+  mimeType: p.mimeType,
+  sizeBytes: Number.isFinite(Number(p.sizeBytes)) && Number(p.sizeBytes) > 0 ? Number(p.sizeBytes) : null,
+  submittedAt: p.createdAt,
+  isLate: false,
+  marks: null,
+  maxMarks: null,
+  status: UNLINKED,
+});
+
+const marksHref = (r: Row) => `/trainer/projects/assignments/${encodeURIComponent(r.projectAssignmentId ?? "")}#marks`;
+const rowHref = (r: Row) => (r.projectAssignmentId ? marksHref(r) : `/trainer/projects/${encodeURIComponent(r.submissionId ?? "")}`);
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
+/** Old uploads are listed 100 at a time (the API maximum) and filtered here; this caps how many are read. */
+const UNLINKED_PAGES = 5;
+
 /**
- * Projects -> Marks: cross-project trainee marks table across all graded project assignments in scope.
- * Mirrors Assignments -> Marks with KPIs (Evaluated / Pending / Avg marks), filters, template/Excel upload, and row navigation to #marks.
+ * Projects -> Submissions: one row per trainee per assigned project (submitted or not) with its marks, plus an
+ * "Unlinked uploads" filter for old submissions that answer no assigned project. Row click opens the project's marks register
+ * (or the submission, for an unlinked upload). Trainer-only: Download template / Upload marks for a graded project.
  */
-export function ProjectMarksPanel() {
+export function ProjectSubmissionsPanel() {
   const router = useRouter();
   const url = useUrlParams();
   const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
@@ -68,15 +137,18 @@ export function ProjectMarksPanel() {
   const [picker, setPicker] = useState<null | "upload" | "template">(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [downloading, setDownloading] = useState<string | null>(null);
   const [size, setSize] = useState(10);
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [tick, setTick] = useState(0);
 
-  const [rows, setRows] = useState<ProjectMarkRow[]>([]);
+  const [rows, setRows] = useState<Row[]>([]);
   const [summary, setSummary] = useState<ProjectMarksSummary | null>(null);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const unlinkedMode = status === UNLINKED;
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -88,6 +160,7 @@ export function ProjectMarksPanel() {
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
 
+  // Project filter and the template/upload picker: the trainer's assigned projects in the current scope.
   useEffect(() => {
     if (batchesState === "loading") return;
     let cancelled = false;
@@ -100,7 +173,7 @@ export function ProjectMarksPanel() {
       limit: 100,
     })
       .then((result) => {
-        if (!cancelled) setProjects(result.rows.filter((p) => p.maxMarks !== null && p.maxMarks !== undefined));
+        if (!cancelled) setProjects(result.rows);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -112,15 +185,16 @@ export function ProjectMarksPanel() {
   }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
 
   const effectiveProject = projects.length === 0 || projects.some((p) => p.id === projectId) ? projectId : ALL;
+  const gradedProjects = useMemo(() => projects.filter((p) => p.maxMarks !== null && p.maxMarks !== undefined), [projects]);
 
   const pickerItems = useMemo(
     () =>
-      projects.map((p) => ({
+      gradedProjects.map((p) => ({
         id: p.id,
         title: p.title,
         batchName: p.batches.map((b) => b.name).join(", ") || "Assigned batches",
       })),
-    [projects]
+    [gradedProjects]
   );
 
   const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, term].join("|");
@@ -131,7 +205,7 @@ export function ProjectMarksPanel() {
   useEffect(() => {
     if (batchesState === "loading") return;
     url.set({
-      tab: "marks",
+      tab: "submissions",
       institutionId: institutions.length > 1 ? effectiveInstitution : undefined,
       courseId: effectiveCourse,
       batchId: effectiveBatch,
@@ -153,33 +227,53 @@ export function ProjectMarksPanel() {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    listProjectMarks(
-      {
-        institutionId: effectiveInstitution,
-        courseId: effectiveCourse,
-        batchId: effectiveBatch,
-        projectAssignmentId: effectiveProject,
-        markStatus: status,
-        search: term,
-        page,
-        limit: size,
-      },
-      controller.signal
-    )
-      .then((result) => {
+
+    const load = async () => {
+      if (unlinkedMode) {
+        const found: Row[] = [];
+        for (let p = 1; p <= UNLINKED_PAGES; p += 1) {
+          const result = await listProjects(
+            { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, search: term, page: p, limit: 100 },
+            controller.signal
+          );
+          found.push(...result.rows.filter((r) => !r.assignmentId).map(fromUpload));
+          if (p >= result.pagination.totalPages) break;
+        }
         if (controller.signal.aborted) return;
-        setRows(result.rows);
-        setPagination(result.pagination);
-        if (result.summary) setSummary(result.summary);
-      })
+        const totalPages = Math.max(1, Math.ceil(found.length / size));
+        const current = Math.min(page, totalPages);
+        setRows(found.slice((current - 1) * size, current * size));
+        setPagination({ page: current, totalPages, totalRecords: found.length });
+        return;
+      }
+      const result = await listProjectMarks(
+        {
+          institutionId: effectiveInstitution,
+          courseId: effectiveCourse,
+          batchId: effectiveBatch,
+          projectAssignmentId: effectiveProject,
+          markStatus: status,
+          search: term,
+          page,
+          limit: size,
+        },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      setRows(result.rows.map(fromMark));
+      setPagination(result.pagination);
+      if (result.summary) setSummary(result.summary);
+    };
+
+    load()
       .catch((cause) => {
-        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Project marks could not be loaded."));
+        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Project submissions could not be loaded."));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, term, page, size, tick]);
+  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, unlinkedMode, term, page, size, tick]);
 
   const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveProject || status || term || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
@@ -190,7 +284,7 @@ export function ProjectMarksPanel() {
     setTerm("");
   };
   const scopeReady = batchesState === "ready";
-  const selectedProject = effectiveProject ? projects.find((p) => p.id === effectiveProject) : undefined;
+  const selectedProject = effectiveProject ? gradedProjects.find((p) => p.id === effectiveProject) : undefined;
 
   const downloadTemplate = async (id: string) => {
     if (downloadingTemplate) return;
@@ -234,17 +328,29 @@ export function ProjectMarksPanel() {
     [uploadFor]
   );
 
-  const open = (r: ProjectMarkRow, event?: MouseEvent | KeyboardEvent) => {
-    if (event && (event.ctrlKey || event.metaKey)) window.open(marksHref(r), "_blank", "noopener");
-    else router.push(marksHref(r));
+  const open = (r: Row, event?: MouseEvent | KeyboardEvent) => {
+    if (event && (event.ctrlKey || event.metaKey)) window.open(rowHref(r), "_blank", "noopener");
+    else router.push(rowHref(r));
   };
 
-  const columns: Column<ProjectMarkRow>[] = [
+  const download = async (r: Row) => {
+    if (!r.submissionId || downloading) return;
+    setDownloading(r.submissionId);
+    try {
+      await downloadAuthenticatedFile(projectFilePath(r.submissionId, true), r.fileName ?? "project");
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "The document could not be downloaded."));
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const columns: Column<Row>[] = [
     {
       key: "traineeName",
       header: "Trainee",
       minWidth: 165,
-      flex: 1.25,
+      flex: 1.2,
       tooltipValue: (r) => [r.traineeName, r.registrationNumber].filter(Boolean).join(" · "),
       cell: (r) => (
         <div className="min-w-0 leading-tight">
@@ -256,21 +362,57 @@ export function ProjectMarksPanel() {
     {
       key: "projectTitle",
       header: "Project",
-      minWidth: 165,
-      flex: 1.35,
-      tooltipValue: (r) => r.projectTitle,
-      cell: (r) => (
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-[13px] font-medium text-[#142B49]">{r.projectTitle}</span>
-          {r.isLate && <StatusBadge status="LATE" />}
-        </div>
-      ),
+      minWidth: 160,
+      flex: 1.2,
+      tooltipValue: (r) => r.projectTitle ?? undefined,
+      cell: (r) =>
+        r.projectTitle ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate text-[13px] font-medium text-[#142B49]">{r.projectTitle}</span>
+            {r.isLate && <StatusBadge status="LATE" />}
+          </div>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="inline-block cursor-default rounded-[4px] px-0.5 text-[13px] text-[#64748B]">
+                —
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="border border-[#E5E7EB] bg-white text-[#64748B] shadow-sm">Not linked to an assigned project</TooltipContent>
+          </Tooltip>
+        ),
+    },
+    {
+      key: "fileName",
+      header: "Submission",
+      minWidth: 200,
+      flex: 1.6,
+      tooltipValue: (r) => r.fileName ?? "Not submitted",
+      cell: (r) => {
+        if (!r.fileName) return <span className="text-[13px] text-[#64748B]">Not submitted</span>;
+        const meta = [projectFileKindLabel({ fileName: r.fileName, mimeType: r.mimeType })];
+        if (r.sizeBytes) meta.push(formatFileSize(r.sizeBytes));
+        return (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-[#FDF3F0] text-[#DE896A]">
+              <FolderOpen className="h-4 w-4 stroke-[1.75]" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[13.5px] font-medium text-[#142B49]">{r.fileName}</span>
+              <span className="mt-0.5 flex items-center gap-1 truncate text-[12px] tabular-nums text-[#64748B]">
+                <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{meta.join(" · ")}</span>
+              </span>
+            </span>
+          </div>
+        );
+      },
     },
     {
       key: "courseName",
       header: "Course & batch",
-      minWidth: 165,
-      flex: 1.3,
+      minWidth: 160,
+      flex: 1.25,
       tooltipValue: (r) => [r.courseName, r.batchName].filter(Boolean).join(" · "),
       cell: (r) => (
         <div className="min-w-0 leading-tight">
@@ -280,53 +422,48 @@ export function ProjectMarksPanel() {
       ),
     },
     {
+      key: "submittedAt",
+      header: "Submitted on",
+      minWidth: 124,
+      flex: 0.9,
+      tooltipValue: (r) => (r.submittedAt ? formatSubmittedAt(r.submittedAt) : ""),
+      cell: (r) => <DateTimeCell value={r.submittedAt} />,
+    },
+    {
       key: "marks",
       header: "Marks / Max",
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
       minWidth: 104,
       maxWidth: 128,
-      cell: (r) => (
-        <span className="text-[13px] tabular-nums text-[#142B49]">{r.marks == null ? `— / ${fmt(r.maxMarks)}` : `${fmt(r.marks)} / ${fmt(r.maxMarks)}`}</span>
-      ),
-    },
-    {
-      key: "remarks",
-      header: "Remarks",
-      minWidth: 145,
-      flex: 1.05,
-      tooltipValue: (r) => r.remarks ?? "",
-      cell: (r) => <span className="block truncate text-[13px] text-[#64748B]">{r.remarks || "—"}</span>,
+      cell: (r) =>
+        r.maxMarks === null ? (
+          <span className="text-[13px] text-[#64748B]">—</span>
+        ) : (
+          <span className="text-[13px] tabular-nums text-[#142B49]">{r.marks == null ? `— / ${fmt(r.maxMarks)}` : `${fmt(r.marks)} / ${fmt(r.maxMarks)}`}</span>
+        ),
     },
     {
       key: "status",
       header: "Status",
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
-      minWidth: 118,
-      maxWidth: 138,
-      cell: (r) => <StatusBadge status={r.status} />,
-    },
-    {
-      key: "evaluatedAt",
-      header: "Updated on",
       minWidth: 124,
-      flex: 0.85,
-      tooltipValue: (r) => (r.evaluatedAt ? formatSubmittedAt(r.evaluatedAt) : ""),
-      cell: (r) => <DateTimeCell value={r.evaluatedAt} />,
+      maxWidth: 148,
+      cell: (r) => (r.status === UNLINKED ? <span className="text-[12.5px] text-[#64748B]">Unlinked</span> : <StatusBadge status={r.status} />),
     },
   ];
 
   const toolbar = (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:items-center lg:gap-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-2.5">
       <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[250px]">
-        <label htmlFor="pm-search" className="sr-only">
-          Search marks
+        <label htmlFor="ps-search" className="sr-only">
+          Search submissions
         </label>
         <Input
-          id="pm-search"
+          id="ps-search"
           type="search"
-          placeholder="Search trainee or reg. no."
+          placeholder="Search trainee, reg. no. or project"
           className="h-9 rounded-[6px] text-[13px]"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
@@ -335,40 +472,30 @@ export function ProjectMarksPanel() {
 
       <ScopeFilters scope={scope} />
 
-      <div className="col-span-2 min-w-0 sm:col-span-2 lg:flex-[1.1]">
+      <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0">
         <DropdownSelect
           aria-label="Project filter"
           className="h-9 rounded-[6px] text-[13px]"
-          value={effectiveProject}
+          value={unlinkedMode ? ALL : effectiveProject}
           onValueChange={setProjectId}
           placeholder="All projects"
+          disabled={unlinkedMode}
           options={[{ value: ALL, label: "All projects" }, ...projects.map((p) => ({ value: p.id, label: p.title }))]}
         />
       </div>
 
-      <div className="col-span-1 min-w-0 sm:col-span-1 lg:flex-[0.8]">
+      <div className="col-span-1 min-w-0 sm:col-span-1 lg:w-[160px] lg:shrink-0">
         <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
       </div>
 
-      <div className="flex items-center justify-self-end gap-2 lg:shrink-0">
+      <div className="col-span-3 flex items-center justify-self-end gap-2 sm:col-span-4 lg:ml-auto lg:shrink-0">
         {canEvaluate && (
           <>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 rounded-[6px] px-3 text-[13px]"
-              onClick={() => start("template")}
-              disabled={downloadingTemplate}
-            >
+            <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("template")} disabled={downloadingTemplate}>
               <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
               <span className="max-sm:sr-only">Download template</span>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 rounded-[6px] px-3 text-[13px]"
-              onClick={() => start("upload")}
-            >
+            <Button type="button" variant="outline" className="h-9 rounded-[6px] px-3 text-[13px]" onClick={() => start("upload")}>
               <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
               <span className="max-sm:sr-only">Upload marks</span>
             </Button>
@@ -383,16 +510,18 @@ export function ProjectMarksPanel() {
               className="h-9 w-9 shrink-0 rounded-[6px]"
               onClick={() => setTick((n) => n + 1)}
               disabled={loading}
-              aria-label="Refresh marks"
+              aria-label="Refresh submissions"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Refresh marks</TooltipContent>
+          <TooltipContent>Refresh submissions</TooltipContent>
         </Tooltip>
       </div>
     </div>
   );
+
+  const submitted = (summary?.evaluated ?? 0) + (summary?.pending ?? 0);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -434,30 +563,31 @@ export function ProjectMarksPanel() {
         className="sm:gap-4"
         loading={loading && !summary}
         items={[
+          { label: "Submitted", value: submitted, icon: Upload, iconClass: "text-[#3B82F6]" },
+          { label: "Pending evaluation", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
           { label: "Evaluated", value: summary?.evaluated ?? 0, icon: CheckCircle2, iconClass: "text-[#10B981]" },
-          { label: "Pending", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
           { label: "Avg marks", value: summary?.avgMarks == null ? "—" : fmt(summary.avgMarks), icon: BarChart3, iconClass: "text-[#DE896A]" },
         ]}
       />
 
-      <DataTable<ProjectMarkRow>
-        caption="Project marks"
+      <DataTable<Row>
+        caption="Project submissions"
         columns={columns}
         rows={rows}
-        rowKey={rowKey}
+        rowKey={(r) => r.key}
         rowHeight={56}
         toolbar={toolbar}
         onRowClick={(r, event) => open(r, event)}
         loading={(loading || batchesState === "loading") && rows.length === 0}
         error={error}
         onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
-        emptyTitle={hasFilters ? "No matching marks" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No project marks yet"}
+        emptyTitle={hasFilters ? "No matching submissions" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No project submissions yet"}
         emptyHint={
           hasFilters
             ? "Try adjusting your search or clearing the filters."
             : scopeReady && institutions.length === 0
               ? "You are not assigned to any batch yet. Ask your administrator to assign you."
-              : "Assign a graded project (with maximum marks) to record marks once trainees submit."
+              : "Assign a graded project to your batches; trainee submissions and marks appear here."
         }
         emptyIcon={hasFilters ? SearchX : ClipboardCheck}
         emptyAction={
@@ -467,15 +597,35 @@ export function ProjectMarksPanel() {
             </Button>
           ) : undefined
         }
-        actionsWidth={110}
-        actionsMinWidth={100}
+        actionsWidth={132}
+        actionsMinWidth={118}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         actions={(r) => (
-          <div className="flex items-center justify-end">
+          <div className="flex items-center justify-end gap-1">
+            {r.submissionId && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 rounded-[6px] text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#142B49]"
+                    aria-label={`Download ${r.fileName ?? "submission"}`}
+                    disabled={downloading === r.submissionId}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void download(r);
+                    }}
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Download file</TooltipContent>
+              </Tooltip>
+            )}
             <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
               <a
-                href={marksHref(r)}
-                aria-label={`Open marks register for ${r.projectTitle}`}
+                href={rowHref(r)}
+                aria-label={r.projectTitle ? `Open marks register for ${r.projectTitle}` : `Open submission ${r.fileName ?? ""}`}
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
