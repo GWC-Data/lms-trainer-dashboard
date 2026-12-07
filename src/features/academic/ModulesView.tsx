@@ -288,13 +288,10 @@ export function ModulesPage() {
     [batches]
   );
 
-  // "" = All institutions (default with 2+, and the fallback for a stale saved value); one institution is always selected.
-  const institutionFilter =
-    institutions.length === 1
-      ? institutions[0].id
-      : institutions.some((i) => i.id === institutionPick)
-      ? institutionPick
-      : "";
+  // "" = All institutions (the default, and the fallback for a stale saved value).
+  const institutionFilter = institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+  // The only institution, for the dialogs: with "All" selected they still preselect it.
+  const dialogInstitutionId = institutionFilter || (institutions.length === 1 ? institutions[0].id : "");
   const showInstitution = !institutionFilter && institutions.length > 1;
   // Batch id -> institution name, so a batch-scoped module can say which institution its batch belongs to.
   const batchInstitution = useMemo(() => {
@@ -708,8 +705,8 @@ export function ModulesPage() {
                 setScopePick(ALL_SCOPES);
                 setPage(1);
               }}
-              placeholder={institutions.length > 1 ? "All institutions" : "Institution"}
-              options={[...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []), ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
+              placeholder="All institutions"
+              options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
           </div>
@@ -957,7 +954,7 @@ export function ModulesPage() {
       <RowActionDialogs
         state={rowAction}
         scopeBatchId={scopeFilter === ALL_SCOPES ? "" : scopeFilter}
-        institutionId={institutionFilter}
+        institutionId={dialogInstitutionId}
         onClose={() => setRowAction(null)}
       />
     </div>

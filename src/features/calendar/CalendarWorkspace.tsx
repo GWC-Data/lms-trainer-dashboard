@@ -88,24 +88,14 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const [motion, setMotion] = useState<"" | "next" | "prev" | "fade">("");
 
   // ---- Scope filters (shared, cached by the API layer) ----------------------------------------------------------
-  const defaulted = useRef(false);
   const loadFilters = useCallback(() => {
     setFiltersState("loading");
     getTrainerFiltersApi()
       .then((res) => {
         setCourses(res.courses);
         setBatches(res.batches);
-        // Every assigned batch is listed (ended and completed ones included, so history stays reachable). When there
-        // is only one institution, and then only one course, select it for the trainer, once.
-        if (!defaulted.current) {
-          defaulted.current = true;
-          const institutions = [...new Set(res.batches.map((b) => b.institutionId).filter(Boolean) as string[])];
-          if (institutions.length === 1) {
-            setInstitutionId(institutions[0]);
-            const ids = [...new Set(res.batches.map((b) => String(b.courseId ?? "")).filter(Boolean))];
-            if (ids.length === 1) setCourseId(ids[0]);
-          }
-        }
+        // Every assigned batch is listed (ended and completed ones included, so history stays reachable). Nothing is
+        // pre-selected: institution, course and batch all start on "All" and the trainer narrows down from there.
         setFiltersState("ready");
       })
       .catch(() => setFiltersState("error"));

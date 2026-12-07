@@ -9,8 +9,8 @@ export const ALL = "";
 
 /**
  * The trainer's authorised batches (shared 60 s cache with the other trainer pages) driving Institution -> Course ->
- * Batch filters. Every assigned batch counts, ended and completed ones included. A lone institution is selected for the
- * trainer; with several, "All institutions" spans every authorised one. Stale selections fall back to "all".
+ * Batch filters. Every assigned batch counts, ended and completed ones included. Nothing is pre-selected: "All" is the
+ * default for institution, course and batch, and stale selections fall back to "all".
  */
 export function useBatchScope(initial?: { institutionId?: string; courseId?: string; batchId?: string }) {
   const [batches, setBatches] = useState<Row[]>([]);
@@ -50,7 +50,7 @@ export function useBatchScope(initial?: { institutionId?: string; courseId?: str
         .sort((x, y) => x.name.localeCompare(y.name)),
     [batches]
   );
-  const effectiveInstitution = institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionId) ? institutionId : ALL;
+  const effectiveInstitution = institutions.some((i) => i.id === institutionId) ? institutionId : ALL;
 
   const inInstitution = useMemo(
     () => (effectiveInstitution ? batches.filter((b) => String(b.institutionId) === effectiveInstitution) : batches),

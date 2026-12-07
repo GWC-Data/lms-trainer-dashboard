@@ -171,9 +171,9 @@ export default function MaterialsPage() {
         .sort((x, y) => x.name.localeCompare(y.name)),
     [batches]
   );
-  // "" = All institutions (default with 2+, also the fallback for a stale saved value); one institution is always selected.
+  // "" = All institutions (the default, also the fallback for a stale saved value).
   const institutionFilter =
-    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+    institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   const showInstitution = !institutionFilter && institutions.length > 1;
   const courseOptions = useMemo(
     () =>
@@ -485,7 +485,7 @@ export default function MaterialsPage() {
                   setCoursePick("");
                 }}
                 placeholder="All institutions"
-                options={[...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []), ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
+                options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               />
             </div>
           )}
