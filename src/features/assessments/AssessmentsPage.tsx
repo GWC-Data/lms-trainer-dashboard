@@ -884,13 +884,13 @@ export default function AssessmentsPage({
                   <span>Manage questions</span>
                 </DropdownMenuItem>
 
-                {showSubmissions && (
+                {!isQuiz && showSubmissions && (
                   <DropdownMenuItem
                     className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
                     onSelect={() => openSubmissions(row)}
                   >
                     <FileCheck2 className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                    <span>{isQuiz ? "View submissions" : "Submissions"} ({num(row.submissionCount)})</span>
+                    <span>Submissions ({num(row.submissionCount)})</span>
                   </DropdownMenuItem>
                 )}
 

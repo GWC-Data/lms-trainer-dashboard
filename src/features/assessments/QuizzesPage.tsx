@@ -66,7 +66,7 @@ function QuizzesTabs() {
           <AssessmentsPage
             kind="QUIZ"
             embedded
-            // A row (or "…" -> View submissions) opens the Submissions tab already filtered to that quiz.
+            // A row click opens the Submissions tab already filtered to that quiz.
             onViewSubmissions={(row) =>
               url.set({ tab: "submissions", quizId: String(row.id), institutionId: undefined, courseId: undefined, batchId: undefined, status: undefined, q: undefined })
             }
