@@ -490,6 +490,7 @@ export default function TraineesPage() {
       {
         colId: "overallProgressPct",
         headerName: "Progress",
+        headerTooltip: "Based on learning material completion",
         width: 110,
         minWidth: 110,
         maxWidth: 110,
