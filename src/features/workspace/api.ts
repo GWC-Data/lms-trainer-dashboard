@@ -67,9 +67,13 @@ export async function uploadMultipart(
   path: string,
   formData: FormData,
   onProgress?: (percent: number) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  method: 'post' | 'put' = 'post'
 ) {
-  const response = await api.post<Envelope<Row>>(path, formData, {
+  const response = await api.request<Envelope<Row>>({
+    method,
+    url: path,
+    data: formData,
     headers: { 'Content-Type': undefined },
     signal,
     onUploadProgress: onProgress
