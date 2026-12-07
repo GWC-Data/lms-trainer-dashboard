@@ -30,7 +30,9 @@ interface Entry {
 export function InAppRegister({
   batchId,
   sessionDate,
-  disabled,
+  missing,
+  taken,
+  onValidate,
   submitting,
   submitError,
   errorMessage,
@@ -39,8 +41,12 @@ export function InAppRegister({
 }: {
   batchId: string;
   sessionDate: string;
-  /** True until the batch, date and times are valid and the day is known to be free. */
-  disabled: boolean;
+  /** What is still to be chosen before the roster can load ("Select a batch"); empty when it can. */
+  missing: string;
+  /** Attendance is already taken for this batch and day: the page shows its banner, so this card stays out of the way. */
+  taken: boolean;
+  /** Called on Submit: checks the start / end time (shows inline errors under them) and returns true when they are fine. */
+  onValidate: () => boolean;
   submitting: boolean;
   submitError: string;
   errorMessage: (cause: unknown, fallback?: string) => string;
@@ -55,6 +61,7 @@ export function InAppRegister({
   const [search, setSearch] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const disabled = Boolean(missing) || taken;
   const key = `${batchId}|${sessionDate}`;
   useEffect(() => {
     setRoster(null);
@@ -96,6 +103,7 @@ export function InAppRegister({
   }, [trainees, entries]);
 
   const remarksTooLong = trainees.some((t) => (entries[t.enrollmentId]?.remarks.length ?? 0) > REMARKS_MAX);
+  // Times are only needed to submit, so the button stays enabled and the click explains what is missing.
   const canSubmit = !disabled && !submitting && trainees.length > 0 && !remarksTooLong;
 
   const setEntry = (id: string, patch: Partial<Entry>) => setEntries((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
@@ -103,12 +111,14 @@ export function InAppRegister({
 
   const summaryText = REGISTER_STATUSES.map((s) => `${counts[s]} ${ATTENDANCE_STATUS_STYLES[s as AttendanceStatusKey].label}`).join(" · ");
 
-  if (disabled) {
+  if (taken) return null;
+
+  if (missing) {
     return (
       <section aria-label="Mark in app" className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
         <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Mark in app</h2>
         <p className="mt-1 text-[12.5px] text-[#64748B]">
-          Choose the institution, batch, date and times (and make sure attendance is not already taken for that day) to load the trainee roster.
+          {missing} to load the trainee roster.
         </p>
       </section>
     );
@@ -146,9 +156,14 @@ export function InAppRegister({
 
       {loading ? (
         <div className="space-y-2 p-4" role="status" aria-label="Loading roster">
-          <Skeleton className="h-10 w-full rounded-[6px]" />
-          <Skeleton className="h-10 w-full rounded-[6px]" />
-          <Skeleton className="h-10 w-full rounded-[6px]" />
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3">
+              <Skeleton className="h-9 w-[130px] rounded-[6px]" />
+              <Skeleton className="h-9 w-[22%] rounded-[6px]" />
+              <Skeleton className="h-9 w-[260px] rounded-[6px]" />
+              <Skeleton className="h-9 flex-1 rounded-[6px]" />
+            </div>
+          ))}
         </div>
       ) : loadError ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-4 text-[13px] text-red-700">
@@ -246,7 +261,10 @@ export function InAppRegister({
                 <p className="mt-0.5 text-[12px] text-[#64748B]">Remarks may be visible to trainees. The session is closed after submission.</p>
               )}
             </div>
-            <Button type="button" onClick={() => setConfirmOpen(true)} disabled={!canSubmit} isLoading={submitting} className="h-9 shrink-0 px-4 text-[13px] font-medium">
+            <Button type="button" onClick={() => {
+                if (onValidate()) setConfirmOpen(true);
+              }}
+              disabled={!canSubmit} isLoading={submitting} className="h-9 shrink-0 px-4 text-[13px] font-medium">
               {submitting ? "Submitting…" : "Submit attendance"}
             </Button>
           </div>

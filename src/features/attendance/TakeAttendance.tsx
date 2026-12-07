@@ -170,7 +170,19 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
 
   const timesFilled = Boolean(startTime && endTime);
   const timesValid = timesFilled && minutes(endTime) > minutes(startTime);
-  const formValid = Boolean(effectiveBatchId && effectiveDate && timesValid);
+  // Batch + date are enough to load the roster and download the template; the times are only needed to submit / upload.
+  const scopeValid = Boolean(effectiveBatchId && effectiveDate);
+  const formValid = Boolean(scopeValid && timesValid);
+  const [timesAttempted, setTimesAttempted] = useState(false);
+  const startError = timesAttempted && !startTime ? "Enter start time" : "";
+  const endError = timesAttempted && !endTime ? "Enter end time" : timesFilled && !timesValid ? "End time must be later than start time" : "";
+  /** Used by Submit / Choose file: shows the inline time errors, focuses the first bad field, and says whether the times are fine. */
+  const requireTimes = (): boolean => {
+    if (timesValid) return true;
+    setTimesAttempted(true);
+    window.setTimeout(() => document.getElementById(!startTime ? "att-start" : "att-end")?.focus(), 0);
+    return false;
+  };
 
   // ---- upload / preview / submit state -------------------------------------------------------------------
   const [file, setFile] = useState<File | null>(null);
@@ -317,7 +329,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   };
 
   const download = async () => {
-    if (!formValid || downloading || takenBlocked) return;
+    if (!scopeValid || downloading || takenBlocked) return;
     setDownloading(true);
     try {
       await downloadAttendanceTemplate(
@@ -459,7 +471,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   };
 
   const submitInApp = async (entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>) => {
-    if (!formValid || takenBlocked) return;
+    if (!formValid || alreadyTaken) return;
     await runSubmit(() =>
       submitInAppAttendance({ batchId: effectiveBatchId, sessionDate: effectiveDate, startTime, endTime, entries })
     );
@@ -534,6 +546,15 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     );
   }
 
+  const rosterMissing = [
+    !effectiveInstitutionId ? "an institution" : "",
+    !effectiveBatchId ? "a batch" : "",
+    effectiveBatchId && notStarted ? "" : !effectiveDate ? "a date" : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  const rosterMissingText = notStarted ? "This batch has not started yet" : rosterMissing ? `Select ${rosterMissing}` : "";
+
   const disabledReason = !effectiveInstitutionId
     ? "Select an institution"
     : !effectiveBatchId
@@ -606,7 +627,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             <label htmlFor="att-start" className={labelClass}>
               Start time
             </label>
-            <SegmentedTimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} />
+            <SegmentedTimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} invalid={Boolean(startError)} />
+            {startError && (
+              <p id="att-start-error" role="alert" className="mt-1 text-[12px] text-destructive">
+                {startError}
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor="att-end" className={labelClass}>
@@ -617,19 +643,19 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
               label="End time"
               value={endTime}
               onChange={setEndTime}
-              invalid={timesFilled && !timesValid}
+              invalid={Boolean(endError)}
             />
+            {endError && (
+              <p id="att-end-error" role="alert" className="mt-1 text-[12px] text-destructive">
+                {endError}
+              </p>
+            )}
           </div>
         </div>
 
         {notStarted && (
           <p role="status" className="mt-3 text-[12.5px] text-amber-700">
             This batch has not started yet (starts {formatDateOnly(batchStart)}). Attendance can be taken from that date.
-          </p>
-        )}
-        {timesFilled && !timesValid && (
-          <p role="alert" className="mt-3 text-[12.5px] text-destructive">
-            End time must be later than start time. Overnight sessions are not supported.
           </p>
         )}
         {batch && !notStarted && (
@@ -704,7 +730,9 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         <InAppRegister
           batchId={effectiveBatchId}
           sessionDate={effectiveDate}
-          disabled={!formValid || takenBlocked}
+          missing={rosterMissingText}
+          taken={alreadyTaken}
+          onValidate={requireTimes}
           submitting={submitting}
           submitError={submitError}
           errorMessage={attendanceErrorMessage}
@@ -732,7 +760,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
               type="button"
               variant="outline"
               onClick={download}
-              disabled={!formValid || downloading || takenBlocked}
+              disabled={!scopeValid || downloading || takenBlocked}
               isLoading={downloading}
               className="mt-3 h-9 px-3.5 text-[13px] font-medium"
             >
@@ -784,15 +812,17 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={!formValid || previewing || takenBlocked}
+                onClick={() => {
+                  if (requireTimes()) fileInputRef.current?.click();
+                }}
+                disabled={!scopeValid || previewing || takenBlocked}
                 className="mt-3 h-9 px-3.5 text-[13px] font-medium"
               >
                 <UploadCloud className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Choose file
               </Button>
             )}
-            {!formValid && disabledReason && <p className="mt-2 text-[12px] text-[#64748B]">{disabledReason} to enable upload.</p>}
+            {!scopeValid && disabledReason && <p className="mt-2 text-[12px] text-[#64748B]">{disabledReason} to enable upload.</p>}
           </div>
         </div>
 
