@@ -201,8 +201,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const requestSeq = useRef(0);
   // Attendance already recorded for the chosen batch + date, looked up from the existing sessions API
   // (GET /attendance/sessions?batchId&date&limit=50) as soon as both are chosen, before any time is entered.
-  // A CLOSED session, or any non-cancelled session with marked records, counts as taken; a scheduled OPEN session
-  // with nothing marked does not. `date` is the IST calendar day the picker shows and the server filters on the
+  // Any non-cancelled session with marked records counts as taken; a session with nothing marked does not, even when
+  // it is CLOSED (its marked trainees were deleted, which removes their records but leaves the session closed). `date` is the IST calendar day the picker shows and the server filters on the
   // date column, so the response is never compared client-side. The answer is keyed to the batch + date it was
   // fetched for, and a failed lookup is its own state: it is shown, never treated as "not taken".
   const [taken, setTaken] = useState<{ key: string; state: "taken" | "free" | "error" } | null>(null);
@@ -253,14 +253,14 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         if (!current) return;
         const isTaken = (res.data?.data ?? []).some((s) => {
           const status = String(s.status ?? "").toUpperCase();
-          return !s.cancelledAt && status !== "CANCELLED" && (status === "CLOSED" || Number(s.markedCount ?? 0) > 0);
+          return !s.cancelledAt && status !== "CANCELLED" && Number(s.markedCount ?? 0) > 0;
         });
         setTaken({ key: takenKey, state: isTaken ? "taken" : "free" });
         if (isTaken) return;
-        // A scheduled OPEN session for this batch + day: the register records into it, so start from its times
+        // An empty session (OPEN, or CLOSED with its records gone) for this batch + day: the register records into it, so start from its times
         // (still editable; empty fields only, so nothing the trainer already typed is overwritten).
         const scheduled = (res.data?.data ?? []).find(
-          (s) => !s.cancelledAt && String(s.status ?? "").toUpperCase() === "OPEN" && s.startTime && s.endTime
+          (s) => !s.cancelledAt && ["OPEN", "CLOSED"].includes(String(s.status ?? "").toUpperCase()) && s.startTime && s.endTime
         );
         if (!scheduled) return;
         const start = String(scheduled.startTime).slice(0, 5);
