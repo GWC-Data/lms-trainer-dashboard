@@ -43,13 +43,17 @@ export function MarksUploadDialog({
   hasEligibleTrainees,
   onSaved,
   onMissing,
+  silent = false,
 }: {
   open: boolean;
   onClose: () => void;
   assignmentId: string;
   hasEligibleTrainees: boolean;
-  onSaved: () => void;
+  /** Called after a successful save with the number of trainees updated. */
+  onSaved: (saved: number) => void;
   onMissing?: () => void;
+  /** The caller shows its own confirmation (e.g. a toast), so the dialog skips its "Marks saved" alert. */
+  silent?: boolean;
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [file, setFile] = useState<File | null>(null);
@@ -119,8 +123,9 @@ export function MarksUploadDialog({
     try {
       const result = await saveMarks(assignmentId, preview.entries, "EXCEL");
       setConfirmPartialOpen(false);
-      onSaved();
+      onSaved(result.saved);
       onClose();
+      if (silent) return;
       await waitForBodyPointerEvents();
       void fireThemeAlert({
         title: "Marks saved",

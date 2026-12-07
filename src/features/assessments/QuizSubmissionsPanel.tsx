@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ScopeFilters } from "@/features/projects/ScopeFilters";
 import { ALL, useBatchScope } from "@/features/projects/useBatchScope";
 import { formatSubmittedAt } from "@/features/projects/format";
+import { DateTimeCell } from "@/features/projects/DateTimeCell";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { listAll } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
@@ -224,11 +225,11 @@ export function QuizSubmissionsPanel() {
     },
     {
       key: "submittedAt",
-      header: "Submitted",
-      minWidth: 150,
-      flex: 1,
+      header: "Submitted on",
+      minWidth: 124,
+      flex: 0.9,
       tooltipValue: (r) => (r.submittedAt ? formatSubmittedAt(r.submittedAt) : ""),
-      cell: (r) => <span className="whitespace-nowrap text-[13px] tabular-nums text-[#64748B]">{r.submittedAt ? formatSubmittedAt(r.submittedAt) : "—"}</span>,
+      cell: (r) => <DateTimeCell value={r.submittedAt} />,
     },
   ];
 

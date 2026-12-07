@@ -33,6 +33,7 @@ import { AssignedProjectsPanel } from "./AssignedProjectsPanel";
 import { ScopeFilters } from "./ScopeFilters";
 import { ALL, useBatchScope } from "./useBatchScope";
 import { formatSubmittedAt } from "./format";
+import { DateTimeCell } from "./DateTimeCell";
 
 /**
  * Trainer Projects. Two tabs: "Assigned projects" (what the trainer asked batches to build, with progress) and
@@ -263,10 +264,10 @@ function SubmissionsPanel() {
     {
       key: "createdAt",
       header: "Submitted on",
-      minWidth: 150,
-      flex: 1,
+      minWidth: 124,
+      flex: 0.9,
       tooltipValue: (r) => formatSubmittedAt(r.createdAt),
-      cell: (r) => <span className="whitespace-nowrap text-[13px] tabular-nums text-[#64748B]">{formatSubmittedAt(r.createdAt)}</span>,
+      cell: (r) => <DateTimeCell value={r.createdAt} />,
     },
   ];
 

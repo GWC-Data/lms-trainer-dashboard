@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, RefreshCw, SearchX } from "lucide-react";
+import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet, RefreshCw, SearchX } from "lucide-react";
+import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
@@ -12,8 +13,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ScopeFilters } from "@/features/projects/ScopeFilters";
 import { ALL, useBatchScope } from "@/features/projects/useBatchScope";
 import { formatSubmittedAt } from "@/features/projects/format";
+import { DateTimeCell } from "@/features/projects/DateTimeCell";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { listAll } from "@/features/workspace/api";
+import { downloadAuthenticatedFile, listAll } from "@/features/workspace/api";
+import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
+import { useAppSelector } from "@/store/hooks";
+import { marksTemplatePath } from "@/services/api/assignmentsApi";
+import { AssignmentPickerDialog } from "./AssignmentPickerDialog";
+import { MarksUploadDialog } from "./MarksUploadDialog";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { useUrlParams } from "@/lib/useUrlParams";
 import { listAssignmentMarks, type AssignmentMarkRow, type AssignmentMarksSummary } from "@/services/api/assessmentOverviewApi";
@@ -43,7 +50,13 @@ export function AssignmentMarksPanel() {
   const [status, setStatus] = useState(url.get("status"));
   const [searchInput, setSearchInput] = useState(url.get("q"));
   const [term, setTerm] = useState(url.get("q"));
-  const [options, setOptions] = useState<Array<{ id: string; title: string }>>([]);
+  const [options, setOptions] = useState<Array<{ id: string; title: string; batchName: string; batchStatus: string }>>([]);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const canEvaluate = (useAppSelector((state) => state.auth.user?.permissions) ?? []).includes("assessment:evaluate");
+  // Upload / template flow: "choose" is the picker (shown when no assignment is selected), then the dialog or the download.
+  const [picker, setPicker] = useState<null | "upload" | "template">(null);
+  const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [size, setSize] = useState(10);
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [tick, setTick] = useState(0);
@@ -64,15 +77,24 @@ export function AssignmentMarksPanel() {
   useEffect(() => {
     if (batchesState === "loading") return;
     let cancelled = false;
+    setOptionsLoading(true);
     listAll("/assignments", {
       ...(effectiveInstitution ? { institutionId: effectiveInstitution } : {}),
       ...(effectiveCourse ? { courseId: effectiveCourse } : {}),
       ...(effectiveBatch ? { batchId: effectiveBatch } : {}),
     })
       .then((list) => {
-        if (!cancelled) setOptions(list.filter((a) => a.status !== "DRAFT").map((a) => ({ id: String(a.id), title: String(a.title ?? "Assignment") })));
+        if (!cancelled)
+          setOptions(
+            list
+              .filter((a) => a.status !== "DRAFT")
+              .map((a) => ({ id: String(a.id), title: String(a.title ?? "Assignment"), batchName: String(a.batchName ?? ""), batchStatus: String(a.batchStatus ?? "") }))
+          );
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setOptionsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -138,6 +160,36 @@ export function AssignmentMarksPanel() {
     setTerm("");
   };
   const scopeReady = batchesState === "ready";
+  // Marks can be entered only for published assignments on active or planned batches (the picker lists only those).
+  const uploadable = options.filter((a) => a.batchStatus === "ACTIVE" || a.batchStatus === "PLANNED");
+  const selectedUploadable = effectiveAssignment ? uploadable.find((a) => a.id === effectiveAssignment) : undefined;
+  const selectedBlocked = Boolean(effectiveAssignment) && !selectedUploadable;
+  const blockedHint = "Marks can be uploaded only for published assignments on active or planned batches.";
+  const downloadTemplate = async (id: string) => {
+    if (downloadingTemplate) return;
+    setDownloadingTemplate(true);
+    try {
+      await downloadAuthenticatedFile(marksTemplatePath(id), "Marks_template.xlsx");
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "The template could not be generated."));
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+  const start = (mode: "upload" | "template") => {
+    if (selectedUploadable) {
+      if (mode === "upload") setUploadFor(selectedUploadable.id);
+      else void downloadTemplate(selectedUploadable.id);
+    } else setPicker(mode);
+  };
+  const picked = async (id: string) => {
+    const mode = picker;
+    setPicker(null);
+    // Let the picker finish closing before the next dialog opens (Radix restores body pointer events on close).
+    await waitForBodyPointerEvents();
+    if (mode === "upload") setUploadFor(id);
+    else if (mode === "template") void downloadTemplate(id);
+  };
   const open = (r: AssignmentMarkRow, event?: MouseEvent | KeyboardEvent) => {
     if (event && (event.ctrlKey || event.metaKey)) window.open(marksHref(r), "_blank", "noopener");
     else router.push(marksHref(r));
@@ -209,10 +261,10 @@ export function AssignmentMarksPanel() {
     {
       key: "evaluatedAt",
       header: "Updated on",
-      minWidth: 150,
-      flex: 1,
+      minWidth: 124,
+      flex: 0.9,
       tooltipValue: (r) => (r.evaluatedAt ? formatSubmittedAt(r.evaluatedAt) : ""),
-      cell: (r) => <span className="whitespace-nowrap text-[13px] tabular-nums text-[#64748B]">{r.evaluatedAt ? formatSubmittedAt(r.evaluatedAt) : "—"}</span>,
+      cell: (r) => <DateTimeCell value={r.evaluatedAt} />,
     },
   ];
 
@@ -249,7 +301,33 @@ export function AssignmentMarksPanel() {
         <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
       </div>
 
-      <div className="justify-self-end lg:shrink-0">
+      <div className="flex items-center justify-self-end gap-2 lg:shrink-0">
+        {canEvaluate && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 rounded-[6px] px-3 text-[13px]"
+              onClick={() => start("template")}
+              disabled={selectedBlocked || downloadingTemplate}
+              title={selectedBlocked ? blockedHint : undefined}
+            >
+              <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              <span className="max-sm:sr-only">Download template</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-9 rounded-[6px] px-3 text-[13px]"
+              onClick={() => start("upload")}
+              disabled={selectedBlocked}
+              title={selectedBlocked ? blockedHint : undefined}
+            >
+              <FileSpreadsheet className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              <span className="max-sm:sr-only">Upload marks</span>
+            </Button>
+          </>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -272,6 +350,32 @@ export function AssignmentMarksPanel() {
 
   return (
     <div className="min-w-0 space-y-4">
+      <AssignmentPickerDialog
+        open={picker !== null}
+        onClose={() => setPicker(null)}
+        items={uploadable}
+        loading={optionsLoading}
+        onPick={(id) => void picked(id)}
+        description={
+          picker === "template"
+            ? "Pick the assignment to download the marks template for."
+            : "Pick the assignment to upload marks for. Only published assignments on active or planned batches in the current filters are listed."
+        }
+      />
+      {(
+        <MarksUploadDialog
+          open={uploadFor !== null}
+          silent
+          onClose={() => setUploadFor(null)}
+          assignmentId={uploadFor ?? ""}
+          hasEligibleTrainees
+          onSaved={(saved) => {
+            setTick((n) => n + 1);
+            toast.success(`Marks saved for ${saved} trainee${saved === 1 ? "" : "s"}`);
+          }}
+          onMissing={() => setTick((n) => n + 1)}
+        />
+      )}
       <ReportKpiStrip
         className="sm:gap-4"
         loading={loading && !summary}
