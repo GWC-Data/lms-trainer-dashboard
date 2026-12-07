@@ -1,11 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AlertCircle, AlertTriangle, CalendarDays, Clock3, Info, Link2, Lock, MapPin } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, AlertTriangle, ArrowLeft, Clock3, Info, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { FormCard } from "@/components/forms/FormCard";
 import { FormField } from "@/components/forms/FormField";
-import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/Input";
@@ -14,9 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
-import { useElementWidth } from "@/hooks/useElementWidth";
 import { emitDataChanged } from "@/lib/dataEvents";
-import { cn } from "@/lib/utils";
+import { cleanDisplayString, cn } from "@/lib/utils";
 import {
   createCalendarSessionsApi,
   errorDetails,
@@ -83,39 +81,50 @@ function useFormNavigation(backPath: string) {
 
 function Shell({
   title,
+  subtitle = "Schedule a teaching session for your assigned batches.",
+  backHref = CALENDAR_PATH,
+  backLabel = "Back to calendar",
   onBack,
-  actions,
   children,
 }: {
   title: string;
+  subtitle?: string;
+  backHref?: string;
+  backLabel?: string;
   onBack: () => void;
-  actions?: ReactNode;
   children: ReactNode;
 }) {
-  // Normal-flow header (not sticky), so it can never overlap the content below it while the page scrolls.
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
-      <FormPageHeader
-        plain
-        sticky={false}
-        backHref={CALENDAR_PATH}
-        backLabel="Back to calendar"
-        title={title}
-        subtitle=""
-        onBack={onBack}
-        actions={actions}
-      />
+    <div className="flex w-full min-w-0 flex-col gap-5">
+      <header className="flex items-start gap-2.5">
+        <Link
+          href={backHref}
+          aria-label={backLabel}
+          title={backLabel}
+          onClick={(event) => {
+            event.preventDefault();
+            onBack();
+          }}
+          className="-ml-1.5 mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[#64748B] transition-[color,background-color,transform] duration-150 hover:bg-black/[0.04] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        </Link>
+        <div className="min-w-0">
+          <h1 className="min-w-0 break-words text-[24px] font-semibold leading-8 tracking-[-0.015em] text-[#0F172A]">
+            {title}
+          </h1>
+          {subtitle && <p className="mt-0.5 text-[13px] leading-5 text-[#64748B]">{subtitle}</p>}
+        </div>
+      </header>
       {children}
     </div>
   );
 }
 
-const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce:active:translate-y-0";
 const primaryDisabled =
   "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100";
-const controlCls = "h-[38px] rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
-/** Same 38px height for the shared pickers (they default to 36px elsewhere in the app). */
-const pickerCls = "h-[38px]";
+const controlCls = "h-10 rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
+const pickerCls = "h-10";
 
 function ErrorBanner({ message, details }: { message: string; details: string[] }) {
   return (
@@ -144,49 +153,59 @@ const durationMinutes = (start: string, end: string): number | null => {
   return s !== null && e !== null && e > s ? e - s : null;
 };
 
-/** "5 hours", "1 hour 30 min", "45 min". */
-const formatDuration = (minutes: number): string => {
+/** "1 hour 30 minutes", "1 hour", "45 minutes". */
+const formatDurationLong = (minutes: number): string => {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   const hours = h ? `${h} ${h === 1 ? "hour" : "hours"}` : "";
-  const mins = m ? `${m} min` : "";
+  const mins = m ? `${m} ${m === 1 ? "minute" : "minutes"}` : "";
   return [hours, mins].filter(Boolean).join(" ");
 };
 
-function SectionHeading({ id, icon: Icon, children }: { id: string; icon?: typeof CalendarDays; children: ReactNode }) {
-  return (
-    <h2 id={id} className="flex items-center gap-2 text-[16px] font-semibold leading-6 text-[#0F172A]">
-      {Icon && <Icon className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />}
-      {children}
-    </h2>
-  );
-}
+/** "1h 30m", "2h", "45m". */
+const formatDurationCompact = (minutes: number): string => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h ? `${h}h` : "", m ? `${m}m` : ""].filter(Boolean).join(" ");
+};
 
-/**
- * The scheduling form as ONE card with three divided sections (details, schedule, location), shared by create and edit.
- * `wide` is true when the card is wide enough for date, start and end on one row.
- */
-function SchedulingCard({
+/** Left main card: 3 divided sections — Academic scope, Session information, Date & time. */
+function MainSessionCard({
+  scopeContent,
   values,
   errors,
   set,
   scheduleLocked,
   minDate,
-  wide,
 }: {
+  scopeContent: ReactNode;
   values: Values;
   errors: Errors;
   set: <K extends keyof Values>(key: K) => (value: Values[K]) => void;
   scheduleLocked: boolean;
   minDate?: string;
-  wide: boolean;
 }) {
   const minutes = durationMinutes(values.startTime, values.endTime);
   return (
     <div className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 max-sm:p-4">
-      {/* 1. Session details */}
-      <section aria-labelledby="s-sec-details" className="space-y-3.5">
-        <SectionHeading id="s-sec-details">Session details</SectionHeading>
+      {/* 1. Academic scope */}
+      <section aria-labelledby="s-sec-scope">
+        <div className="mb-3.5">
+          <h2 id="s-sec-scope" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+            Academic scope
+          </h2>
+          <p className="mt-0.5 text-[13px] leading-5 text-[#64748B]">
+            Choose who will attend this session.
+          </p>
+        </div>
+        {scopeContent}
+      </section>
+
+      {/* 2. Session information */}
+      <section aria-labelledby="s-sec-details" className="mt-5 space-y-3.5 border-t border-[#E5E7EB] pt-5">
+        <h2 id="s-sec-details" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+          Session information
+        </h2>
         <FormField id="s-title" label="Session title" required error={errors.title}>
           {(p) => (
             <Input
@@ -202,53 +221,51 @@ function SchedulingCard({
             />
           )}
         </FormField>
-        <FormField id="s-desc" label="Topic or description" optional error={errors.description}>
+        <FormField id="s-desc" label="Description" optional error={errors.description}>
           {(p) => (
             <Textarea
               id={p.id}
               aria-describedby={p.describedBy}
               aria-invalid={p.invalid}
               error={p.invalid}
-              rows={3}
+              rows={2}
               maxLength={2000}
               placeholder="What will this session cover?"
               value={values.description}
               onChange={(e) => set("description")(e.target.value)}
-              className="h-20 min-h-[72px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
+              className="min-h-[68px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
             />
           )}
         </FormField>
       </section>
 
-      {/* 2. Schedule */}
-      <section aria-labelledby="s-sec-when" className="mt-5 space-y-3.5 border-t border-[#F1F5F9] pt-5">
-        <SectionHeading id="s-sec-when" icon={CalendarDays}>
-          Schedule
-        </SectionHeading>
+      {/* 3. Date & time */}
+      <section aria-labelledby="s-sec-when" className="mt-5 space-y-3.5 border-t border-[#E5E7EB] pt-5">
+        <h2 id="s-sec-when" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+          Date &amp; time
+        </h2>
         {scheduleLocked && (
           <p className="flex items-start gap-2 rounded-[6px] bg-[#F1F5F9] px-2.5 py-2 text-[12px] leading-5 text-[#475569]">
             <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             Attendance has been finalised, so the date and time are locked. You can still update the other details.
           </p>
         )}
-        <div className={cn("grid gap-3", wide ? "grid-cols-3" : "grid-cols-1 min-[420px]:grid-cols-2")}>
-          <div className={cn("min-w-0", !wide && "min-[420px]:col-span-2")}>
-            <FormField id="s-date" label="Session date" required error={errors.sessionDate}>
-              {(p) => (
-                <DatePicker
-                  id={p.id}
-                  describedBy={p.describedBy}
-                  invalid={p.invalid}
-                  disabled={scheduleLocked}
-                  value={values.sessionDate}
-                  min={minDate}
-                  placeholder="Select a date"
-                  onChange={set("sessionDate")}
-                  className={pickerCls}
-                />
-              )}
-            </FormField>
-          </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <FormField id="s-date" label="Session date" required error={errors.sessionDate}>
+            {(p) => (
+              <DatePicker
+                id={p.id}
+                describedBy={p.describedBy}
+                invalid={p.invalid}
+                disabled={scheduleLocked}
+                value={values.sessionDate}
+                min={minDate}
+                placeholder="Select a date"
+                onChange={set("sessionDate")}
+                className={pickerCls}
+              />
+            )}
+          </FormField>
           <FormField id="s-start" label="Start time" required error={errors.startTime}>
             {(p) => (
               <TimeInput
@@ -279,72 +296,110 @@ function SchedulingCard({
           </FormField>
         </div>
         {minutes !== null && (
-          <p className="flex items-center gap-1.5 text-[12px] leading-4 text-[#64748B]" aria-live="polite">
-            <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-            Session duration: {formatDuration(minutes)}
+          <p
+            className="flex items-center gap-2 rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#475569]"
+            aria-live="polite"
+          >
+            <Clock3 className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+            <span>Session duration: {formatDurationLong(minutes)}</span>
           </p>
         )}
       </section>
-
-      {/* 3. Session location */}
-      <section aria-labelledby="s-sec-where" className="mt-5 space-y-3.5 border-t border-[#F1F5F9] pt-5">
-        <SectionHeading id="s-sec-where" icon={MapPin}>
-          Session location
-        </SectionHeading>
-        <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
-          <FormField id="s-venue" label="Venue" optional error={errors.venue}>
-            {(p) => (
-              <Input
-                id={p.id}
-                aria-describedby={p.describedBy}
-                aria-invalid={p.invalid}
-                error={p.invalid}
-                maxLength={300}
-                placeholder="Room, lab or location"
-                value={values.venue}
-                onChange={(e) => set("venue")(e.target.value)}
-                className={`${controlCls} min-w-0 truncate`}
-              />
-            )}
-          </FormField>
-          <FormField id="s-link" label="Meeting link" optional error={errors.meetingLink}>
-            {(p) => (
-              <div className="relative">
-                <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" aria-hidden="true" />
-                <Input
-                  id={p.id}
-                  aria-describedby={p.describedBy}
-                  aria-invalid={p.invalid}
-                  error={p.invalid}
-                  type="url"
-                  inputMode="url"
-                  maxLength={500}
-                  placeholder="https://…"
-                  value={values.meetingLink}
-                  onChange={(e) => set("meetingLink")(e.target.value)}
-                  className={`${controlCls} min-w-0 truncate pl-9`}
-                />
-              </div>
-            )}
-          </FormField>
-        </div>
-      </section>
     </div>
+  );
+}
+
+/** Right column card 2: Venue & Meeting link. */
+function LocationCard({
+  values,
+  errors,
+  set,
+}: {
+  values: Values;
+  errors: Errors;
+  set: <K extends keyof Values>(key: K) => (value: Values[K]) => void;
+}) {
+  return (
+    <section
+      aria-labelledby="s-sec-where"
+      className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 [animation-delay:60ms] max-sm:p-4"
+    >
+      <h2 id="s-sec-where" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
+        Location &amp; meeting
+      </h2>
+      <p className="mt-0.5 text-[13px] leading-5 text-[#64748B]">
+        Optional session access details
+      </p>
+      <div className="mt-3.5 space-y-3">
+        <div>
+          <Input
+            id="s-venue"
+            aria-label="Venue"
+            aria-invalid={Boolean(errors.venue)}
+            error={Boolean(errors.venue)}
+            maxLength={300}
+            placeholder="Room, lab or location"
+            value={values.venue}
+            onChange={(e) => set("venue")(e.target.value)}
+            className={`${controlCls} min-w-0`}
+          />
+          {errors.venue && (
+            <p role="alert" className="mt-1 text-[12px] text-destructive">
+              {errors.venue}
+            </p>
+          )}
+        </div>
+        <div>
+          <Input
+            id="s-link"
+            aria-label="Meeting link"
+            aria-invalid={Boolean(errors.meetingLink)}
+            error={Boolean(errors.meetingLink)}
+            type="url"
+            inputMode="url"
+            maxLength={500}
+            placeholder="Meeting link"
+            value={values.meetingLink}
+            onChange={(e) => set("meetingLink")(e.target.value)}
+            className={`${controlCls} min-w-0`}
+          />
+          {errors.meetingLink && (
+            <p role="alert" className="mt-1 text-[12px] text-destructive">
+              {errors.meetingLink}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
-/** Compact live summary of the form. Reads the current form state only; no request, no hardcoded values. */
-function SessionPreview({
+/** Right column card 1: Session summary + primary submit & Cancel link. */
+function SessionSummaryCard({
+  subtitle = "Review your session before creating.",
   values,
   courseName,
   batchNames,
+  institutionName,
+  submitLabel,
+  savingLabel,
+  saving,
+  submitDisabled,
+  onCancel,
 }: {
+  subtitle?: string;
   values: Values;
   courseName: string;
   batchNames: string[];
+  institutionName: string;
+  submitLabel: string;
+  savingLabel: string;
+  saving: boolean;
+  submitDisabled?: boolean;
+  onCancel: () => void;
 }) {
   const dateOk = YMD.test(values.sessionDate);
   const day = dateOk ? new Date(`${values.sessionDate}T00:00:00Z`) : null;
@@ -353,65 +408,95 @@ function SessionPreview({
     values.startTime && values.endTime
       ? timeRange({ startTime: values.startTime, endTime: values.endTime })
       : values.startTime
-      ? timeRange({ startTime: values.startTime, endTime: null })
-      : "";
-  const venue = values.venue.trim();
-  const link = values.meetingLink.trim();
-  const placeholder = "text-[#64748B]";
+        ? timeRange({ startTime: values.startTime, endTime: null })
+        : "";
+  const muted = "text-[#94A3B8]";
 
   return (
-    <section aria-labelledby="s-sec-preview" className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 [animation-delay:60ms] max-sm:p-4">
+    <section
+      aria-labelledby="s-sec-preview"
+      className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 [animation-delay:30ms] max-sm:p-4"
+    >
       <h2 id="s-sec-preview" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
-        Session preview
+        Session summary
       </h2>
-      <div className="mt-3 flex min-w-0 items-start gap-3">
+      <p className="mt-0.5 text-[13px] leading-5 text-[#64748B]">{subtitle}</p>
+
+      <div className="mt-4 flex min-w-0 items-start gap-3">
         <div
           aria-hidden="true"
-          className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[8px] bg-[#FDF3F0] leading-none text-[#8C4438]"
+          className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-[8px] bg-[#FDF3F0] leading-none"
         >
-          <span className="text-[10.5px] font-semibold tracking-wide">{day ? MONTHS[day.getUTCMonth()] : "—"}</span>
-          <span className="my-0.5 text-[20px] font-semibold tabular-nums">{day ? day.getUTCDate() : "--"}</span>
-          <span className="text-[10px] font-medium text-[#DE896A]">{day ? WEEKDAYS[day.getUTCDay()] : ""}</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-[#DE896A]">
+            {day ? MONTHS[day.getUTCMonth()] : "—"}
+          </span>
+          <span className="my-0.5 text-[20px] font-bold tabular-nums text-[#B45339]">
+            {day ? String(day.getUTCDate()).padStart(2, "0") : "--"}
+          </span>
+          <span className="text-[10px] font-medium uppercase text-[#64748B]">
+            {day ? WEEKDAYS[day.getUTCDay()] : ""}
+          </span>
         </div>
         <div className="min-w-0">
-          <p className={cn("break-words text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]", values.title.trim() ? "text-[#142B49]" : placeholder)}>
+          <p
+            className={cn(
+              "break-words text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]",
+              values.title.trim() ? "text-[#142B49]" : cn("font-medium", muted)
+            )}
+          >
             {values.title.trim() || "Session title"}
           </p>
-          <p className={cn("mt-0.5 text-[12px] leading-4", time ? "text-[#475569]" : placeholder)}>
+          <p className={cn("mt-0.5 text-[12.5px] leading-4", time ? "text-[#64748B]" : muted)}>
             {time || "Choose a date and time"}
           </p>
-          {minutes !== null && <p className="text-[12px] leading-4 text-[#64748B]">{formatDuration(minutes)}</p>}
         </div>
       </div>
 
-      <dl className="mt-4 space-y-2 border-t border-[#F1F5F9] pt-3 text-[12px] leading-4 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-right [&_dd]:font-medium [&_dd]:text-[#142B49] [&_dt]:shrink-0 [&_dt]:text-[#64748B] [&>div]:flex [&>div]:justify-between [&>div]:gap-3">
+      <dl className="mt-4 space-y-2.5 border-t border-[#F1F5F9] pt-4 text-[13px] leading-4 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-right [&_dd]:font-semibold [&_dd]:text-[#142B49] [&_dt]:shrink-0 [&_dt]:text-[#64748B] [&>div]:flex [&>div]:justify-between [&>div]:gap-3">
         <div>
           <dt>Course</dt>
-          <dd className={cn(!courseName && "font-normal text-[#64748B]")}>{courseName || "Not selected"}</dd>
+          <dd className={cn(!courseName && cn("font-normal", muted))}>{courseName || "Not selected"}</dd>
         </div>
         <div>
-          <dt>{batchNames.length === 1 ? "Batch" : "Selected batches"}</dt>
-          <dd className={cn(batchNames.length === 0 && "font-normal text-[#64748B]")}>
-            {batchNames.length === 0
-              ? "None selected"
-              : batchNames.length <= 2
-              ? batchNames.join(", ")
-              : `${batchNames.length} batches`}
+          <dt>Batch</dt>
+          <dd className={cn(batchNames.length === 0 && cn("font-normal", muted))}>
+            {batchNames.length > 0 ? batchNames.join(", ") : "None selected"}
           </dd>
         </div>
-        {venue && (
-          <div>
-            <dt>Venue</dt>
-            <dd>{venue}</dd>
-          </div>
-        )}
-        {link && (
-          <div>
-            <dt>Meeting link</dt>
-            <dd className="truncate">{link}</dd>
-          </div>
-        )}
+        <div>
+          <dt>Duration</dt>
+          <dd className={cn(minutes === null && cn("font-normal", muted))}>
+            {minutes !== null ? formatDurationCompact(minutes) : "—"}
+          </dd>
+        </div>
       </dl>
+
+      <div className="mt-4 border-t border-[#F1F5F9] pt-4 text-[13px]">
+        <p className="text-[#64748B]">Institution</p>
+        <p className={cn("mt-1 break-words font-semibold leading-5", institutionName ? "text-[#142B49]" : cn("font-normal", muted))}>
+          {institutionName || "Not selected"}
+        </p>
+      </div>
+
+      <div className="mt-5 max-sm:sticky max-sm:bottom-0 max-sm:z-20 max-sm:-mx-4 max-sm:-mb-4 max-sm:border-t max-sm:border-[#E5E7EB] max-sm:bg-white max-sm:px-4 max-sm:py-3">
+        <Button
+          type="submit"
+          form={FORM_ID}
+          isLoading={saving}
+          disabled={submitDisabled}
+          className={cn("h-10 w-full", primaryDisabled)}
+        >
+          {saving ? savingLabel : submitLabel}
+        </Button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="mt-2.5 block w-full text-center text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:opacity-50"
+        >
+          Cancel
+        </button>
+      </div>
     </section>
   );
 }
@@ -448,7 +533,6 @@ const toPayload = (v: Values): SessionFormPayload => ({
 /** /trainer/calendar/create */
 export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: string; defaultTime?: string }) {
   const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
-  const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
   const today = todayYmd();
   const initialDate = defaultDate && YMD.test(defaultDate) && defaultDate >= today ? defaultDate : "";
   const initialStart = initialDate && defaultTime && /^\d{2}:\d{2}$/.test(defaultTime) ? defaultTime : "";
@@ -585,77 +669,94 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     }
   };
 
-  const twoColumn = layoutWidth >= 960;
-  const wideSchedule = (twoColumn ? layoutWidth * 0.62 : layoutWidth) - 56 >= 440;
   const previewCourse = (() => {
     const c = courses.find((item) => item.id === scope.courseId);
-    return c ? String(c.courseName || c.name || "") : "";
+    return c ? cleanDisplayString(String(c.courseName || c.name || "")) : "";
   })();
-  const previewBatches = batches
-    .filter((b) => scope.batchIds.includes(b.id))
-    .map((b) => String(b.batchName || b.name || "Batch"));
+  const selectedBatches = batches.filter((b) => scope.batchIds.includes(b.id));
+  const previewBatches = selectedBatches.map((b) => cleanDisplayString(String(b.batchName || b.name || "Batch")));
+  const previewInstitutions = (() => {
+    const fromBatches = [
+      ...new Set(selectedBatches.map((b) => cleanDisplayString(String(b.institutionName || ""))).filter(Boolean)),
+    ];
+    if (fromBatches.length > 0) return fromBatches.join(", ");
+    if (scope.institutionIds.length > 0) {
+      const fromScope = [
+        ...new Set(
+          batches
+            .filter((b) => scope.institutionIds.includes(institutionKey(b)))
+            .map((b) => cleanDisplayString(String(b.institutionName || "")))
+            .filter(Boolean)
+        ),
+      ];
+      return fromScope.join(", ");
+    }
+    const allInst = [
+      ...new Set(batches.map((b) => cleanDisplayString(String(b.institutionName || ""))).filter(Boolean)),
+    ];
+    return allInst.length === 1 ? allInst[0] : "All institutions";
+  })();
 
   return (
-    <Shell
-      title="Create session"
-      onBack={() => void leave()}
-      actions={
-        <>
-          <Button type="button" variant="outline" onClick={() => void leave()} disabled={saving} className={btn}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            form={FORM_ID}
-            isLoading={saving}
-            disabled={saving || loading || Boolean(loadError) || !hasEligible}
-            className={`${btn} ${primaryDisabled}`}
-          >
-            {saving ? "Scheduling…" : "Create session"}
-          </Button>
-        </>
-      }
-    >
+    <Shell title="Create session" onBack={() => void leave()}>
       <form id={FORM_ID} onSubmit={submit} noValidate className="flex flex-col gap-4">
         {errors.form && <ErrorBanner message={errors.form} details={serverDetails} />}
         {loadError && <ErrorBanner message={loadError} details={[]} />}
-        <div
-          ref={layoutRef}
-          className={`grid items-start gap-4 ${twoColumn ? "grid-cols-[minmax(0,62fr)_minmax(0,38fr)]" : "grid-cols-1"}`}
-        >
-          <SchedulingCard values={values} errors={scheduleErrors} set={set} scheduleLocked={false} minDate={today} wide={wideSchedule} />
-          <div className="flex min-w-0 flex-col gap-4">
-          <FormCard id="s-sec-scope" title="Academic scope" plain className="[animation-delay:30ms]">
-            {/* One primary eligibility message; per-batch reasons appear under the selectors once a course is chosen. */}
-            {!loading && !loadError && !hasEligible && !scope.courseId && (
-              <div role="alert" className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="font-medium">Session creation is unavailable: none of your batches can receive a new session.</p>
-                  <p className="mt-1 text-[12.5px] leading-5">
-                    Their schedules have ended or have not started for the chosen date. Pick another date, or ask an administrator to extend the batch.
-                  </p>
-                </div>
-              </div>
-            )}
-            {loading ? (
-              <div role="status" aria-label="Loading scope" className="space-y-3">
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-                <Skeleton className="h-9 w-full rounded-[6px]" />
-              </div>
-            ) : (
-              <SessionScopePicker
-                courses={courses}
-                batches={batches}
-                value={scope}
-                sessionDate={values.sessionDate}
-                onChange={onScope}
-                errors={{ courseId: errors.courseId, batchIds: errors.batchIds }}
-              />
-            )}
-          </FormCard>
-          <SessionPreview values={values} courseName={previewCourse} batchNames={previewBatches} />
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,65fr)_minmax(300px,35fr)]">
+          <MainSessionCard
+            values={values}
+            errors={scheduleErrors}
+            set={set}
+            scheduleLocked={false}
+            minDate={today}
+            scopeContent={
+              <>
+                {!loading && !loadError && !hasEligible && !scope.courseId && (
+                  <div role="alert" className="form-reveal mb-3.5 flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="font-medium">Session creation is unavailable: none of your batches can receive a new session.</p>
+                      <p className="mt-1 text-[12.5px] leading-5">
+                        Their schedules have ended or have not started for the chosen date. Pick another date, or ask an administrator to extend the batch.
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {loading ? (
+                  <div role="status" aria-label="Loading scope" className="space-y-3">
+                    <Skeleton className="h-10 w-full rounded-[6px]" />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Skeleton className="h-10 w-full rounded-[6px]" />
+                      <Skeleton className="h-10 w-full rounded-[6px]" />
+                    </div>
+                  </div>
+                ) : (
+                  <SessionScopePicker
+                    courses={courses}
+                    batches={batches}
+                    value={scope}
+                    sessionDate={values.sessionDate}
+                    onChange={onScope}
+                    errors={{ courseId: errors.courseId, batchIds: errors.batchIds }}
+                  />
+                )}
+              </>
+            }
+          />
+
+          <div className="flex min-w-0 flex-col-reverse gap-4 lg:sticky lg:top-4 lg:flex-col">
+            <SessionSummaryCard
+              values={values}
+              courseName={previewCourse}
+              batchNames={previewBatches}
+              institutionName={previewInstitutions}
+              submitLabel="Create session"
+              savingLabel="Scheduling…"
+              saving={saving}
+              submitDisabled={saving || loading || Boolean(loadError) || !hasEligible}
+              onCancel={() => void leave()}
+            />
+            <LocationCard values={values} errors={scheduleErrors} set={set} />
           </div>
         </div>
       </form>
@@ -665,10 +766,12 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
 
 /** /trainer/calendar/[sessionId]/edit */
 export function SessionEditPage({ sessionId }: { sessionId: string }) {
-  const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
-  const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
   const today = todayYmd();
   const [detail, setDetail] = useState<CalendarSessionDetail | null>(null);
+  const editBackHref = detail?.session.sessionDate
+    ? `${CALENDAR_PATH}?date=${encodeURIComponent(detail.session.sessionDate)}`
+    : CALENDAR_PATH;
+  const { setDirty, leave, finish } = useFormNavigation(editBackHref);
   const [loadState, setLoadState] = useState<{ loading: boolean; error: string | null; notFound: boolean }>({
     loading: true,
     error: null,
@@ -923,153 +1026,165 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     );
   }
 
+  const editCourseName = attendanceTaken
+    ? cleanDisplayString(session.courseName)
+    : cleanDisplayString(
+        String(
+          courses.find((c) => c.id === scope.courseId)?.courseName ||
+            courses.find((c) => c.id === scope.courseId)?.name ||
+            session.courseName
+        )
+      );
+  const editSelectedBatches = batches.filter((b) => scope.batchIds.includes(b.id));
+  const editBatchNames = attendanceTaken
+    ? session.groupSize > 1 && editScope === "GROUP"
+      ? editableGroup.map((g) => cleanDisplayString(g.batchName))
+      : [cleanDisplayString(session.batchName)]
+    : editSelectedBatches.map((b) => cleanDisplayString(String(b.batchName || b.name || "Batch")));
+  const editInstitutionName = attendanceTaken
+    ? cleanDisplayString(session.institutionName)
+    : (() => {
+        const fromBatches = [
+          ...new Set(editSelectedBatches.map((b) => cleanDisplayString(String(b.institutionName || ""))).filter(Boolean)),
+        ];
+        if (fromBatches.length > 0) return fromBatches.join(", ");
+        const fromScope = [
+          ...new Set(
+            batches
+              .filter((b) => scope.institutionIds.includes(institutionKey(b)))
+              .map((b) => cleanDisplayString(String(b.institutionName || "")))
+              .filter(Boolean)
+          ),
+        ];
+        return fromScope.join(", ") || cleanDisplayString(session.institutionName);
+      })();
+
   return (
-    <Shell
-      title="Edit session"
-      onBack={() => void leave()}
-      actions={
-        <>
-          <Button type="button" variant="outline" onClick={() => void leave()} disabled={saving} className={btn}>
-            Cancel
-          </Button>
-          <Button type="submit" form={FORM_ID} isLoading={saving} disabled={saving} className={`${btn} ${primaryDisabled}`}>
-            {saving ? "Saving…" : "Save changes"}
-          </Button>
-        </>
-      }
-    >
+    <Shell title="Edit session" backHref={editBackHref} onBack={() => void leave()}>
       <form id={FORM_ID} onSubmit={submit} noValidate className="flex flex-col gap-4">
         {errors.form && <ErrorBanner message={errors.form} details={serverDetails} />}
-        <div
-          ref={layoutRef}
-          className={`grid items-start gap-4 ${layoutWidth >= 960 ? "grid-cols-[minmax(0,62fr)_minmax(0,38fr)]" : "grid-cols-1"}`}
-        >
-          <SchedulingCard
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,65fr)_minmax(300px,35fr)]">
+          <MainSessionCard
             values={values}
             errors={scheduleErrors}
             set={set}
             scheduleLocked={scheduleLocked}
             minDate={values.sessionDate && values.sessionDate < today ? values.sessionDate : today}
-            wide={(layoutWidth >= 960 ? layoutWidth * 0.62 : layoutWidth) - 56 >= 440}
-          />
-
-          <div className="flex min-w-0 flex-col gap-4">
-          <FormCard id="s-sec-scope" title="Academic scope" plain className="[animation-delay:30ms]">
-            {session.groupSize > 1 && (
-              <fieldset className="space-y-2">
-                <legend className="text-[13px] font-medium text-[#142B49]">This session is shared by {session.groupSize} batches. Apply changes to</legend>
-                <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "SINGLE" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
-                  <input
-                    type="radio"
-                    name="edit-scope"
-                    checked={editScope === "SINGLE"}
-                    onChange={() => {
-                      setEditScope("SINGLE");
-                      setScope(scopeForEditMode("SINGLE", session, group, batches));
-                      setErrors((p) => ({ ...p, startTime: undefined, courseId: undefined, batchIds: undefined, form: undefined }));
-                      setServerDetails([]);
-                    }}
-                    className="mt-1 accent-[#DE896A]"
-                  />
-                  <span>
-                    <span className="block font-medium text-[#142B49]">Only this batch</span>
-                    <span className="block text-[12px] text-[#64748B]">
-                      {session.institutionName} · {session.batchName}. The other batches stay as they are.
-                    </span>
-                  </span>
-                </label>
-                <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "GROUP" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
-                  <input
-                    type="radio"
-                    name="edit-scope"
-                    checked={editScope === "GROUP"}
-                    onChange={() => {
-                      setEditScope("GROUP");
-                      setScope(scopeForEditMode("GROUP", session, group, batches));
-                      setErrors((p) => ({ ...p, startTime: undefined, courseId: undefined, batchIds: undefined, form: undefined }));
-                      setServerDetails([]);
-                    }}
-                    className="mt-1 accent-[#DE896A]"
-                  />
-                  <span>
-                    <span className="block font-medium text-[#142B49]">All {editableGroup.length || session.groupSize} batches in this group</span>
-                    <span className="block text-[12px] text-[#64748B]">The same changes are applied to every batch below.</span>
-                  </span>
-                </label>
-                {lockedSiblings.length > 0 && editScope === "GROUP" && (
-                  <p className="flex items-start gap-2 text-[12px] text-[#8C4438]">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    {lockedSiblings.length} cancelled or locked session{lockedSiblings.length === 1 ? "" : "s"} will be left unchanged.
-                  </p>
+            scopeContent={
+              <div className="space-y-3.5">
+                {session.groupSize > 1 && (
+                  <fieldset className="space-y-2">
+                    <legend className="text-[13px] font-medium text-[#142B49]">
+                      This session is shared by {session.groupSize} batches. Apply changes to
+                    </legend>
+                    <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "SINGLE" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
+                      <input
+                        type="radio"
+                        name="edit-scope"
+                        checked={editScope === "SINGLE"}
+                        onChange={() => {
+                          setEditScope("SINGLE");
+                          setScope(scopeForEditMode("SINGLE", session, group, batches));
+                          setErrors((p) => ({ ...p, startTime: undefined, courseId: undefined, batchIds: undefined, form: undefined }));
+                          setServerDetails([]);
+                        }}
+                        className="mt-1 accent-[#DE896A]"
+                      />
+                      <span>
+                        <span className="block font-medium text-[#142B49]">Only this batch</span>
+                        <span className="block text-[12px] text-[#64748B]">
+                          {session.institutionName} · {session.batchName}. The other batches stay as they are.
+                        </span>
+                      </span>
+                    </label>
+                    <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "GROUP" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
+                      <input
+                        type="radio"
+                        name="edit-scope"
+                        checked={editScope === "GROUP"}
+                        onChange={() => {
+                          setEditScope("GROUP");
+                          setScope(scopeForEditMode("GROUP", session, group, batches));
+                          setErrors((p) => ({ ...p, startTime: undefined, courseId: undefined, batchIds: undefined, form: undefined }));
+                          setServerDetails([]);
+                        }}
+                        className="mt-1 accent-[#DE896A]"
+                      />
+                      <span>
+                        <span className="block font-medium text-[#142B49]">All {editableGroup.length || session.groupSize} batches in this group</span>
+                        <span className="block text-[12px] text-[#64748B]">The same changes are applied to every batch below.</span>
+                      </span>
+                    </label>
+                    {lockedSiblings.length > 0 && editScope === "GROUP" && (
+                      <p className="flex items-start gap-2 text-[12px] text-[#8C4438]">
+                        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {lockedSiblings.length} cancelled or locked session{lockedSiblings.length === 1 ? "" : "s"} will be left unchanged.
+                      </p>
+                    )}
+                  </fieldset>
                 )}
-              </fieldset>
-            )}
 
-            {attendanceTaken ? (
-              <div className="space-y-3">
-                <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
-                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Attendance already taken</span>
-                </p>
-                <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2">
-                  <div className="flex gap-2">
-                    <dt className="w-24 shrink-0 text-[#64748B]">Course</dt>
-                    <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.courseName}</dd>
+                {attendanceTaken ? (
+                  <div className="space-y-3">
+                    <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
+                      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Attendance already taken</span>
+                    </p>
+                    <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2">
+                      <div className="flex gap-2">
+                        <dt className="w-24 shrink-0 text-[#64748B]">Course</dt>
+                        <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.courseName}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-24 shrink-0 text-[#64748B]">Institution</dt>
+                        <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.institutionName}</dd>
+                      </div>
+                      <div className="flex gap-2">
+                        <dt className="w-24 shrink-0 text-[#64748B]">Batch</dt>
+                        <dd className="min-w-0 break-words text-[#142B49]">{session.batchName}</dd>
+                      </div>
+                    </dl>
                   </div>
-                  <div className="flex gap-2">
-                    <dt className="w-24 shrink-0 text-[#64748B]">Institution</dt>
-                    <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.institutionName}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="w-24 shrink-0 text-[#64748B]">Batch</dt>
-                    <dd className="min-w-0 break-words text-[#142B49]">{session.batchName}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="w-24 shrink-0 text-[#64748B]">Scheduled</dt>
-                    <dd className="min-w-0 break-words text-[#142B49]">
-                      {sourceLabel(session)} · {timeRange(session)}
-                    </dd>
-                  </div>
-                </dl>
+                ) : (
+                  <SessionScopePicker
+                    courses={courses}
+                    batches={batches}
+                    value={scope}
+                    sessionDate={values.sessionDate}
+                    lockedBatchIds={lockedBatchIds}
+                    lockedLabel="Attendance already taken"
+                    onChange={(next) => {
+                      setScope(next);
+                      setErrors((prev) => ({
+                        ...prev,
+                        courseId: undefined,
+                        batchIds: undefined,
+                        startTime: undefined,
+                        form: undefined,
+                      }));
+                      setServerDetails([]);
+                    }}
+                    errors={{ courseId: errors.courseId, batchIds: errors.batchIds }}
+                  />
+                )}
               </div>
-            ) : (
-              <SessionScopePicker
-                courses={courses}
-                batches={batches}
-                value={scope}
-                sessionDate={values.sessionDate}
-                lockedBatchIds={lockedBatchIds}
-                lockedLabel="Attendance already taken"
-                onChange={(next) => {
-                  setScope(next);
-                  setErrors((prev) => ({
-                    ...prev,
-                    courseId: undefined,
-                    batchIds: undefined,
-                    startTime: undefined,
-                    form: undefined,
-                  }));
-                  setServerDetails([]);
-                }}
-                errors={{ courseId: errors.courseId, batchIds: errors.batchIds }}
-              />
-            )}
-          </FormCard>
-          <SessionPreview
-            values={values}
-            courseName={
-              attendanceTaken
-                ? session.courseName
-                : String(courses.find((c) => c.id === scope.courseId)?.courseName || courses.find((c) => c.id === scope.courseId)?.name || session.courseName)
-            }
-            batchNames={
-              attendanceTaken
-                ? session.groupSize > 1 && editScope === "GROUP"
-                  ? editableGroup.map((g) => g.batchName)
-                  : [session.batchName]
-                : batches.filter((b) => scope.batchIds.includes(b.id)).map((b) => String(b.batchName || b.name || "Batch"))
             }
           />
+
+          <div className="flex min-w-0 flex-col-reverse gap-4 lg:sticky lg:top-4 lg:flex-col">
+            <SessionSummaryCard
+              subtitle="Review your session before saving."
+              values={values}
+              courseName={editCourseName}
+              batchNames={editBatchNames}
+              institutionName={editInstitutionName}
+              submitLabel="Save changes"
+              savingLabel="Saving…"
+              saving={saving}
+              submitDisabled={saving}
+              onCancel={() => void leave()}
+            />
+            <LocationCard values={values} errors={scheduleErrors} set={set} />
           </div>
         </div>
       </form>

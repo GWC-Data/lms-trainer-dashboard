@@ -118,22 +118,15 @@ export function SessionScopePicker({
 
   const eligibleCount = batchOptions.filter((o) => !o.disabled).length;
   const blocked = batchOptions.filter((o) => o.disabled && !lockedBatchIds?.has(o.value));
-  const selected = useMemo(() => batchOptions.filter((o) => value.batchIds.includes(o.value)), [batchOptions, value.batchIds]);
-  const selectedInstitutions = new Set(selected.map((o) => o.group)).size;
-  const breakdown = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const o of selected) map.set(o.group!, [...(map.get(o.group!) ?? []), o.label]);
-    return [...map.entries()];
-  }, [selected]);
 
   return (
     <div className="space-y-3.5">
-      <FormField id="scope-institutions" label="Institutions">
+      <FormField id="scope-institutions" label="Institution">
         {(p) => (
           <MultiSelect
             id={p.id}
             describedBy={p.describedBy}
-            className="h-[38px]"
+            className="h-10"
             disabled={institutionOptions.length === 0}
             values={value.institutionIds}
             options={institutionOptions}
@@ -166,97 +159,82 @@ export function SessionScopePicker({
         )}
       </FormField>
 
-      <FormField id="scope-course" label="Course" required error={errors?.courseId}>
-        {(p) => (
-          <SearchableSelect
-            id={p.id}
-            describedBy={p.describedBy}
-            invalid={p.invalid}
-            className="h-[38px]"
-            disabled={courseOptions.length === 0 || hasLockedBatches}
-            value={value.courseId}
-            options={courseOptions}
-            placeholder={courseOptions.length ? "Select a course" : "No courses assigned"}
-            searchPlaceholder="Search courses..."
-            onValueChange={(courseId) => onChange({ ...value, courseId, batchIds: [] })}
-          />
-        )}
-      </FormField>
-
-      <FormField id="scope-batches" label="Batches" required error={errors?.batchIds}>
-        {(p) => (
-          <MultiSelect
-            id={p.id}
-            describedBy={p.describedBy}
-            invalid={p.invalid}
-            className="h-[38px]"
-            disabled={!value.courseId || batchOptions.length === 0}
-            values={value.batchIds}
-            options={batchOptions}
-            placeholder={value.courseId ? "Select batches" : "Choose a course first"}
-            searchPlaceholder="Search batches or institutions..."
-            allLabel="All available batches"
-            emptyText="No batches."
-            summary={(sel) => (sel.length === 1 ? `${sel[0].group} · ${sel[0].label}` : `${sel.length} batches`)}
-            onChange={(batchIds) =>
-              onChange({ ...value, batchIds: Array.from(new Set([...preservedLockedBatchIds, ...batchIds])) })
-            }
-          />
-        )}
-      </FormField>
-
-      {value.courseId && (
-        <div className="space-y-2" aria-live="polite">
-          {selected.length > 0 ? (
-            <div className="form-reveal rounded-[6px] bg-[#F8FAFC] px-3 py-2.5">
-              <p className="text-[13px] font-medium tabular-nums text-[#142B49]">
-                {selectedInstitutions} {selectedInstitutions === 1 ? "institution" : "institutions"} · {selected.length}{" "}
-                {selected.length === 1 ? "batch" : "batches"} selected
-              </p>
-              <ul className="mt-1.5 space-y-0.5 text-[12.5px] leading-5 text-[#64748B]">
-                {breakdown.map(([institution, names]) => (
-                  <li key={institution} className="break-words">
-                    <span className="font-medium text-[#142B49]">{institution}:</span> {names.join(", ")}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : eligibleCount > 0 ? (
-            <p className="form-reveal text-[13px] text-[#64748B]">
-              {eligibleCount} {eligibleCount === 1 ? "batch is" : "batches are"} open for scheduling.
-            </p>
-          ) : null}
-
-          {blocked.length > 0 && (
-            <div
-              role={eligibleCount === 0 ? "alert" : "note"}
-              className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]"
-            >
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="font-medium">
-                  {eligibleCount === 0
-                    ? "Session creation is unavailable: no batch here can receive a new session."
-                    : `${blocked.length} ${blocked.length === 1 ? "batch is" : "batches are"} unavailable for this date.`}
-                </p>
-                <ul className="mt-1.5 divide-y divide-[#FDE68A]/70">
-                  {blocked.map((o) => (
-                    <li key={o.value} className="break-words py-1.5 first:pt-0 last:pb-0 text-[12.5px] leading-5">
-                      <span className="font-medium">
-                        {o.group} · {o.label}
-                      </span>
-                      <span className="block text-[#92400E]/90">{o.description?.replace("Unavailable: ", "")}</span>
-                    </li>
-                  ))}
-                </ul>
-                {eligibleCount === 0 && (
-                  <p className="mt-1.5 text-[12.5px] leading-5">
-                    Pick another date, or ask an administrator to extend the batch.
-                  </p>
-                )}
-              </div>
-            </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField id="scope-course" label="Course" required error={errors?.courseId}>
+          {(p) => (
+            <SearchableSelect
+              id={p.id}
+              describedBy={p.describedBy}
+              invalid={p.invalid}
+              className="h-10"
+              disabled={courseOptions.length === 0 || hasLockedBatches}
+              value={value.courseId}
+              options={courseOptions}
+              placeholder={courseOptions.length ? "Select a course" : "No courses assigned"}
+              searchPlaceholder="Search courses..."
+              onValueChange={(courseId) => onChange({ ...value, courseId, batchIds: [] })}
+            />
           )}
+        </FormField>
+
+        <div className="min-w-0 space-y-1.5">
+          <FormField id="scope-batches" label="Batches" required error={errors?.batchIds}>
+            {(p) => (
+              <MultiSelect
+                id={p.id}
+                describedBy={p.describedBy}
+                invalid={p.invalid}
+                chipMode
+                disabled={!value.courseId || batchOptions.length === 0}
+                values={value.batchIds}
+                options={batchOptions}
+                placeholder={value.courseId ? "Select batches" : "Choose a course first"}
+                searchPlaceholder="Search batches or institutions..."
+                allLabel="All available batches"
+                emptyText="No batches."
+                summary={(sel) => (sel.length === 1 ? `${sel[0].group} · ${sel[0].label}` : `${sel.length} batches`)}
+                onChange={(batchIds) =>
+                  onChange({ ...value, batchIds: Array.from(new Set([...preservedLockedBatchIds, ...batchIds])) })
+                }
+              />
+            )}
+          </FormField>
+          {value.courseId && eligibleCount > 0 && (
+            <p className="text-[12px] text-[#64748B]" aria-live="polite">
+              {eligibleCount} {eligibleCount === 1 ? "batch is" : "batches are"} open for scheduling
+            </p>
+          )}
+        </div>
+      </div>
+
+      {value.courseId && blocked.length > 0 && (
+        <div
+          role={eligibleCount === 0 ? "alert" : "note"}
+          className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="font-medium">
+              {eligibleCount === 0
+                ? "Session creation is unavailable: no batch here can receive a new session."
+                : `${blocked.length} ${blocked.length === 1 ? "batch is" : "batches are"} unavailable for this date.`}
+            </p>
+            <ul className="mt-1.5 divide-y divide-[#FDE68A]/70">
+              {blocked.map((o) => (
+                <li key={o.value} className="break-words py-1.5 first:pt-0 last:pb-0 text-[12.5px] leading-5">
+                  <span className="font-medium">
+                    {o.group} · {o.label}
+                  </span>
+                  <span className="block text-[#92400E]/90">{o.description?.replace("Unavailable: ", "")}</span>
+                </li>
+              ))}
+            </ul>
+            {eligibleCount === 0 && (
+              <p className="mt-1.5 text-[12.5px] leading-5">
+                Pick another date, or ask an administrator to extend the batch.
+              </p>
+            )}
+          </div>
         </div>
       )}
     </div>
