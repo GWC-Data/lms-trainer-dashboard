@@ -12,7 +12,6 @@ import {
   AuthNotice,
   AuthSubmitButton,
 } from "@/components/auth/AuthFields";
-import { toast } from "sonner";
 import {
   PASSWORD_RULES,
   PasswordMatchStatus,
@@ -94,7 +93,6 @@ function SetPasswordContent() {
 
       if (response.success) {
         setIsSuccess(true);
-        toast.success("Account activated successfully.");
       } else {
         setFormError(response.message || "Failed to set account password.");
       }
@@ -108,7 +106,6 @@ function SetPasswordContent() {
         setPasswordError(parsed.fieldErrors.newPassword);
       } else {
         setFormError(msg);
-        toast.error(msg);
       }
     } finally {
       setIsSubmitting(false);
@@ -127,12 +124,8 @@ function SetPasswordContent() {
   if (isSuccess) {
     return (
       <>
-        <AuthCardHeader status="success" title="Account Activation" subtitle="Your account is activated and ready to use." />
-        <div className="mt-6 space-y-4">
-          <AuthNotice>
-            <p className="font-semibold">Account Activated</p>
-            <p className="mt-0.5">Your credentials have been configured. You can now access your authorized portal workspace.</p>
-          </AuthNotice>
+        <AuthCardHeader status="success" title="Account Activation" subtitle="Your account is activated. You can now sign in to your authorized workspace." />
+        <div className="mt-6">
           <AuthSubmitButton type="button" onClick={() => router.push("/login")}>
             Sign In to Your Workspace
           </AuthSubmitButton>
@@ -149,14 +142,9 @@ function SetPasswordContent() {
           title="Invalid Activation Link"
           subtitle="The invitation link is invalid, expired, or has already been used."
         />
-        <div className="mt-6 space-y-4">
-          <AuthAlert>
-            <span className="font-semibold">Activation Notice:</span> {tokenError}
-          </AuthAlert>
-          <p className="text-sm text-[#8C7A70]">
-            Please contact your institutional administrator or trainer coordinator to request a new invitation link.
-          </p>
-        </div>
+        <p className="mt-6 text-sm text-[#8C7A70]">
+          Please contact your institutional administrator or trainer coordinator to request a new invitation link.
+        </p>
         <AuthBackLink />
       </>
     );

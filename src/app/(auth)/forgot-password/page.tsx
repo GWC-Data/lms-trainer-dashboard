@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { toast } from "sonner";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import { AuthAlert, AuthBackLink, AuthCardHeader, AuthField, AuthSubmitButton } from "@/components/auth/AuthFields";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
@@ -24,9 +23,6 @@ export default function ForgotPasswordPage() {
     return () => window.clearInterval(id);
   }, [cooldown]);
 
-  // Same words whether or not the account exists, so the screen never reveals it.
-  const neutralMessage = (address: string) => `If an account exists for ${address}, we've sent a password reset link.`;
-
   const request = async (address: string) => {
     setErrorMessage(null);
     setFieldError(null);
@@ -37,7 +33,6 @@ export default function ForgotPasswordPage() {
         setSentTo(address);
         setIsSent(true);
         setCooldown(RESEND_COOLDOWN_SECONDS);
-        toast.success(neutralMessage(address));
       } else {
         setErrorMessage(response.message || "Unable to send reset instructions.");
       }
@@ -48,7 +43,6 @@ export default function ForgotPasswordPage() {
         setFieldError(msg);
       } else {
         setErrorMessage(msg);
-        toast.error(msg);
       }
     } finally {
       setIsSubmitting(false);
@@ -64,7 +58,6 @@ export default function ForgotPasswordPage() {
     if (!cleanEmail) {
       const msg = "Please enter your email address";
       setErrorMessage(msg);
-      toast.error(msg);
       return;
     }
     await request(cleanEmail);

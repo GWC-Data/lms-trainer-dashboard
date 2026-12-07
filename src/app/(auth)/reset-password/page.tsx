@@ -2,7 +2,6 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import {
   AuthAlert,
@@ -94,7 +93,6 @@ function ResetPasswordContent() {
       const response = await authApi.resetPassword({ token, newPassword });
       if (response.success) {
         setIsSuccess(true);
-        toast.success("Password updated successfully.");
       } else {
         setServerError(response.message || "Failed to reset password.");
       }
@@ -110,7 +108,6 @@ function ResetPasswordContent() {
         setPasswordError(parsed.fieldErrors.newPassword);
       } else {
         setServerError(msg);
-        toast.error(msg);
       }
     } finally {
       setIsSubmitting(false);
@@ -146,8 +143,7 @@ function ResetPasswordContent() {
           title="Invalid Reset Link"
           subtitle="This password reset link is invalid, expired, or has already been used."
         />
-        <div className="mt-6 space-y-4">
-          {tokenError && <AuthAlert>{tokenError}</AuthAlert>}
+        <div className="mt-6">
           <AuthSubmitButton href="/forgot-password">Request a New Link</AuthSubmitButton>
         </div>
         <AuthBackLink />
