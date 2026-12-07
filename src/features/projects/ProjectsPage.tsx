@@ -30,15 +30,16 @@ import {
   type ProjectRecord,
 } from "@/services/api/projectsApi";
 import { AssignedProjectsPanel } from "./AssignedProjectsPanel";
+import { ProjectMarksPanel } from "./ProjectMarksPanel";
 import { ScopeFilters } from "./ScopeFilters";
 import { ALL, useBatchScope } from "./useBatchScope";
 import { formatSubmittedAt } from "./format";
 import { DateTimeCell } from "./DateTimeCell";
 
 /**
- * Trainer Projects. Two tabs: "Assigned projects" (what the trainer asked batches to build, with progress) and
- * "Submissions" (documents trainees uploaded, with or without an assignment). The server scopes both to the batches the
- * trainer is currently assigned to; the filters only narrow that set, before paging. Submissions are read-only.
+ * Trainer Projects. Three tabs: "Assigned projects" (what the trainer asked batches to build, with progress),
+ * "Submissions" (documents trainees uploaded, with or without an assignment), and "Marks" (grades across graded projects).
+ * The server scopes all three to the batches the trainer is currently assigned to; filters narrow that set before paging.
  */
 export default function ProjectsPage() {
   return (
@@ -49,23 +50,33 @@ export default function ProjectsPage() {
 }
 
 function ProjectsTabs() {
-  // The selected tab lives in the URL (?tab=submissions) so a refresh or Back keeps it.
+  // The selected tab lives in the URL (?tab=submissions or ?tab=marks) so a refresh or Back keeps it.
   const url = useUrlParams();
-  const tab = url.get("tab") === "submissions" ? "submissions" : "assigned";
-  const setTab = (next: string) => url.set({ tab: next === "submissions" ? "submissions" : undefined });
+  const rawTab = url.get("tab");
+  const tab = rawTab === "submissions" || rawTab === "marks" ? rawTab : "assigned";
+  const setTab = (next: string) =>
+    url.set(
+      next === "submissions" || next === "marks"
+        ? { tab: next, institutionId: undefined, courseId: undefined, batchId: undefined, projectAssignmentId: undefined, status: undefined, q: undefined }
+        : { tab: undefined, institutionId: undefined, courseId: undefined, batchId: undefined, projectAssignmentId: undefined, status: undefined, q: undefined }
+    );
   return (
     <div className="min-w-0 space-y-4 pb-4">
-      <PageHeader title="Projects" subtitle="Assign projects to your batches and review what trainees submit." />
+      <PageHeader title="Projects" subtitle="Assign projects to your batches, review submissions and record marks." />
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList aria-label="Projects views">
           <TabsTrigger value="assigned">Assigned projects</TabsTrigger>
           <TabsTrigger value="submissions">Submissions</TabsTrigger>
+          <TabsTrigger value="marks">Marks</TabsTrigger>
         </TabsList>
         <TabsContent value="assigned" className="mt-0">
           <AssignedProjectsPanel />
         </TabsContent>
         <TabsContent value="submissions" className="mt-0">
           <SubmissionsPanel />
+        </TabsContent>
+        <TabsContent value="marks" className="mt-0">
+          <ProjectMarksPanel />
         </TabsContent>
       </Tabs>
     </div>
@@ -210,7 +221,7 @@ function SubmissionsPanel() {
       header: "Project",
       minWidth: 170,
       flex: 1.2,
-      tooltipValue: (r) => r.assignmentTitle ?? "Not linked to an assigned project",
+      tooltipValue: (r) => r.assignmentTitle ?? undefined,
       cell: (r) =>
         r.assignmentTitle || r.assignmentId ? (
           <div className="flex min-w-0 items-center gap-1.5">
@@ -224,7 +235,16 @@ function SubmissionsPanel() {
             {r.isLate && <StatusBadge status="LATE" />}
           </div>
         ) : (
-          <span className="text-[13px] text-[#64748B]">—</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="inline-block cursor-default rounded-[4px] px-0.5 text-[13px] text-[#64748B]">
+                —
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="border border-[#E5E7EB] bg-white text-[#64748B] shadow-sm">
+              Not linked to an assigned project
+            </TooltipContent>
+          </Tooltip>
         ),
     },
     {

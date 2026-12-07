@@ -19,6 +19,13 @@ export function AssignmentPickerDialog({
   loading,
   onPick,
   description,
+  title = "Choose assignment",
+  searchLabel = "Search assignments",
+  searchPlaceholder = "Search assignment or batch",
+  loadingText = "Loading assignments…",
+  emptyTitle = "No assignments available",
+  emptyNoResultsTitle = "No matching assignments",
+  emptyHint = "Only published assignments on active or planned batches in the current filters can be used.",
 }: {
   open: boolean;
   onClose: () => void;
@@ -26,6 +33,13 @@ export function AssignmentPickerDialog({
   loading: boolean;
   onPick: (id: string) => void;
   description: string;
+  title?: string;
+  searchLabel?: string;
+  searchPlaceholder?: string;
+  loadingText?: string;
+  emptyTitle?: string;
+  emptyNoResultsTitle?: string;
+  emptyHint?: string;
 }) {
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -40,23 +54,23 @@ export function AssignmentPickerDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="flex max-h-[85dvh] w-[calc(100%-1.5rem)] max-w-[480px] flex-col overflow-hidden rounded-[10px] p-0">
         <DialogHeader className="shrink-0 border-b border-[#E5E7EB] px-5 py-4 pr-12">
-          <DialogTitle className="text-[17px] font-semibold text-[#142B49]">Choose assignment</DialogTitle>
+          <DialogTitle className="text-[17px] font-semibold text-[#142B49]">{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
           <label htmlFor="asg-picker-search" className="sr-only">
-            Search assignments
+            {searchLabel}
           </label>
-          <Input id="asg-picker-search" type="search" autoFocus placeholder="Search assignment or batch" className="h-9 rounded-[6px] text-[13px]" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input id="asg-picker-search" type="search" autoFocus placeholder={searchPlaceholder} className="h-9 rounded-[6px] text-[13px]" value={query} onChange={(e) => setQuery(e.target.value)} />
           {loading && items.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-[#64748B]">Loading assignments…</p>
+            <p className="py-6 text-center text-[13px] text-[#64748B]">{loadingText}</p>
           ) : shown.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-6 text-center">
               <SearchX className="h-5 w-5 text-[#94A3B8]" aria-hidden="true" />
-              <p className="text-[13px] font-medium text-[#142B49]">{items.length === 0 ? "No assignments available" : "No matching assignments"}</p>
+              <p className="text-[13px] font-medium text-[#142B49]">{items.length === 0 ? emptyTitle : emptyNoResultsTitle}</p>
               <p className="max-w-[320px] text-[12px] text-[#64748B]">
                 {items.length === 0
-                  ? "Only published assignments on active or planned batches in the current filters can be used."
+                  ? emptyHint
                   : "Try a different search."}
               </p>
             </div>

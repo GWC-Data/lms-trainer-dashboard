@@ -237,6 +237,32 @@ export function AssignedProjectsPanel() {
       ),
     },
     {
+      key: "evaluated",
+      header: "Evaluated",
+      align: "center",
+      headerClass: "[&_.ag-header-cell-label]:justify-center",
+      minWidth: 105,
+      maxWidth: 130,
+      flex: 0.65,
+      cell: (r) =>
+        r.maxMarks == null ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-[13px] text-[#64748B]">—</span>
+            </TooltipTrigger>
+            <TooltipContent>Not graded</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Link
+            href={`${assignmentHref(r.id)}#marks`}
+            onClick={(event) => event.stopPropagation()}
+            className="whitespace-nowrap text-[13px] tabular-nums text-[#142B49] hover:text-[#8C4438]"
+          >
+            {r.counts.evaluated ?? 0} / {r.counts.assignedTrainees}
+          </Link>
+        ),
+    },
+    {
       key: "status",
       header: "Status",
       minWidth: 100,
