@@ -3,16 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BarChart3, ClipboardCheck, Eye, ListChecks, Pencil, UserCheck, UserX, Users } from "lucide-react";
+import { ArrowLeft, BarChart3, Building2, Calendar, CheckCircle2, ClipboardCheck, Clock, Eye, FileText, HelpCircle, Layers, ListChecks, Pencil, Target, Trophy, UserCheck, UserX, Users, type LucideIcon } from "lucide-react";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatSubmittedAt } from "@/features/projects/format";
-import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { getQuiz } from "./quizDetailApi";
 import { parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import type { QuizSubmissionSummary } from "@/services/api/assessmentOverviewApi";
+import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
 import { QuizSubmissionsPanel } from "./QuizSubmissionsPanel";
 
@@ -131,7 +131,6 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
     );
   }
 
-  const where = [quiz.institutionName, quiz.courseName, quiz.batchName].filter(Boolean).join(" · ");
   const editHref = `/trainer/quizzes/${encodeURIComponent(quiz.id)}/edit`;
   const windowText =
     quiz.scheduledStart && quiz.scheduledEnd
@@ -142,75 +141,130 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
           ? `Until ${formatSubmittedAt(quiz.scheduledEnd)}`
           : "Always available";
 
-  const info: Array<{ label: string; value: string }> = [
-    { label: "Availability", value: windowText },
-    { label: "Questions", value: fmt(quiz.questionCount) },
-    { label: "Total marks", value: fmt(quiz.totalMarks) },
-    { label: "Passing marks", value: fmt(quiz.passingMarks) },
-    { label: "Duration", value: quiz.durationMinutes ? `${quiz.durationMinutes} min` : "No time limit" },
+  const info: Array<{ label: string; value: string; icon: LucideIcon; wide?: boolean }> = [
+    { label: "Availability", value: windowText, icon: Calendar, wide: true },
+    { label: "Questions", value: fmt(quiz.questionCount), icon: HelpCircle },
+    { label: "Total marks", value: fmt(quiz.totalMarks), icon: Trophy },
+    { label: "Passing marks", value: fmt(quiz.passingMarks), icon: Target },
+    { label: "Duration", value: quiz.durationMinutes ? `${quiz.durationMinutes} min` : "No time limit", icon: Clock },
   ];
 
   const eligible = quiz.eligibleCount;
   const attempted = summary?.trainees ?? null;
   const notAttempted = eligible !== null && attempted !== null ? Math.max(eligible - attempted, 0) : null;
 
+  const meta: Array<{ icon: LucideIcon; text: string }> = [
+    quiz.institutionName ? { icon: Building2, text: quiz.institutionName } : null,
+    quiz.courseName ? { icon: Layers, text: quiz.courseName } : null,
+    quiz.batchName ? { icon: Users, text: quiz.batchName } : null,
+  ].filter((item): item is { icon: LucideIcon; text: string } => item !== null);
+
+  const stats: Array<{ label: string; value: string | number; icon: LucideIcon; card: string; box: string; pending: boolean }> = [
+    { label: "Eligible", value: eligible ?? "—", icon: Users, card: "border-[#DCEAFE] bg-[#F5F9FF]", box: "bg-[#E3EFFF] text-[#3B82F6]", pending: false },
+    { label: "Attempted", value: attempted ?? 0, icon: CheckCircle2, card: "border-[#D3EFDF] bg-[#F3FBF7]", box: "bg-[#DDF5E8] text-[#10B981]", pending: attempted === null },
+    { label: "Not attempted", value: notAttempted ?? "—", icon: UserX, card: "border-[#FBE2D5] bg-[#FFF8F4]", box: "bg-[#FDE8DC] text-[#F97316]", pending: attempted === null },
+    { label: "Avg. score", value: summary?.avgPercentage == null ? "—" : `${summary.avgPercentage}%`, icon: BarChart3, card: "border-[#E8DEFA] bg-[#FAF7FF]", box: "bg-[#F0E8FD] text-[#8B5CF6]", pending: attempted === null },
+  ];
+
+  const published = quiz.status.toUpperCase() === "PUBLISHED";
+  const actionBtn = "h-10 gap-2 rounded-lg px-4 text-[14px] font-medium";
+
   return (
-    <div className="flex min-w-0 flex-col gap-4 pb-4">
-      <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-6 pb-4">
+      <div className="flex flex-col gap-3">
         {backLink}
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">{quiz.title}</h1>
-              <StatusBadge status={quiz.status} />
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="min-w-0 break-words text-3xl font-bold leading-9 tracking-[-0.02em] text-[#142B49]">{quiz.title}</h1>
+              {published ? (
+                <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-[14px] font-medium text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4 fill-emerald-600 text-white" aria-hidden="true" />
+                  Published
+                </span>
+              ) : (
+                <StatusBadge status={quiz.status} />
+              )}
             </div>
-            {where && <p className="mt-0.5 break-words text-[12.5px] leading-4 text-[#64748B]">{where}</p>}
+            {meta.length > 0 && (
+              // Each item draws its own left divider; items that wrap to a new line have it pushed out of view by the clipping parent.
+              <div className="mt-2 overflow-hidden">
+                <ul className="-ml-4 flex flex-wrap gap-y-1 text-[14px] text-[#64748B]">
+                  {meta.map(({ icon: Icon, text }) => (
+                    <li key={text} className="relative flex min-w-0 items-center gap-2 pl-4 before:absolute before:bottom-0.5 before:left-0 before:top-0.5 before:w-px before:bg-[#CBD5E1]">
+                      <Icon className="h-4 w-4 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                      <span className="min-w-0 break-words pr-3">{text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <Button type="button" variant="outline" className={actionBtn} onClick={() => router.push(editHref)}>
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              View quiz
+            </Button>
             {canUpdate && (
-              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" onClick={() => router.push(editHref)}>
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <Button type="button" variant="outline" className={actionBtn} onClick={() => router.push(editHref)}>
+                <Pencil className="h-4 w-4" aria-hidden="true" />
                 Edit
               </Button>
             )}
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" onClick={() => router.push(editHref)}>
-              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+            <Button type="button" className={actionBtn} onClick={() => router.push(editHref)}>
+              <ListChecks className="h-4 w-4" aria-hidden="true" />
               Manage questions
-            </Button>
-            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 px-2.5" onClick={() => router.push(editHref)}>
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              View quiz
             </Button>
           </div>
         </header>
       </div>
 
-      <section aria-label="Quiz details" className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-5">
-          {info.map((item) => (
-            <div key={item.label} className="min-w-0">
-              <dt className="text-[11.5px] font-normal leading-4 text-[#64748B]">{item.label}</dt>
-              <dd className="mt-0.5 break-words text-[13px] font-medium leading-[18px] text-[#142B49]">{item.value}</dd>
-            </div>
-          ))}
+      <section aria-labelledby="quiz-details-heading" className="rounded-xl border border-[#E5E7EB] bg-white shadow-sm">
+        <h2 id="quiz-details-heading" className="flex items-center gap-2.5 border-b border-[#EEF0F3] px-4 py-3.5 text-[17px] font-semibold text-[#142B49]">
+          <ClipboardCheck className="h-5 w-5 text-[#DE896A]" aria-hidden="true" />
+          Quiz details
+        </h2>
+        <dl className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-[minmax(0,2.3fr)_repeat(4,minmax(0,1fr))] xl:gap-0">
+          {info.map((item, index) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.label} className={cn("flex min-w-0 items-start gap-3", index > 0 && "xl:border-l xl:border-[#EEF0F3]", index > 0 && "xl:pl-5", index < info.length - 1 && "xl:pr-5")}>
+                <Icon className="mt-0.5 h-5 w-5 shrink-0 stroke-[1.6] text-[#94A3B8]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <dt className="text-[12.5px] font-normal leading-4 text-[#64748B]">{item.label}</dt>
+                  <dd className={cn("mt-1 break-words text-[15px] font-semibold leading-5 text-[#142B49]", item.wide && "2xl:whitespace-nowrap")}>{item.value}</dd>
+                </div>
+              </div>
+            );
+          })}
         </dl>
       </section>
 
-      <ReportKpiStrip
-        className="sm:gap-4"
-        loading={attempted === null}
-        items={[
-          { label: "Eligible", value: eligible ?? "—", icon: Users, iconClass: "text-[#3B82F6]" },
-          { label: "Attempted", value: attempted ?? 0, icon: UserCheck, iconClass: "text-[#10B981]" },
-          { label: "Not attempted", value: notAttempted ?? "—", icon: UserX, iconClass: "text-[#F59E0B]" },
-          { label: "Avg score", value: summary?.avgPercentage == null ? "—" : `${summary.avgPercentage}%`, icon: BarChart3, iconClass: "text-[#DE896A]" },
-        ]}
-      />
+      <section aria-labelledby="quiz-participation-heading" className="flex flex-col gap-4">
+        <h2 id="quiz-participation-heading" className="flex items-center gap-2.5 text-[20px] font-semibold leading-7 text-[#142B49]">
+          <BarChart3 className="h-5 w-5 text-[#DE896A]" aria-hidden="true" />
+          Participation overview
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {stats.map(({ label, value, icon: Icon, card, box, pending }) => (
+            <div key={label} className={cn("flex min-w-0 items-center gap-4 rounded-xl border p-4", card)}>
+              <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-xl", box)} aria-hidden="true">
+                <Icon className="h-6 w-6 stroke-[1.7]" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[14px] leading-5 text-[#64748B]">{label}</p>
+                {pending ? <Skeleton className="mt-1 h-9 w-14 rounded-[6px]" /> : <p className="text-3xl font-bold leading-9 tabular-nums text-[#142B49]">{value}</p>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
-      <section aria-labelledby="quiz-submissions-heading" className="space-y-3">
-        <h2 id="quiz-submissions-heading" className="flex items-center gap-2 text-[15.5px] font-semibold text-[#142B49]">
-          <ClipboardCheck className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
+      <section aria-labelledby="quiz-submissions-heading" className="flex flex-col gap-4">
+        <h2 id="quiz-submissions-heading" className="flex items-center gap-2.5 text-[20px] font-semibold leading-7 text-[#142B49]">
+          <FileText className="h-5 w-5 text-[#DE896A]" aria-hidden="true" />
           Submissions
+          <span className="rounded-full bg-[#FDF3F0] px-2.5 py-0.5 text-[13px] font-semibold leading-5 text-[#8C4438] tabular-nums">{summary?.total ?? 0}</span>
         </h2>
         <QuizSubmissionsPanel quizId={quiz.id} onSummary={setSummary} />
       </section>
