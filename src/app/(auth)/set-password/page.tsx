@@ -178,6 +178,7 @@ function SetPasswordContent() {
           onChange={(val) => {
             setNewPassword(val);
             if (passwordError) setPasswordError(null);
+            if (formError) setFormError(null);
           }}
         />
 
@@ -197,7 +198,10 @@ function SetPasswordContent() {
             invalid={confirmPassword.length > 0 && !matches}
             describedBy="set-confirm-status"
             value={confirmPassword}
-            onChange={setConfirmPassword}
+            onChange={(val) => {
+              setConfirmPassword(val);
+              if (formError) setFormError(null);
+            }}
           />
           <div className="mt-1">
             <PasswordMatchStatus id="set-confirm-status" password={newPassword} confirm={confirmPassword} />

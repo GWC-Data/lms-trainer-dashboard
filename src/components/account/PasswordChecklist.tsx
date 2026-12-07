@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Eye, EyeOff } from "lucide-react";
+import { Check, Eye, EyeOff, X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,9 @@ export interface PasswordRule {
   test: (next: string, current: string) => boolean;
   /** Rules that describe the new password itself drive the 4-segment strength bar. */
   strength: boolean;
+  /** Optional: true when the typed values actively break the rule (shown in red with `violationLabel`, not as a grey dot). */
+  violated?: (next: string, current: string) => boolean;
+  violationLabel?: string;
 }
 
 /**
@@ -31,6 +34,8 @@ export const DIFFERENT_FROM_CURRENT_RULE: PasswordRule = {
   label: "Different from current password",
   test: (v, current) => v.length > 0 && current.length > 0 && v !== current,
   strength: false,
+  violated: (v, current) => v.length > 0 && current.length > 0 && v === current,
+  violationLabel: "Must be different from current password",
 };
 
 const STRENGTH_COLOURS = ["bg-[#E5E7EB]", "bg-[#EF4444]", "bg-[#F59E0B]", "bg-[#84CC16]", "bg-[#22C55E]"];
@@ -154,20 +159,23 @@ export function PasswordRequirements({
       >
         {rules.map((rule, i) => {
           const met = results[i];
+          const broken = !met && Boolean(rule.violated?.(password, current));
           return (
             <li
               key={rule.label}
               className={cn(
                 "flex items-center gap-2 text-[12px] leading-4 transition-colors duration-150 motion-reduce:transition-none",
-                met ? "text-[#15803D]" : "text-[#64748B]"
+                met ? "text-[#15803D]" : broken ? "font-medium text-destructive" : "text-[#64748B]"
               )}
             >
               {met ? (
                 <Check className="form-pop h-3 w-3 shrink-0 stroke-[3] text-[#22C55E]" aria-hidden="true" />
+              ) : broken ? (
+                <X className="h-3 w-3 shrink-0 stroke-[3] text-destructive" aria-hidden="true" />
               ) : (
                 <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[#94A3B8]" />
               )}
-              <span className="min-w-0">{rule.label}</span>
+              <span className="min-w-0">{broken ? rule.violationLabel ?? rule.label : rule.label}</span>
               <span className="sr-only">{met ? "(met)" : "(not met)"}</span>
             </li>
           );
