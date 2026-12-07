@@ -147,15 +147,16 @@ export function WeekGrid({
                 aria-current={isToday ? "date" : undefined}
                 aria-pressed={ymd === selected}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 border-l border-[#F1F5F9] py-2 text-center transition-colors duration-150 hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                  ymd === selected && "bg-[#FDF6F3] hover:bg-[#FDF6F3]"
+                  "flex flex-col items-center gap-0.5 border-l border-[#E5E7EB] py-2 text-center transition-colors duration-150 hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                  isToday && "bg-[#FDF3F0]",
+                  !isToday && ymd === selected && "bg-[#F8FAFC]"
                 )}
               >
-                <span className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">{format(day, "EEE")}</span>
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{format(day, "EEE")}</span>
                 <span
                   className={cn(
-                    "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-semibold tabular-nums",
-                    isToday ? "bg-[#DE896A] text-white" : ymd === selected ? "text-[#8C4438] ring-1 ring-[#DE896A]/50" : "text-[#142B49]"
+                    "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium tabular-nums",
+                    isToday ? "bg-[#DE896A] font-semibold text-white" : ymd === selected ? "font-semibold text-[#8C4438] ring-1 ring-[#DE896A]/50" : "text-[#142B49]"
                   )}
                 >
                   {format(day, "d")}
@@ -199,10 +200,10 @@ export function WeekGrid({
                     onCreateAt(ymd, hhmm(Math.min(minutes, 23 * 60 + 30)));
                   }}
                   className={cn(
-                    "relative border-l border-[#F1F5F9] transition-colors duration-150 motion-reduce:transition-none",
+                    "relative border-l border-[#E5E7EB] transition-colors duration-150 motion-reduce:transition-none",
                     canCreate ? "cursor-pointer" : "cursor-default",
-                    ymd === selected ? "bg-[#FDF6F3]" : isToday ? "bg-[#FFFAF8]" : "bg-white",
-                    canCreate && "hover:bg-[#F8FAFC]"
+                    isToday ? "bg-[#FDF3F0]/70" : ymd === selected ? "bg-[#F8FAFC]" : "bg-white",
+                    canCreate && !isToday && "hover:bg-[#F8FAFC]"
                   )}
                 >
                   {hours.map((h, i) => (
@@ -224,7 +225,7 @@ export function WeekGrid({
                       }}
                       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
                       className={cn(
-                        "form-reveal absolute overflow-hidden rounded-[6px] border-l-[3px] px-1.5 py-1 text-left text-[12px] leading-[15px] transition-[background-color,box-shadow] duration-150 hover:z-10 hover:shadow-[0_3px_10px_rgba(20,43,73,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                        "form-reveal absolute overflow-hidden rounded-[4px] border-l-[3px] px-1.5 py-1 text-left transition-[background-color,box-shadow] duration-150 hover:z-10 hover:shadow-[0_2px_8px_rgba(20,43,73,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
                         PHASE_STYLES[s.phase].event
                       )}
                       style={{
@@ -234,9 +235,8 @@ export function WeekGrid({
                         width: `calc(${100 / lanes}% - 4px)`,
                       }}
                     >
-                      <span className="block truncate font-semibold">{s.title}</span>
-                      {height >= 44 && <span className="block truncate tabular-nums opacity-90">{timeRange(s)}</span>}
-                      {height >= 62 && <span className="block truncate opacity-80">{s.batchName}</span>}
+                      {height >= 36 && <span className="block truncate text-[11px] leading-tight text-[#64748B] tabular-nums">{timeRange(s)}</span>}
+                      <span className="block truncate text-xs font-semibold leading-tight">{s.title}</span>
                     </button>
                   ))}
                   {showNow && (

@@ -21,31 +21,31 @@ export const PHASE_STYLES: Record<
 > = {
   UPCOMING: {
     label: "Upcoming",
-    chip: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF] hover:bg-[#DBEAFE]",
+    chip: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E3A8A] hover:bg-[#DBEAFE]",
     event: "border-l-[#3B82F6] bg-[#EFF6FF] text-[#1E3A8A] hover:bg-[#DBEAFE]",
     bar: "bg-[#3B82F6]",
-    badge: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]",
+    badge: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]",
   },
   ONGOING: {
     label: "Ongoing",
     chip: "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7]",
     event: "border-l-[#22C55E] bg-[#F0FDF4] text-[#14532D] hover:bg-[#DCFCE7]",
     bar: "bg-[#22C55E]",
-    badge: "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]",
+    badge: "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]",
   },
   ENDED: {
     label: "Ended",
-    chip: "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:bg-[#F1F5F9]",
-    event: "border-l-[#94A3B8] bg-[#F8FAFC] text-[#475569] hover:bg-[#F1F5F9]",
+    chip: "border-[#CBD5E1] bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]",
+    event: "border-l-[#94A3B8] bg-[#F1F5F9] text-[#334155] hover:bg-[#E2E8F0]",
     bar: "bg-[#94A3B8]",
     badge: "border-[#E2E8F0] bg-[#F1F5F9] text-[#475569]",
   },
   CANCELLED: {
     label: "Cancelled",
-    chip: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] line-through decoration-[#991B1B]/40 hover:bg-[#FEE2E2]",
-    event: "border-l-[#EF4444] bg-[#FEF2F2] text-[#991B1B] line-through decoration-[#991B1B]/40 hover:bg-[#FEE2E2]",
+    chip: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]",
+    event: "border-l-[#EF4444] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]",
     bar: "bg-[#EF4444]",
-    badge: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]",
+    badge: "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]",
   },
 };
 
