@@ -104,20 +104,20 @@ export function AuthSplitLayout({ children, label }: { children: React.ReactNode
       </div>
 
       {/* Right: logo, the page's card, footer */}
-      <div className="flex h-full flex-col items-center justify-center gap-8 overflow-y-auto px-4 py-10 lg:bg-transparent">
-        <div className="login-anim-fade-up flex w-full max-w-md items-center justify-center lg:justify-end">
+      <div className="flex h-full min-h-0 flex-col items-center overflow-y-auto px-4 pb-4 pt-10 lg:bg-transparent lg:pt-[8vh]">
+        <div className="login-anim-fade-up flex w-full max-w-md shrink-0 items-center justify-center lg:justify-end">
           <Image src="/assets/logo.png" alt="TeqCertify" width={160} height={36} priority className="h-8 w-auto object-contain" />
         </div>
 
         <section
           aria-label={label}
-          className="login-anim-fade-up w-full max-w-md rounded-2xl border border-[#F0EAE6] bg-white p-8 shadow-lg shadow-[#DE896A]/5"
+          className="login-anim-fade-up mt-8 w-full max-w-md shrink-0 rounded-2xl border border-[#F0EAE6] bg-white p-8 shadow-lg shadow-[#DE896A]/5"
           style={{ animationDelay: "120ms" }}
         >
           {children}
         </section>
 
-        <p className="login-anim-fade text-xs text-[#C7B6AC]" style={{ animationDelay: "300ms" }}>
+        <p className="login-anim-fade mt-auto shrink-0 pt-6 text-xs text-[#C7B6AC]" style={{ animationDelay: "300ms" }}>
           &copy; {new Date().getFullYear()} TeqCertify. All rights reserved.
         </p>
       </div>

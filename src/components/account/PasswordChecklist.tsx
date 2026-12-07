@@ -113,6 +113,7 @@ export function PasswordRequirements({
   password,
   current = "",
   className,
+  compact = false,
 }: {
   /** Prefix for the element ids; the list is `${id}-rules` so the input can reference it with aria-describedby. */
   id: string;
@@ -120,6 +121,8 @@ export function PasswordRequirements({
   password: string;
   current?: string;
   className?: string;
+  /** Tighter spacing for cards that must fit one screen (the signed-out pages). */
+  compact?: boolean;
 }) {
   const { results, metCount, strengthCount } = evaluatePasswordRules(rules, password, current);
 
@@ -133,7 +136,7 @@ export function PasswordRequirements({
           {metCount} of {rules.length} met
         </p>
       </div>
-      <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden="true">
+      <div className={cn("grid grid-cols-4 gap-1", compact ? "mt-1.5" : "mt-2")} aria-hidden="true">
         {[1, 2, 3, 4].map((segment) => (
           <span
             key={segment}
@@ -147,7 +150,7 @@ export function PasswordRequirements({
       <ul
         id={`${id}-rules`}
         aria-labelledby={`${id}-rules-title`}
-        className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2.5 min-[380px]:grid-cols-2"
+        className={cn("grid grid-cols-1 gap-x-4 min-[380px]:grid-cols-2", compact ? "mt-2 gap-y-1.5" : "mt-3 gap-y-2.5")}
       >
         {rules.map((rule, i) => {
           const met = results[i];
