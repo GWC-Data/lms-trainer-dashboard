@@ -28,6 +28,7 @@ import {
 } from "./statusStyles";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SegmentedTimeInput } from "./SegmentedTimeInput";
+import { AttendanceTiles } from "./AttendanceTiles";
 import { InAppRegister } from "./InAppRegister";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
@@ -866,36 +867,14 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
               )}
             </div>
 
-            <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-live="polite">
-              {(
-                [
-                  { label: "Total trainees", value: rows.length, status: null },
-                  { label: "Present", value: counts.present, status: "PRESENT" },
-                  { label: "Absent", value: counts.absent, status: "ABSENT" },
-                  { label: "Late", value: counts.late, status: "LATE" },
-                  { label: "Excused", value: counts.excused, status: "EXCUSED" },
-                  {
-                    label: preview.missingTrainees.length > 0 ? "Missing" : "Invalid / blank",
-                    value: preview.missingTrainees.length > 0 ? preview.missingTrainees.length : rowsWithErrors,
-                    status: "INVALID",
-                  },
-                ] as const
-              ).map(({ label, value, status }) => {
-                const style = status && status !== "INVALID" ? ATTENDANCE_STATUS_STYLES[status] : null;
-                const zero = value === 0;
-                const tile = status === null ? "border-[#EEF1F5] border-l-[#94A3B8] bg-[#F8FAFC]" : zero ? MUTED_TILE : style ? style.tile : INVALID_TILE;
-                const number = status === null ? "text-[#142B49]" : zero ? MUTED_NUMBER : style ? style.text : "text-rose-800";
-                return (
-                  <div key={label} className={cn("rounded-[6px] border border-l-[3px] px-3 py-2", tile)}>
-                    <dt className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#475569]">
-                      {style && !zero && <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", style.dot)} />}
-                      {label}
-                    </dt>
-                    <dd className={cn("text-[18px] font-semibold leading-6 tabular-nums", number)}>{value}</dd>
-                  </div>
-                );
-              })}
-            </dl>
+            <AttendanceTiles
+              className="mt-3"
+              counts={{ total: rows.length, present: counts.present, absent: counts.absent, late: counts.late, excused: counts.excused }}
+              extra={{
+                label: preview.missingTrainees.length > 0 ? "Missing" : "Invalid / blank",
+                value: preview.missingTrainees.length > 0 ? preview.missingTrainees.length : rowsWithErrors,
+              }}
+            />
 
             {(preview.fileErrors.length > 0 ||
               preview.missingTrainees.length > 0 ||

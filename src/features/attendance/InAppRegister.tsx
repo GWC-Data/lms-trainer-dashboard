@@ -13,9 +13,18 @@ import {
   type InAppRoster,
   type RegisterStatus,
 } from "@/services/api/attendanceRegisterApi";
+import { AttendanceTiles } from "./AttendanceTiles";
 import { ATTENDANCE_STATUS_STYLES, attendanceStatusStyle, type AttendanceStatusKey } from "./statusStyles";
 
 const REMARKS_MAX = 500;
+
+/** Selected segment fill per status (a literal class each, so Tailwind keeps them). */
+const SELECTED_BG: Record<AttendanceStatusKey, string> = {
+  PRESENT: "bg-emerald-100",
+  ABSENT: "bg-rose-100",
+  LATE: "bg-amber-100",
+  EXCUSED: "bg-sky-100",
+};
 
 interface Entry {
   status: RegisterStatus;
@@ -177,6 +186,9 @@ export function InAppRegister({
         </div>
       ) : (
         <>
+          <div className="border-b border-[#E5E7EB] p-4 sm:px-5">
+            <AttendanceTiles counts={{ total: trainees.length, present: counts.PRESENT, absent: counts.ABSENT, late: counts.LATE, excused: counts.EXCUSED }} />
+          </div>
           <div className="max-h-[480px] overflow-auto [scrollbar-width:thin]">
             <table className="w-full min-w-[720px] table-fixed text-left text-[13px]">
               <colgroup>
@@ -219,7 +231,7 @@ export function InAppRegister({
                                 onClick={() => setEntry(t.enrollmentId, { status: s })}
                                 className={cn(
                                   "h-8 border-r border-[#E5E7EB] px-2.5 text-[12.5px] font-medium transition-colors last:border-r-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] disabled:cursor-not-allowed",
-                                  active ? cn(style.tile.split(" ").filter((c) => c.startsWith("bg-"))[0], style.text, "font-semibold") : "text-[#64748B] hover:bg-[#F8FAFC]"
+                                  active ? cn(SELECTED_BG[s as AttendanceStatusKey], style.text, "font-semibold") : "bg-white text-[#64748B] hover:bg-[#F8FAFC]"
                                 )}
                               >
                                 {style.label}
@@ -250,15 +262,12 @@ export function InAppRegister({
 
           <div className="flex flex-col gap-2 border-t border-[#E5E7EB] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div className="min-w-0 text-[12.5px]">
-              <p className="font-medium tabular-nums text-[#142B49]" aria-live="polite">
-                {trainees.length} trainee{trainees.length === 1 ? "" : "s"}: {summaryText}
-              </p>
               {submitError ? (
                 <p role="alert" className="mt-1 text-[13px] text-red-700">
                   {submitError}
                 </p>
               ) : (
-                <p className="mt-0.5 text-[12px] text-[#64748B]">Remarks may be visible to trainees. The session is closed after submission.</p>
+                <p className="text-[12px] text-[#64748B]">Remarks may be visible to trainees. The session is closed after submission.</p>
               )}
             </div>
             <Button type="button" onClick={() => {
