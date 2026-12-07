@@ -182,6 +182,26 @@ html {
   line-height: 1.4;
 }
 
+/* Suppress AG Grid cell focus boxes on mouse click; keyboard navigation highlights the whole row instead. */
+.ag-trainer-grid .ag-ltr .ag-cell-focus:not(.ag-cell-range-selected):focus-within,
+.ag-trainer-grid .ag-rtl .ag-cell-focus:not(.ag-cell-range-selected):focus-within,
+.ag-trainer-grid .ag-cell-focus,
+.ag-trainer-grid .ag-cell:focus,
+.ag-trainer-grid .ag-cell:focus-within,
+.ag-trainer-grid .ag-cell-range-single-cell {
+  border-color: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.ag-trainer-grid .ag-row:has(.ag-cell:focus-visible) {
+  background-color: #fdf3f0 !important;
+  box-shadow:
+    inset 3px 0 0 #de896a,
+    inset 0 1px 0 rgba(222, 137, 106, 0.35),
+    inset 0 -1px 0 rgba(222, 137, 106, 0.35);
+}
+
 /* Frozen columns: a single hairline separator instead of a cast shadow. */
 .ag-trainer-grid .ag-pinned-left-header,
 .ag-trainer-grid .ag-pinned-left-cols-container,
