@@ -10,6 +10,7 @@ import {
   Check,
   FileSpreadsheet,
   ClipboardList,
+  Info,
   Lock,
   Plus,
   RefreshCw,
@@ -206,7 +207,7 @@ const valuesFromQuiz = (quiz: Row): WizardValues => {
     title: String(quiz.title ?? ""),
     description: String(quiz.description ?? ""),
     courseId: String(quiz.courseId ?? ""),
-    passingMarks: quiz.passingMarks != null && Number(quiz.passingMarks) > 0 ? formatMarks(quiz.passingMarks) : "",
+    passingMarks: quiz.passingMarks != null && Number(quiz.passingMarks) > 0 ? String(roundUpPassing(Number(quiz.passingMarks))) : "",
     maxAttempts: String(quiz.maxAttempts ?? "1"),
     durationMinutes: quiz.durationMinutes == null ? "" : String(quiz.durationMinutes),
     availableFrom: startYmd,
@@ -217,21 +218,31 @@ const valuesFromQuiz = (quiz: Row): WizardValues => {
 };
 
 /*
- * Marks are decimal throughout the assessment system: question marks are NUMERIC(6,2) (minimum 0.25), total and
- * passing marks NUMERIC(7,2), and a result passes when obtained >= passing_marks. Passing marks therefore accept up to
- * two decimal places, from 0.01 up to the total. Comparisons use integer hundredths to avoid floating-point drift.
+ * Question marks may be decimal (NUMERIC(6,2), minimum 0.25), so the total can be too, but a quiz's PASSING marks are a
+ * whole number from 1 up to the total (the server enforces the same: integer, not above the total). A result passes
+ * when obtained >= passing marks.
  */
-const PASSING_FORMAT = /^(\d+(\.\d*)?|\.\d+)$/;
-const toHundredths = (n: number) => Math.round(n * 100);
+const WHOLE_NUMBER = /^\d+$/;
 
-/** Parsed passing marks, or null while the text is empty or not a positive number with at most 2 decimals. */
+/** Parsed passing marks, or null while the text is empty or not a whole number of at least 1. */
 const parsePassingMarks = (raw: string): number | null => {
   const t = raw.trim();
-  if (!PASSING_FORMAT.test(t)) return null;
-  const [, frac = ""] = t.split(".");
-  if (frac.length > 2) return null;
+  if (!WHOLE_NUMBER.test(t)) return null;
   const n = Number(t);
-  return Number.isFinite(n) && toHundredths(n) > 0 ? n : null;
+  return Number.isSafeInteger(n) && n >= 1 ? n : null;
+};
+
+/** A saved decimal passing mark (from before the whole-number rule) rounds up: 3.5 -> 4. */
+const roundUpPassing = (n: number): number => Math.ceil(n - 1e-9);
+
+/** Largest whole passing mark a quiz of this total can have (a total of 7.5 allows up to 7). */
+const maxWholePassing = (totalMarks: number): number => Math.floor(totalMarks + 1e-9);
+
+/** Math.ceil(total x pct / 100), kept within 1..total. Null when the total is below 1 (no whole mark fits). */
+const defaultPassingMarks = (totalMarks: number, pct: number): number | null => {
+  const max = maxWholePassing(totalMarks);
+  if (max < 1) return null;
+  return Math.min(max, Math.max(1, Math.ceil((totalMarks * pct) / 100 - 1e-9)));
 };
 
 const formatPercent = (n: number) => `${Number(n.toFixed(2))}%`;
@@ -245,14 +256,16 @@ const validatePassingMarksValue = (
   if (!trimmed) {
     return targetStatus === "PUBLISHED" ? "Enter passing marks before publishing." : undefined;
   }
-  const range =
-    totalMarks > 0 ? `between 0.01 and ${formatMarks(totalMarks)}` : "greater than 0";
-  if (trimmed.startsWith("-")) return `Passing marks cannot be negative. Enter a value ${range}.`;
-  if (!PASSING_FORMAT.test(trimmed)) return `Enter a number ${range}, with up to 2 decimal places.`;
-  if ((trimmed.split(".")[1] ?? "").length > 2) return "Use at most 2 decimal places.";
+  const max = maxWholePassing(totalMarks);
+  const range = totalMarks > 0 ? (max >= 1 ? `between 1 and ${max}` : "of at least 1") : "of at least 1";
+  if (trimmed.startsWith("-")) return `Passing marks cannot be negative. Enter a whole number ${range}.`;
+  if (/^\d*[.,]\d*$/.test(trimmed) && trimmed !== "." && trimmed !== ",") {
+    return "Passing marks must be a whole number (no decimals).";
+  }
+  if (!WHOLE_NUMBER.test(trimmed)) return `Enter a whole number ${range}.`;
   const num = Number(trimmed);
-  if (!Number.isFinite(num) || toHundredths(num) <= 0) return `Passing marks must be at least 0.01.`;
-  if (totalMarks > 0 && toHundredths(num) > toHundredths(totalMarks)) {
+  if (!Number.isSafeInteger(num) || num < 1) return "Passing marks must be at least 1.";
+  if (totalMarks > 0 && num > totalMarks) {
     return `Passing marks cannot exceed total marks (${formatMarks(totalMarks)}).`;
   }
   return undefined;
@@ -291,6 +304,11 @@ export function CreateQuizWizard({
   const [batches, setBatches] = useState<Row[]>([]);
   const [courses, setCourses] = useState<Row[]>([]);
   const [passingMarksTouched, setPassingMarksTouched] = useState(false);
+  // Edit only: the decimal passing mark this quiz was saved with (before the whole-number rule), kept for the note.
+  const [legacyDecimalPassing] = useState<number | null>(() => {
+    const saved = quiz?.passingMarks == null ? NaN : Number(quiz.passingMarks);
+    return Number.isFinite(saved) && !Number.isInteger(saved) ? saved : null;
+  });
   const [loadingOptions, setLoadingOptions] = useState(!editing);
   const [optionsError, setOptionsError] = useState("");
   const [optionsTick, setOptionsTick] = useState(0);
@@ -490,28 +508,26 @@ export function CreateQuizWizard({
 
   const coursePassTarget = useMemo(() => {
     if (editing || courseMinScorePct === null || calculatedTotalMarks <= 0) return null;
-    const raw = Math.round(((calculatedTotalMarks * courseMinScorePct) / 100) * 100) / 100;
-    return Math.min(calculatedTotalMarks, Math.max(0.01, raw));
+    return defaultPassingMarks(calculatedTotalMarks, courseMinScorePct);
   }, [editing, courseMinScorePct, calculatedTotalMarks]);
 
   const belowCoursePassMark = useMemo(() => {
     if (editing || coursePassTarget === null) return false;
     const entered = parsePassingMarks(values.passingMarks);
-    return entered !== null && toHundredths(entered) < toHundredths(coursePassTarget);
+    return entered !== null && entered < coursePassTarget;
   }, [editing, coursePassTarget, values.passingMarks]);
 
   // In Create mode only, default/recompute passing marks from course minScorePct until manually edited.
   useEffect(() => {
     if (editing || passingMarksTouched) return;
-    const nextValue = coursePassTarget !== null ? formatMarks(coursePassTarget) : "";
+    const nextValue = coursePassTarget !== null ? String(coursePassTarget) : "";
     setValues((prev) => (prev.passingMarks === nextValue ? prev : { ...prev, passingMarks: nextValue }));
   }, [editing, passingMarksTouched, coursePassTarget]);
 
   const passingPercentage = useMemo(() => {
     const num = parsePassingMarks(values.passingMarks);
-    const totalCents = toHundredths(calculatedTotalMarks);
-    if (num === null || totalCents <= 0 || toHundredths(num) > totalCents) return null;
-    return (toHundredths(num) / totalCents) * 100;
+    if (num === null || calculatedTotalMarks <= 0 || num > calculatedTotalMarks) return null;
+    return (num / calculatedTotalMarks) * 100;
   }, [values.passingMarks, calculatedTotalMarks]);
 
   // Revalidate passing marks reactively whenever total question marks change (or on edit).
@@ -1684,7 +1700,9 @@ export function CreateQuizWizard({
                     hint={
                       parsePassingMarks(values.passingMarks) !== null
                         ? `Trainees must score at least ${values.passingMarks.trim()} ${Number(values.passingMarks) === 1 ? "mark" : "marks"} to pass this quiz.`
-                        : `Enter a value between 0.01 and ${formatMarks(calculatedTotalMarks)}, up to 2 decimal places.`
+                        : maxWholePassing(calculatedTotalMarks) >= 1
+                          ? `Enter a whole number between 1 and ${maxWholePassing(calculatedTotalMarks)}.`
+                          : "The total marks are below 1, so no whole-number passing mark fits. Add marks to your questions."
                     }
                     error={errors.passingMarks}
                   >
@@ -1696,8 +1714,11 @@ export function CreateQuizWizard({
                             aria-describedby={p.describedBy}
                             aria-invalid={p.invalid}
                             error={p.invalid}
-                            type="text"
-                            inputMode="decimal"
+                            type="number"
+                            inputMode="numeric"
+                            step={1}
+                            min={1}
+                            max={Math.max(1, maxWholePassing(calculatedTotalMarks))}
                             autoComplete="off"
                             placeholder="Enter marks"
                             disabled={isReadOnly || saving}
@@ -1715,8 +1736,8 @@ export function CreateQuizWizard({
                         {!editing && courseMinScorePct !== null && coursePassTarget !== null && (
                           <div className="space-y-1.5">
                             <p className="text-[12.5px] leading-[18px] text-[#64748B]">
-                              Course pass mark is {formatMarks(courseMinScorePct)}% ({formatMarks(coursePassTarget)} of{" "}
-                              {formatMarks(calculatedTotalMarks)})
+                              Course pass mark is {formatMarks(courseMinScorePct)}% → {coursePassTarget} of{" "}
+                              {formatMarks(calculatedTotalMarks)} (rounded up)
                             </p>
                             {belowCoursePassMark && (
                               <p
@@ -1728,6 +1749,15 @@ export function CreateQuizWizard({
                               </p>
                             )}
                           </div>
+                        )}
+                        {editing && legacyDecimalPassing !== null && (
+                          <p role="status" className="inline-flex items-start gap-1.5 text-[12.5px] leading-[18px] text-amber-800">
+                            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                            <span>
+                              This quiz was saved with a passing mark of {formatMarks(legacyDecimalPassing)}. Passing marks are now whole
+                              numbers, so it is shown rounded up to {roundUpPassing(legacyDecimalPassing)}. Saving applies the new value.
+                            </span>
+                          </p>
                         )}
                         {passingPercentage !== null && (
                           <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[#E5E7EB]">

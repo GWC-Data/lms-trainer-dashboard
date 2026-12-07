@@ -165,6 +165,7 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
     if (editing && values.passingMarks.trim()) {
       const passing = Number(values.passingMarks);
       if (!Number.isFinite(passing) || passing < 0) next.passingMarks = "Passing marks cannot be negative.";
+      else if (kind === "QUIZ" && !Number.isInteger(passing)) next.passingMarks = "Passing marks must be a whole number (no decimals).";
       else if (passing > totalMarks) next.passingMarks = `Passing marks cannot exceed the total marks (${totalMarks}).`;
     }
     if (values.availableFrom && values.deadline && values.deadline < values.availableFrom) next.deadline = "The deadline cannot be before the available-from date.";
