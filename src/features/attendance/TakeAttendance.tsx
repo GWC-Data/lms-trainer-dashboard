@@ -28,6 +28,7 @@ import {
 } from "./statusStyles";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SegmentedTimeInput } from "./SegmentedTimeInput";
+import { InAppRegister } from "./InAppRegister";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
@@ -41,6 +42,7 @@ import {
   downloadAttendanceTemplate,
   previewAttendanceUpload,
   submitAttendanceRegister,
+  submitInAppAttendance,
   type RegisterPreview,
   type RegisterPreviewRow,
   type RegisterStatus,
@@ -180,6 +182,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [result, setResult] = useState<(RegisterSubmitResult & { reconciled?: boolean }) | null>(null);
+  // "Mark in app" (default) or the Excel register; both end in the same success / already-taken states.
+  const [mode, setMode] = useState<"app" | "excel">("app");
   const submitLock = useRef(false);
   const requestSeq = useRef(0);
   // Attendance already recorded for the chosen batch + date, looked up from the existing sessions API
@@ -405,24 +409,14 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     return false;
   };
 
-  const submit = async () => {
-    if (!canSubmit || !preview || submitLock.current) return;
+  /** Shared by both paths: one lock, one success state, one "connection dropped" recovery, one already-taken handler. */
+  const runSubmit = async (call: () => Promise<RegisterSubmitResult>) => {
+    if (submitLock.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setSubmitError("");
     try {
-      const data = await submitAttendanceRegister({
-        batchId: effectiveBatchId,
-        sessionDate: effectiveDate,
-        startTime,
-        endTime,
-        rosterHash: preview.rosterHash,
-        rows: rows.map((r) => ({
-          enrollmentId: r.enrollmentId as string,
-          status: r.status as RegisterStatus,
-          remarks: r.remarks.trim() || undefined,
-        })),
-      });
+      const data = await call();
       setResult(data);
       setTakenTick((n) => n + 1);
       toast.success(`Attendance submitted for ${data.marked} trainee${data.marked === 1 ? "" : "s"}`);
@@ -444,6 +438,31 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
       submitLock.current = false;
       setSubmitting(false);
     }
+  };
+
+  const submit = async () => {
+    if (!canSubmit || !preview) return;
+    await runSubmit(() =>
+      submitAttendanceRegister({
+        batchId: effectiveBatchId,
+        sessionDate: effectiveDate,
+        startTime,
+        endTime,
+        rosterHash: preview.rosterHash,
+        rows: rows.map((r) => ({
+          enrollmentId: r.enrollmentId as string,
+          status: r.status as RegisterStatus,
+          remarks: r.remarks.trim() || undefined,
+        })),
+      })
+    );
+  };
+
+  const submitInApp = async (entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>) => {
+    if (!formValid || takenBlocked) return;
+    await runSubmit(() =>
+      submitInAppAttendance({ batchId: effectiveBatchId, sessionDate: effectiveDate, startTime, endTime, entries })
+    );
   };
 
   const startNew = () => {
@@ -657,7 +676,45 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         </div>
       )}
 
-      {/* 2. Template and upload */}
+      {/* 2. How to record it */}
+      <div role="radiogroup" aria-label="How to take attendance" className="inline-flex overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+        {(
+          [
+            { value: "app", label: "Mark in app" },
+            { value: "excel", label: "Excel register" },
+          ] as const
+        ).map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={mode === o.value}
+            onClick={() => setMode(o.value)}
+            className={cn(
+              "h-9 border-r border-[#E5E7EB] px-4 text-[13px] font-medium last:border-r-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]",
+              mode === o.value ? "bg-[#FDF3F0] font-semibold text-[#8C4438]" : "text-[#64748B] hover:bg-[#F8FAFC]"
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "app" && (
+        <InAppRegister
+          batchId={effectiveBatchId}
+          sessionDate={effectiveDate}
+          disabled={!formValid || takenBlocked}
+          submitting={submitting}
+          submitError={submitError}
+          errorMessage={attendanceErrorMessage}
+          onTaken={markTakenFrom}
+          onSubmit={(entries) => void submitInApp(entries)}
+        />
+      )}
+
+      {/* 2b. Template and upload */}
+      {mode === "excel" && (
       <section aria-label="Excel register" className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
         <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Excel register</h2>
         <p className="mt-0.5 text-[12.5px] text-[#64748B]">
@@ -746,16 +803,17 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           </p>
         )}
       </section>
+      )}
 
       {/* 3. Preview */}
-      {previewing && (
+      {mode === "excel" && previewing && (
         <div className="space-y-2" role="status" aria-label="Validating file">
           <Skeleton className="h-16 w-full rounded-[8px]" />
           <Skeleton className="h-48 w-full rounded-[8px]" />
         </div>
       )}
 
-      {preview && !previewing && (
+      {mode === "excel" && preview && !previewing && (
         <section aria-label="Attendance preview" className="rounded-[8px] border border-[#E5E7EB] bg-white">
           <div className="border-b border-[#E5E7EB] p-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
