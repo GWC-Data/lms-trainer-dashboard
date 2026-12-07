@@ -241,12 +241,15 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
 
   const pickerItems = useMemo(
     () =>
-      gradedProjects.map((p) => ({
+      projects.map((p) => ({
         id: p.id,
         title: p.title,
         batchName: p.batches.map((b) => b.name).join(", ") || "Assigned batches",
+        ...(p.maxMarks === null || p.maxMarks === undefined
+          ? { blocked: { note: "Max marks not set", linkLabel: "Edit project to set max marks", href: `/trainer/projects/assignments/${encodeURIComponent(p.id)}?edit=1` } }
+          : {}),
       })),
-    [gradedProjects]
+    [projects]
   );
 
   const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, term].join("|");
@@ -509,10 +512,19 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
       align: "center",
       headerClass: "[&_.ag-header-cell-label]:justify-center",
       minWidth: 150,
-      maxWidth: 170,
+      maxWidth: 200,
       cell: (r) =>
         r.maxMarks === null ? (
-          <span className="text-[13px] text-[#64748B]">—</span>
+          r.projectAssignmentId ? (
+            <span className="min-w-0 text-[12px] leading-tight text-[#94A3B8]">
+              <span className="block">Max marks not set</span>
+              <a href={`/trainer/projects/assignments/${encodeURIComponent(r.projectAssignmentId)}?edit=1`} className="text-[#8C4438] hover:underline">
+                Edit project to set max marks
+              </a>
+            </span>
+          ) : (
+            <span className="text-[13px] text-[#64748B]">—</span>
+          )
         ) : (
           <MarksInputCell store={store} base={toBase(r)} editable={canEvaluate && isEditable(r)} reason={readOnlyReason(r)} />
         ),

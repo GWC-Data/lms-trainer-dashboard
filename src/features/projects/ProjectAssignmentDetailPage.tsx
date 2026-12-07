@@ -1,7 +1,7 @@
 "use client";
 
 import { MarkdownText } from "./MarkdownText";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock, LockOpen, Pencil } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +34,13 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
   const [error, setError] = useState<{ message: string; notFound: boolean; unavailable?: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
+  // ?edit=1 (the "Edit project to set max marks" links) opens the edit dialog once the page has loaded.
+  const editRequested = useRef(false);
+  useEffect(() => {
+    if (!detail || editRequested.current || typeof window === "undefined") return;
+    editRequested.current = true;
+    if (new URLSearchParams(window.location.search).get("edit") === "1") setEditOpen(true);
+  }, [detail]);
   const [statusBusy, setStatusBusy] = useState(false);
 
   usePublishCrumbTitle(assignmentId, detail?.title);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { ChevronRight, SearchX } from "lucide-react";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
@@ -9,6 +10,8 @@ export interface PickableAssignment {
   id: string;
   title: string;
   batchName: string;
+  /** Listed but not selectable (for example "Max marks not set"), with an optional link to fix it. */
+  blocked?: { note: string; linkLabel?: string; href?: string };
 }
 
 /** "Choose assignment": a searchable list (title + batch). Picking one hands its id to the caller, which continues the flow. */
@@ -78,6 +81,25 @@ export function AssignmentPickerDialog({
             <ul className="max-h-[46dvh] divide-y divide-[#F1F5F9] overflow-y-auto rounded-[8px] border border-[#E5E7EB]">
               {shown.map((a) => (
                 <li key={a.id}>
+                  {a.blocked ? (
+                    <div className="flex w-full items-center gap-3 bg-[#F8FAFC] px-3.5 py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-medium text-[#94A3B8]">{a.title}</span>
+                        <span className="mt-0.5 block truncate text-[12px] text-[#94A3B8]">{a.batchName}</span>
+                        <span className="mt-0.5 block text-[12px] text-[#64748B]">
+                          {a.blocked.note}
+                          {a.blocked.href && (
+                            <>
+                              {" · "}
+                              <Link href={a.blocked.href} className="font-medium text-[#8C4438] hover:underline" onClick={onClose}>
+                                {a.blocked.linkLabel ?? "Edit"}
+                              </Link>
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    </div>
+                  ) : (
                   <button
                     type="button"
                     onClick={() => onPick(a.id)}
@@ -89,6 +111,7 @@ export function AssignmentPickerDialog({
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-[#94A3B8] transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
                   </button>
+                  )}
                 </li>
               ))}
             </ul>

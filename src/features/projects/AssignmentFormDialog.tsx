@@ -160,7 +160,8 @@ export function AssignmentFormDialog({
     setCourseId(assignment?.courseId ?? "");
     setInstitutionId("");
     setBatchIds(ids);
-    const marks = assignment && assignment.maxMarks != null ? String(assignment.maxMarks) : "";
+    // Maximum marks are required: a new project starts at 100; an old ungraded project must be given a value.
+    const marks = assignment ? (assignment.maxMarks != null ? String(assignment.maxMarks) : "") : "100";
     setMaxMarks(marks);
     setTouched({});
     setServerErrors({});
@@ -310,7 +311,8 @@ export function AssignmentFormDialog({
     if (!date) next.date = "Choose a deadline date.";
     else if (!time) next.time = "Choose a deadline time.";
     else if (deadlineInstant(date, time) <= Date.now()) next.deadline = "The deadline must be in the future.";
-    if (maxMarks.trim()) {
+    if (!maxMarks.trim()) next.maxMarks = "Enter the maximum marks.";
+    else {
       const n = Number(maxMarks);
       if (!Number.isFinite(n) || n <= 0 || n > MAX_MARKS_LIMIT) next.maxMarks = `Enter a number above 0 and up to ${MAX_MARKS_LIMIT}.`;
       else if (!/^\d+(\.\d{1,2})?$/.test(maxMarks.trim())) next.maxMarks = "Use at most 2 decimal places.";
@@ -349,14 +351,13 @@ export function AssignmentFormDialog({
     setFormError("");
     if (!valid) return;
     setSaving(true);
-    const marksValue = maxMarks.trim() ? Number(maxMarks) : null;
-    // On edit an empty field clears the maximum (ungraded); on create it is simply left out.
+    const marksValue = Number(maxMarks);
     const input = {
       title: title.trim(),
       description: description.trim(),
       deadline: `${date}T${time}`,
       batchIds,
-      ...(marksValue !== null || editing ? { maxMarks: marksValue } : {}),
+      maxMarks: marksValue,
     };
     try {
       const saved = assignment ? await updateProjectAssignment(assignment.id, input) : await createProjectAssignment(input);
@@ -446,7 +447,7 @@ export function AssignmentFormDialog({
                       />
                     )}
                   </Block>
-                  <Block id="pa-max-marks" label="Maximum marks" optional error={shown("maxMarks", "maxMarks")}>
+                  <Block id="pa-max-marks" label="Maximum marks" error={shown("maxMarks", "maxMarks")}>
                     {(p) => (
                       <Input
                         id={p.id}
@@ -460,7 +461,7 @@ export function AssignmentFormDialog({
                         onBlur={() => touch("maxMarks")}
                         invalid={p.invalid}
                         describedBy={p.describedBy}
-                        placeholder="e.g. 50"
+                        placeholder="e.g. 100"
                       />
                     )}
                   </Block>
