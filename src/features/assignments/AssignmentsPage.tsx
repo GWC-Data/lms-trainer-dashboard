@@ -253,20 +253,11 @@ export default function AssignmentsPage() {
       maxWidth: 130,
       flex: 0.6,
       tooltipValue: () => "Evaluated trainees / total eligible trainees",
-      cell: (r) =>
-        r.status === "DRAFT" ? (
-          <span className="text-[13px] tabular-nums text-[#142B49]">—</span>
-        ) : (
-          // Opens the assignment's Marks register (template download, upload, preview, save, per-trainee marks).
-          <Link
-            href={`/trainer/assignments/${encodeURIComponent(r.id)}#marks`}
-            aria-label={`Open marks register for ${r.title}: ${r.evaluatedCount ?? 0} of ${r.eligibleCount ?? 0} evaluated`}
-            onClick={(event) => event.stopPropagation()}
-            className="rounded-[4px] px-1.5 text-[13px] font-medium tabular-nums text-[#8C4438] underline decoration-[#DE896A]/50 underline-offset-2 transition-colors hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-          >
-            {r.evaluatedCount ?? 0} / {r.eligibleCount ?? 0}
-          </Link>
-        ),
+      cell: (r) => (
+        <span className="text-[13px] tabular-nums text-[#142B49]">
+          {r.status === "DRAFT" ? "—" : `${r.evaluatedCount ?? 0} / ${r.eligibleCount ?? 0}`}
+        </span>
+      ),
     },
     {
       key: "status",
@@ -405,6 +396,14 @@ export default function AssignmentsPage() {
           ]}
         />
         <DataTable<AssignmentRecord>
+          // Whole-row click opens the detail page; a click on the Evaluated cell lands on its Marks register. Ctrl/Cmd+click opens a new tab.
+          onRowClick={(row, event) => {
+            const target = event?.target;
+            const onEvaluated = target instanceof Element && target.closest('[col-id="evaluated"]') !== null && row.status !== "DRAFT";
+            const href = `/trainer/assignments/${encodeURIComponent(row.id)}${onEvaluated ? "#marks" : ""}`;
+            if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+            else router.push(href);
+          }}
           caption="Assignments"
           columns={columns}
           rows={rows}

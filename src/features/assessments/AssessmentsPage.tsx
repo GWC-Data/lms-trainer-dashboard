@@ -154,6 +154,20 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [submissionsFor, setSubmissionsFor] = useState<Row | null>(null);
   const [submissionsPage, setSubmissionsPage] = useState(1);
   const [submissionsPageSize, setSubmissionsPageSize] = useState(10);
+  // Quiz rows toggle the Submissions panel: the same row again hides it.
+  const toggleSubmissions = (row: Row) => {
+    if (submissionsFor && String(submissionsFor.id) === String(row.id)) setSubmissionsFor(null);
+    else openSubmissions(row);
+  };
+  const viewAttempt = (sub: Row, event?: MouseEvent | KeyboardEvent) => {
+    if (sub.status === "IN_PROGRESS") return;
+    if (isQuiz) {
+      // Quiz attempts open the same review page Reports -> Quiz uses (question, chosen answer, correct answer, score).
+      const href = `/trainer/reports/quiz/${encodeURIComponent(String(sub.id))}?from=quizzes`;
+      if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+      else router.push(href);
+    } else setReviewing(sub);
+  };
   const openSubmissions = (row: Row) => {
     setQuestionsFor(null);
     setSubmissionsPage(1);
@@ -466,19 +480,11 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
       minWidth: isAssignment ? 106 : 98,
       maxWidth: isAssignment ? 122 : 114,
       flex: 0.65,
-      cell: (row) =>
-        isQuiz && num(row.submissionCount) > 0 ? (
-          <button
-            type="button"
-            onClick={() => openSubmissions(row)}
-            aria-label={`View ${num(row.submissionCount)} submission${num(row.submissionCount) === 1 ? "" : "s"} for ${String(row.title ?? "quiz")}`}
-            className="rounded-[4px] px-1.5 text-[13px] font-medium tabular-nums text-[#8C4438] underline decoration-[#DE896A]/50 underline-offset-2 transition-colors hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-          >
-            {num(row.submissionCount)}
-          </button>
-        ) : (
-          <span className="text-[13px] tabular-nums">{num(row.submissionCount)}</span>
-        ),
+      cell: (row) => (
+        <span className="text-[13px] tabular-nums">
+          {num(row.submissionCount)}
+        </span>
+      ),
     },
     {
       key: "status",
@@ -769,6 +775,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
       <DataTable
         caption={copy.title}
+        // Quizzes: a row click toggles that quiz's Submissions panel (empty state when it has none).
+        onRowClick={isQuiz ? (row) => toggleSubmissions(row) : undefined}
         columns={columns}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
@@ -982,6 +990,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           </div>
           <DataTable
             caption={`Submissions for ${String(submissionsFor.title)}`}
+            onRowClick={(sub, event) => viewAttempt(sub, event)}
             rowHeight={54}
             actionsWidth={112}
             columns={[
@@ -1082,16 +1091,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             }}
             actions={(sub) =>
               sub.status === "IN_PROGRESS" ? null : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    isQuiz
-                      ? // Quiz attempts open the same review page Reports -> Quiz uses (question, chosen answer, correct answer, score).
-                        router.push(`/trainer/reports/quiz/${encodeURIComponent(String(sub.id))}?from=quizzes`)
-                      : setReviewing(sub)
-                  }
-                >
+                <Button variant="outline" size="sm" onClick={() => viewAttempt(sub)}>
                   {isQuiz ? "View attempt" : canEvaluate && sub.status === "SUBMITTED" ? "Evaluate" : "Review"}
                 </Button>
               )
