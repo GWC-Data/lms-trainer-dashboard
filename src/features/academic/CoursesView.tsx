@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import {
   ArrowRight,
   BookOpen,
@@ -132,6 +133,7 @@ function useCountUp(target: number, ready: boolean, doneRef: { current: boolean 
 
 export function CoursesPage() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const queryInstitutionId = searchParams.get("institutionId")?.trim() || "";
 
   const user = useAppSelector((state) => state.auth.user);
@@ -894,7 +896,19 @@ export function CoursesPage() {
                     return (
                       <tr
                         key={id}
-                        className="transition-colors duration-150 hover:bg-[#FDF8F6] motion-reduce:transition-none"
+                        tabIndex={0}
+                        aria-label={`Open ${name}`}
+                        onClick={(event) => {
+                          if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, [role='menu'], [role='menuitem']")) return;
+                          const selection = window.getSelection();
+                          if (selection && !selection.isCollapsed && selection.toString().trim() !== "") return;
+                          navigateRow(router, `/trainer/courses/${encodeURIComponent(id)}`, event);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" || event.target !== event.currentTarget) return;
+                          navigateRow(router, `/trainer/courses/${encodeURIComponent(id)}`, event);
+                        }}
+                        className="cursor-pointer transition-colors duration-150 hover:bg-[#FDF8F6] focus:outline-none focus-visible:bg-[#FDF8F6] motion-reduce:transition-none"
                       >
                         <td className="px-4 py-3 align-middle">
                           <div className="flex min-w-0 items-center gap-3">

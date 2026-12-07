@@ -3,6 +3,7 @@ import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import {
   Archive,
   CheckCircle2,
@@ -503,6 +504,11 @@ export default function MaterialsPage() {
 
       <DataTable
         caption="Learning Materials"
+        onRowClick={(row, event) => {
+          const id = String(row.id);
+          if (event && (event.ctrlKey || event.metaKey)) navigateRow(router, `/trainer/content/documents/${encodeURIComponent(id)}`, event);
+          else rememberAndOpen(id);
+        }}
         rowHeight={50}
         actionsWidth={132}
         actionsMinWidth={128}

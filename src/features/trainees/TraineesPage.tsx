@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColDef, ICellRendererParams } from "ag-grid-community";
 import { ArrowUpRight, Layers, RefreshCw, SearchX, UserCheck, Users } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
@@ -177,6 +178,7 @@ function BatchCellRenderer({
 }
 
 export default function TraineesPage() {
+  const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("trainee:read");
   const canReadBatches = permissions.includes("batch:read");
@@ -811,6 +813,7 @@ export default function TraineesPage() {
         columnDefs={columnDefs}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
+        onRowClick={(row, event) => navigateRow(router, `/trainer/trainees/${encodeURIComponent(String(row.id))}`, event)}
         rowHeight={54}
         headerHeight={40}
         containerClassName="[&_.ag-header-cell-text]:text-[13px] [&_.ag-header-cell-text]:font-medium [&_.ag-header-cell-text]:text-[#64748B] [&_.ag-center-aligned-header_.ag-header-cell-label]:justify-center [&_.ag-center-aligned-header_.ag-header-cell-label]:text-center"

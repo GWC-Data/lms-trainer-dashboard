@@ -262,6 +262,10 @@ export default function AttendanceHistory({
         columns={columns}
         rows={sessions.rows}
         rowKey={(row) => String(row.id)}
+        // Whole-row click opens the same register as "View attendance" (cancelled sessions have none).
+        onRowClick={(row) => {
+          if (String(row.status ?? "").toUpperCase() !== "CANCELLED") setViewing(row);
+        }}
         rowHeight={48}
         toolbar={toolbar}
         loading={sessions.loading}

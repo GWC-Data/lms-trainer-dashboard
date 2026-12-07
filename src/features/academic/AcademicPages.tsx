@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import {
   ArrowRight,
   CheckCircle2,
@@ -37,6 +39,7 @@ interface BatchSummaryCounts {
 }
 
 export function BatchesPage() {
+  const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("batch:read");
 
@@ -518,6 +521,7 @@ export function BatchesPage() {
         columns={columns}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
+        onRowClick={(row, event) => navigateRow(router, `/trainer/batches/${encodeURIComponent(String(row.id))}`, event)}
         rowHeight={54}
         actionsWidth={124}
         actionsMinWidth={118}

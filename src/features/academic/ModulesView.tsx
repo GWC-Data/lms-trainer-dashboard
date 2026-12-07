@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Boxes, Building2, Globe, Lock, MoreHorizontal, Plus, RefreshCw, SearchX, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
+import { navigateRow } from "@/lib/navigateRow";
 import { SharedDataGrid, type SharedGridColumn } from "@/components/data/SharedDataGrid";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { Button } from "@/components/ui/Button";
@@ -875,7 +876,7 @@ export function ModulesPage() {
           emptyHint={emptyModulesHint}
           emptyIcon={Boxes}
           emptyState={emptyState}
-          onRowClick={(row) => router.push(moduleHref(row))}
+          onRowClick={(row, event) => navigateRow(router, moduleHref(row), event)}
           containerClassName="[&_.ag-header-cell-label]:text-[12.5px] [&_.ag-header-cell-label]:font-medium [&_.ag-header-cell-text]:text-[12.5px] [&_.ag-header-cell-text]:font-medium [&_.ag-row:hover]:!bg-[#FDF8F6]/70"
           footerClassName="py-2 text-[12px]"
           actionsWidth={140}
