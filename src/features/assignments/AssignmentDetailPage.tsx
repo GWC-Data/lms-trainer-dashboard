@@ -86,6 +86,12 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
   const canEvaluate = permissions.includes("assessment:evaluate");
 
   const [register, setRegister] = useState<MarksRegister | null>(null);
+  // Arriving with #marks (the list's Evaluated cell) scrolls to the register once it has rendered.
+  useEffect(() => {
+    if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
+      document.getElementById("marks")?.scrollIntoView({ block: "start" });
+    }
+  }, [register]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -409,10 +415,10 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
       </section>
 
       {/* Marks Register Card */}
-      <section className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+      <section id="marks" aria-labelledby="marks-heading" className="scroll-mt-4 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <div className="flex flex-col gap-3 border-b border-[#E5E7EB] px-5 py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-            <h2 className="text-[15.5px] font-semibold text-[#142B49]">Marks register</h2>
+            <h2 id="marks-heading" className="text-[15.5px] font-semibold text-[#142B49]">Marks register</h2>
             <div className="relative w-full sm:w-[260px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
               <label htmlFor="register-search" className="sr-only">

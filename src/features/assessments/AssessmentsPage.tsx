@@ -154,6 +154,11 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [submissionsFor, setSubmissionsFor] = useState<Row | null>(null);
   const [submissionsPage, setSubmissionsPage] = useState(1);
   const [submissionsPageSize, setSubmissionsPageSize] = useState(10);
+  const openSubmissions = (row: Row) => {
+    setQuestionsFor(null);
+    setSubmissionsPage(1);
+    setSubmissionsFor(row);
+  };
   const [reviewing, setReviewing] = useState<Row | null>(null);
   const [publishTarget, setPublishTarget] = useState<Row | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
@@ -295,8 +300,13 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     {},
     submissionsPage,
     submissionsPageSize,
-    canRead && isAssignment && Boolean(submissionsFor)
+    canRead && Boolean(submissionsFor)
   );
+
+  // Opening the submissions list from the Submissions count or the menu brings it into view below the table.
+  useEffect(() => {
+    if (submissionsFor) document.getElementById("submissions-section")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [submissionsFor]);
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || batchFilter || statusFilter);
 
@@ -456,11 +466,19 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
       minWidth: isAssignment ? 106 : 98,
       maxWidth: isAssignment ? 122 : 114,
       flex: 0.65,
-      cell: (row) => (
-        <span className="text-[13px] tabular-nums">
-          {num(row.submissionCount)}
-        </span>
-      ),
+      cell: (row) =>
+        isQuiz && num(row.submissionCount) > 0 ? (
+          <button
+            type="button"
+            onClick={() => openSubmissions(row)}
+            aria-label={`View ${num(row.submissionCount)} submission${num(row.submissionCount) === 1 ? "" : "s"} for ${String(row.title ?? "quiz")}`}
+            className="rounded-[4px] px-1.5 text-[13px] font-medium tabular-nums text-[#8C4438] underline decoration-[#DE896A]/50 underline-offset-2 transition-colors hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+          >
+            {num(row.submissionCount)}
+          </button>
+        ) : (
+          <span className="text-[13px] tabular-nums">{num(row.submissionCount)}</span>
+        ),
     },
     {
       key: "status",
@@ -807,7 +825,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             String(row.createdBy ?? "") === currentUserId &&
             row.hasActivity === false;
           const hasQuestions = num(row.questionCount) > 0;
-          const showSubmissions = isAssignment && (row.status !== "DRAFT" || num(row.submissionCount) > 0);
+          const showSubmissions = row.status !== "DRAFT" || num(row.submissionCount) > 0;
           const isBusy = busyId === id;
 
           return (
@@ -847,14 +865,10 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
                 {showSubmissions && (
                   <DropdownMenuItem
                     className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
-                    onSelect={() => {
-                      setQuestionsFor(null);
-                      setSubmissionsPage(1);
-                      setSubmissionsFor(row);
-                    }}
+                    onSelect={() => openSubmissions(row)}
                   >
                     <FileCheck2 className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                    <span>Submissions ({num(row.submissionCount)})</span>
+                    <span>{isQuiz ? "View submissions" : "Submissions"} ({num(row.submissionCount)})</span>
                   </DropdownMenuItem>
                 )}
 
@@ -958,8 +972,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         </section>
       )}
 
-      {isAssignment && submissionsFor && (
-        <section aria-label={`Submissions for ${String(submissionsFor.title)}`} className="space-y-3">
+      {submissionsFor && (
+        <section id="submissions-section" aria-label={`Submissions for ${String(submissionsFor.title)}`} className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="section-heading">Submissions · {String(submissionsFor.title)}</h2>
             <Button variant="ghost" size="sm" onClick={() => setSubmissionsFor(null)}>
@@ -1068,8 +1082,17 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             }}
             actions={(sub) =>
               sub.status === "IN_PROGRESS" ? null : (
-                <Button variant="outline" size="sm" onClick={() => setReviewing(sub)}>
-                  {canEvaluate && sub.status === "SUBMITTED" ? "Evaluate" : "Review"}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    isQuiz
+                      ? // Quiz attempts open the same review page Reports -> Quiz uses (question, chosen answer, correct answer, score).
+                        router.push(`/trainer/reports/quiz/${encodeURIComponent(String(sub.id))}?from=quizzes`)
+                      : setReviewing(sub)
+                  }
+                >
+                  {isQuiz ? "View attempt" : canEvaluate && sub.status === "SUBMITTED" ? "Evaluate" : "Review"}
                 </Button>
               )
             }

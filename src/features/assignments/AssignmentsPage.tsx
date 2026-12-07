@@ -253,11 +253,20 @@ export default function AssignmentsPage() {
       maxWidth: 130,
       flex: 0.6,
       tooltipValue: () => "Evaluated trainees / total eligible trainees",
-      cell: (r) => (
-        <span className="text-[13px] tabular-nums text-[#142B49]">
-          {r.status === "DRAFT" ? "—" : `${r.evaluatedCount ?? 0} / ${r.eligibleCount ?? 0}`}
-        </span>
-      ),
+      cell: (r) =>
+        r.status === "DRAFT" ? (
+          <span className="text-[13px] tabular-nums text-[#142B49]">—</span>
+        ) : (
+          // Opens the assignment's Marks register (template download, upload, preview, save, per-trainee marks).
+          <Link
+            href={`/trainer/assignments/${encodeURIComponent(r.id)}#marks`}
+            aria-label={`Open marks register for ${r.title}: ${r.evaluatedCount ?? 0} of ${r.eligibleCount ?? 0} evaluated`}
+            onClick={(event) => event.stopPropagation()}
+            className="rounded-[4px] px-1.5 text-[13px] font-medium tabular-nums text-[#8C4438] underline decoration-[#DE896A]/50 underline-offset-2 transition-colors hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+          >
+            {r.evaluatedCount ?? 0} / {r.eligibleCount ?? 0}
+          </Link>
+        ),
     },
     {
       key: "status",
