@@ -1,0 +1,343 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, BarChart3, CheckCircle2, ClipboardCheck, RefreshCw, SearchX } from "lucide-react";
+import { DataTable, type Column } from "@/components/data/DataTable";
+import { StatusBadge } from "@/components/data/StatusBadge";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { DropdownSelect } from "@/components/ui/Select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ScopeFilters } from "@/features/projects/ScopeFilters";
+import { ALL, useBatchScope } from "@/features/projects/useBatchScope";
+import { formatSubmittedAt } from "@/features/projects/format";
+import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
+import { listAll } from "@/features/workspace/api";
+import { apiErrorMessage } from "@/lib/apiErrors";
+import { useUrlParams } from "@/lib/useUrlParams";
+import { listAssignmentMarks, type AssignmentMarkRow, type AssignmentMarksSummary } from "@/services/api/assessmentOverviewApi";
+
+const STATUS_OPTIONS = [
+  { value: ALL, label: "All statuses" },
+  { value: "EVALUATED", label: "Evaluated" },
+  { value: "PENDING", label: "Pending" },
+];
+
+const marksHref = (r: AssignmentMarkRow) => `/trainer/assignments/${encodeURIComponent(r.assignmentId)}#marks`;
+const rowKey = (r: AssignmentMarkRow) => `${r.assignmentId}:${r.enrollmentId}`;
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+
+/**
+ * Assignments -> Marks: every trainee's mark (or pending slot) across the trainer's published assignments. Filters live in
+ * the URL (?tab=marks&assignmentId=...). The server scopes rows to the trainer's batches before paging; a row opens that
+ * assignment's Marks register.
+ */
+export function AssignmentMarksPanel() {
+  const router = useRouter();
+  const url = useUrlParams();
+  const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
+  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+
+  const [assignmentId, setAssignmentId] = useState(url.get("assignmentId"));
+  const [status, setStatus] = useState(url.get("status"));
+  const [searchInput, setSearchInput] = useState(url.get("q"));
+  const [term, setTerm] = useState(url.get("q"));
+  const [options, setOptions] = useState<Array<{ id: string; title: string }>>([]);
+  const [size, setSize] = useState(10);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const [tick, setTick] = useState(0);
+
+  const [rows, setRows] = useState<AssignmentMarkRow[]>([]);
+  const [summary, setSummary] = useState<AssignmentMarksSummary | null>(null);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const resolved = trimmed.length >= 2 ? trimmed : "";
+    const id = window.setTimeout(() => setTerm(resolved), 350);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
+
+  useEffect(() => {
+    if (batchesState === "loading") return;
+    let cancelled = false;
+    listAll("/assignments", {
+      ...(effectiveInstitution ? { institutionId: effectiveInstitution } : {}),
+      ...(effectiveCourse ? { courseId: effectiveCourse } : {}),
+      ...(effectiveBatch ? { batchId: effectiveBatch } : {}),
+    })
+      .then((list) => {
+        if (!cancelled) setOptions(list.filter((a) => a.status !== "DRAFT").map((a) => ({ id: String(a.id), title: String(a.title ?? "Assignment") })));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
+  const effectiveAssignment = options.length === 0 || options.some((a) => a.id === assignmentId) ? assignmentId : ALL;
+
+  const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term].join("|");
+  const filterKey = `${scopeKey}|${size}`;
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
+
+  useEffect(() => {
+    if (batchesState === "loading") return;
+    url.set({
+      tab: "marks",
+      institutionId: institutions.length > 1 ? effectiveInstitution : undefined,
+      courseId: effectiveCourse,
+      batchId: effectiveBatch,
+      assignmentId: effectiveAssignment,
+      status,
+      q: term,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term]);
+
+  useEffect(() => {
+    if (batchesState === "loading") return;
+    if (batchesState === "error") {
+      setRows([]);
+      setLoading(false);
+      setError(batchesError);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    listAssignmentMarks(
+      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, assignmentId: effectiveAssignment, markStatus: status, search: term, page, limit: size },
+      controller.signal
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setRows(result.rows);
+        setPagination(result.pagination);
+        // Totals cover the whole filtered set (not the page), so they follow every filter, as on Projects.
+        if (result.summary) setSummary(result.summary);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Assignment marks could not be loaded."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term, page, size, tick, scopeKey]);
+
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveAssignment || status || term || (institutions.length > 1 && effectiveInstitution));
+  const clearFilters = () => {
+    scope.clear();
+    setAssignmentId(ALL);
+    setStatus(ALL);
+    setSearchInput("");
+    setTerm("");
+  };
+  const scopeReady = batchesState === "ready";
+  const open = (r: AssignmentMarkRow, event?: MouseEvent | KeyboardEvent) => {
+    if (event && (event.ctrlKey || event.metaKey)) window.open(marksHref(r), "_blank", "noopener");
+    else router.push(marksHref(r));
+  };
+
+  const columns: Column<AssignmentMarkRow>[] = [
+    {
+      key: "traineeName",
+      header: "Trainee",
+      minWidth: 170,
+      flex: 1.3,
+      tooltipValue: (r) => [r.traineeName, r.registrationNumber].filter(Boolean).join(" · "),
+      cell: (r) => (
+        <div className="min-w-0 leading-tight">
+          <p className="truncate text-[13px] font-medium text-[#142B49]">{r.traineeName || "—"}</p>
+          {r.registrationNumber && <p className="mt-[3px] truncate text-[12px] tabular-nums text-[#64748B]">{r.registrationNumber}</p>}
+        </div>
+      ),
+    },
+    {
+      key: "assignmentTitle",
+      header: "Assignment",
+      minWidth: 170,
+      flex: 1.4,
+      tooltipValue: (r) => r.assignmentTitle,
+      cell: (r) => <span className="block truncate text-[13px] font-medium text-[#142B49]">{r.assignmentTitle}</span>,
+    },
+    {
+      key: "courseName",
+      header: "Course & batch",
+      minWidth: 170,
+      flex: 1.35,
+      tooltipValue: (r) => [r.courseName, r.batchName].filter(Boolean).join(" · "),
+      cell: (r) => (
+        <div className="min-w-0 leading-tight">
+          <p className="truncate text-[13px] font-medium text-[#142B49]">{r.courseName || "—"}</p>
+          {r.batchName && <p className="mt-[3px] truncate text-[12px] text-[#64748B]">{r.batchName}</p>}
+        </div>
+      ),
+    },
+    {
+      key: "marks",
+      header: "Marks / Max",
+      align: "center",
+      headerClass: "[&_.ag-header-cell-label]:justify-center",
+      minWidth: 104,
+      maxWidth: 128,
+      cell: (r) => (
+        <span className="text-[13px] tabular-nums text-[#142B49]">{r.obtainedMarks == null ? `— / ${fmt(r.maxMarks)}` : `${fmt(r.obtainedMarks)} / ${fmt(r.maxMarks)}`}</span>
+      ),
+    },
+    {
+      key: "remarks",
+      header: "Remarks",
+      minWidth: 150,
+      flex: 1.1,
+      tooltipValue: (r) => r.remarks ?? "",
+      cell: (r) => <span className="block truncate text-[13px] text-[#64748B]">{r.remarks || "—"}</span>,
+    },
+    {
+      key: "status",
+      header: "Status",
+      align: "center",
+      headerClass: "[&_.ag-header-cell-label]:justify-center",
+      minWidth: 105,
+      maxWidth: 125,
+      cell: (r) => <StatusBadge status={r.status} />,
+    },
+    {
+      key: "evaluatedAt",
+      header: "Updated on",
+      minWidth: 150,
+      flex: 1,
+      tooltipValue: (r) => (r.evaluatedAt ? formatSubmittedAt(r.evaluatedAt) : ""),
+      cell: (r) => <span className="whitespace-nowrap text-[13px] tabular-nums text-[#64748B]">{r.evaluatedAt ? formatSubmittedAt(r.evaluatedAt) : "—"}</span>,
+    },
+  ];
+
+  const toolbar = (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:items-center lg:gap-2.5">
+      <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[250px]">
+        <label htmlFor="am-search" className="sr-only">
+          Search marks
+        </label>
+        <Input
+          id="am-search"
+          type="search"
+          placeholder="Search trainee or reg. no."
+          className="h-9 rounded-[6px] text-[13px]"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+      </div>
+
+      <ScopeFilters scope={scope} />
+
+      <div className="col-span-2 min-w-0 sm:col-span-2 lg:flex-[1.1]">
+        <DropdownSelect
+          aria-label="Assignment filter"
+          className="h-9 rounded-[6px] text-[13px]"
+          value={effectiveAssignment}
+          onValueChange={setAssignmentId}
+          placeholder="All assignments"
+          options={[{ value: ALL, label: "All assignments" }, ...options.map((a) => ({ value: a.id, label: a.title }))]}
+        />
+      </div>
+
+      <div className="col-span-1 min-w-0 sm:col-span-1 lg:flex-[0.8]">
+        <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+      </div>
+
+      <div className="justify-self-end lg:shrink-0">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-[6px]"
+              onClick={() => setTick((n) => n + 1)}
+              disabled={loading}
+              aria-label="Refresh marks"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Refresh marks</TooltipContent>
+        </Tooltip>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <ReportKpiStrip
+        className="sm:gap-4"
+        loading={loading && !summary}
+        items={[
+          { label: "Evaluated", value: summary?.evaluated ?? 0, icon: CheckCircle2, iconClass: "text-[#10B981]" },
+          { label: "Pending", value: summary?.pending ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
+          { label: "Avg marks", value: summary?.avgMarks == null ? "—" : fmt(summary.avgMarks), icon: BarChart3, iconClass: "text-[#DE896A]" },
+        ]}
+      />
+
+      <DataTable<AssignmentMarkRow>
+        caption="Assignment marks"
+        columns={columns}
+        rows={rows}
+        rowKey={rowKey}
+        rowHeight={56}
+        toolbar={toolbar}
+        // A row opens that assignment's Marks register; Ctrl/Cmd+click opens it in a new tab.
+        onRowClick={(r, event) => open(r, event)}
+        loading={(loading || batchesState === "loading") && rows.length === 0}
+        error={error}
+        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
+        emptyTitle={hasFilters ? "No matching marks" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No marks to show yet"}
+        emptyHint={
+          hasFilters
+            ? "Try adjusting your search or clearing the filters."
+            : scopeReady && institutions.length === 0
+              ? "You are not assigned to any batch yet. Ask your administrator to assign you."
+              : "Publish an assignment for one of your batches to record marks."
+        }
+        emptyIcon={hasFilters ? SearchX : ClipboardCheck}
+        emptyAction={
+          hasFilters ? (
+            <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          ) : undefined
+        }
+        actionsWidth={110}
+        actionsMinWidth={100}
+        actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
+        actions={(r) => (
+          <div className="flex items-center justify-end">
+            <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
+              <a
+                href={marksHref(r)}
+                aria-label={`Open marks register for ${r.assignmentTitle}`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  open(r, event.nativeEvent);
+                }}
+              >
+                <span>Open</span>
+                <ArrowRight className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+              </a>
+            </Button>
+          </div>
+        )}
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        totalRecords={pagination.totalRecords}
+        onPage={setPage}
+        pageSize={size}
+        onPageSize={setSize}
+      />
+    </div>
+  );
+}

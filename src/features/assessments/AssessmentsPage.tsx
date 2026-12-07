@@ -115,7 +115,17 @@ const windowTooltip = (row: Row, kind: AssessmentKind) => {
   return "Always open once published";
 };
 
-export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
+export default function AssessmentsPage({
+  kind,
+  embedded = false,
+  onViewSubmissions,
+}: {
+  kind: AssessmentKind;
+  /** The page header (title, Create button) is rendered by the parent, which also provides the tabs. */
+  embedded?: boolean;
+  /** Quizzes: a row click or "View submissions" hands the quiz to the parent's Submissions tab instead of an inline panel. */
+  onViewSubmissions?: (row: Row) => void;
+}) {
   const copy = COPY[kind];
   const router = useRouter();
   const isQuiz = kind === "QUIZ";
@@ -156,6 +166,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [submissionsPageSize, setSubmissionsPageSize] = useState(10);
   // Quiz rows toggle the Submissions panel: the same row again hides it.
   const toggleSubmissions = (row: Row) => {
+    if (onViewSubmissions) return onViewSubmissions(row);
     if (submissionsFor && String(submissionsFor.id) === String(row.id)) setSubmissionsFor(null);
     else openSubmissions(row);
   };
@@ -169,6 +180,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     } else setReviewing(sub);
   };
   const openSubmissions = (row: Row) => {
+    if (onViewSubmissions) return onViewSubmissions(row);
     setQuestionsFor(null);
     setSubmissionsPage(1);
     setSubmissionsFor(row);
@@ -654,38 +666,40 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
   return (
     <div className="space-y-3.5">
-      <PageHeader
-        title={copy.title}
-        subtitle={
-          isAssignment ? (
-            <span className="block text-[13px] font-normal leading-[18px] text-[#64748B]">
-              {copy.subtitle}
-            </span>
-          ) : (
-            copy.subtitle
-          )
-        }
-        action={
-          canCreate ? (
-            <Button
-              onClick={() => {
-                if (isQuiz) {
-                  router.push("/trainer/quizzes/create");
-                  return;
-                }
-                setEditing(null);
-                setFormOpen(true);
-              }}
-              className="h-[34px] shrink-0 px-3.5 text-[13px] font-medium"
-            >
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create {copy.noun}
-            </Button>
-          ) : (
-            <p className="text-helper text-[#64748B]">Your role cannot create {copy.noun}s.</p>
-          )
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title={copy.title}
+          subtitle={
+            isAssignment ? (
+              <span className="block text-[13px] font-normal leading-[18px] text-[#64748B]">
+                {copy.subtitle}
+              </span>
+            ) : (
+              copy.subtitle
+            )
+          }
+          action={
+            canCreate ? (
+              <Button
+                onClick={() => {
+                  if (isQuiz) {
+                    router.push("/trainer/quizzes/create");
+                    return;
+                  }
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+                className="h-[34px] shrink-0 px-3.5 text-[13px] font-medium"
+              >
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Create {copy.noun}
+              </Button>
+            ) : (
+              <p className="text-helper text-[#64748B]">Your role cannot create {copy.noun}s.</p>
+            )
+          }
+        />
+      )}
 
       {!countsFailed && (countsLoading || counts) && (
         <div className={`grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-3 [&>:last-child:nth-child(odd)]:min-[480px]:max-lg:col-span-2`}>

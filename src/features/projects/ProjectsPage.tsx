@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Download, FileText, FolderOpen, RefreshCw, SearchX, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layouts/PageHeader";
@@ -17,6 +18,7 @@ import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
+import { useUrlParams } from "@/lib/useUrlParams";
 import {
   listProjectAssignments,
   listProjects,
@@ -38,7 +40,18 @@ import { formatSubmittedAt } from "./format";
  * trainer is currently assigned to; the filters only narrow that set, before paging. Submissions are read-only.
  */
 export default function ProjectsPage() {
-  const [tab, setTab] = useState("assigned");
+  return (
+    <Suspense fallback={null}>
+      <ProjectsTabs />
+    </Suspense>
+  );
+}
+
+function ProjectsTabs() {
+  // The selected tab lives in the URL (?tab=submissions) so a refresh or Back keeps it.
+  const url = useUrlParams();
+  const tab = url.get("tab") === "submissions" ? "submissions" : "assigned";
+  const setTab = (next: string) => url.set({ tab: next === "submissions" ? "submissions" : undefined });
   return (
     <div className="min-w-0 space-y-4 pb-4">
       <PageHeader title="Projects" subtitle="Assign projects to your batches and review what trainees submit." />
@@ -59,6 +72,7 @@ export default function ProjectsPage() {
 }
 
 function SubmissionsPanel() {
+  const router = useRouter();
   const scope = useBatchScope();
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
   const [assignmentId, setAssignmentId] = useState(ALL);
@@ -165,7 +179,7 @@ function SubmissionsPanel() {
   const columns: Column<ProjectRecord>[] = [
     {
       key: "fileName",
-      header: "Project",
+      header: "Submission",
       minWidth: 220,
       flex: 2,
       tooltipValue: (r) => r.fileName,
@@ -180,7 +194,7 @@ function SubmissionsPanel() {
               <FolderOpen className="h-4 w-4 stroke-[1.75]" />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[13.5px] font-medium text-[#142B49] group-hover:text-[#8C4438]">{projectTitle(r)}</span>
+              <span className="block truncate text-[13.5px] font-medium text-[#142B49] group-hover:text-[#8C4438]">{r.fileName}</span>
               <span className="mt-0.5 flex items-center gap-1 truncate text-[12px] tabular-nums text-[#64748B]">
                 <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>{metaParts.join(" · ")}</span>
@@ -197,11 +211,15 @@ function SubmissionsPanel() {
       flex: 1.2,
       tooltipValue: (r) => r.assignmentTitle ?? "Not linked to an assigned project",
       cell: (r) =>
-        r.assignmentId ? (
+        r.assignmentTitle || r.assignmentId ? (
           <div className="flex min-w-0 items-center gap-1.5">
-            <Link href={assignmentHref(r.assignmentId)} onClick={(event) => event.stopPropagation()} className="min-w-0 truncate text-[13px] font-medium text-[#142B49] hover:text-[#8C4438]">
-              {r.assignmentTitle || "Assigned project"}
-            </Link>
+            {r.assignmentId ? (
+              <Link href={assignmentHref(r.assignmentId)} onClick={(event) => event.stopPropagation()} className="min-w-0 truncate text-[13px] font-medium text-[#142B49] hover:text-[#8C4438]">
+                {r.assignmentTitle || "Assigned project"}
+              </Link>
+            ) : (
+              <span className="min-w-0 truncate text-[13px] font-medium text-[#142B49]">{r.assignmentTitle}</span>
+            )}
             {r.isLate && <StatusBadge status="LATE" />}
           </div>
         ) : (
@@ -320,6 +338,11 @@ function SubmissionsPanel() {
         rowKey={(r) => r.id}
         rowHeight={56}
         toolbar={toolbar}
+        // A row opens the submission (View); Ctrl/Cmd+click opens it in a new tab.
+        onRowClick={(r, event) => {
+          if (event && (event.ctrlKey || event.metaKey)) window.open(detailHref(r), "_blank", "noopener");
+          else router.push(detailHref(r));
+        }}
         loading={(loading || batchesState === "loading") && rows.length === 0}
         error={error}
         onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}

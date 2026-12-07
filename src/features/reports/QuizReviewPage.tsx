@@ -22,7 +22,9 @@ export default function QuizReviewPage({ submissionId }: { submissionId: string 
   // Returning to Reports restores the tab, filters, search and page that were active when Review was opened.
   const backToReports = () => {
     if (fromQuizzes) {
-      router.push("/trainer/quizzes");
+      // Back to the Submissions tab with its filters (they are in that page's URL); a fresh tab has no history to go back to.
+      if (typeof window !== "undefined" && window.history.length > 1) router.back();
+      else router.push("/trainer/quizzes?tab=submissions");
       return;
     }
     try {
@@ -37,7 +39,7 @@ export default function QuizReviewPage({ submissionId }: { submissionId: string 
     <div className="flex flex-col gap-2.5">
       <div>
         <Link
-          href={fromQuizzes ? "/trainer/quizzes" : "/trainer/reports"}
+          href={fromQuizzes ? "/trainer/quizzes?tab=submissions" : "/trainer/reports"}
           onClick={(event) => {
             event.preventDefault();
             backToReports();
@@ -48,7 +50,7 @@ export default function QuizReviewPage({ submissionId }: { submissionId: string 
             className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none"
             aria-hidden="true"
           />
-          {fromQuizzes ? "Back to quizzes" : "Back to reports"}
+          {fromQuizzes ? "Back to submissions" : "Back to reports"}
         </Link>
       </div>
       <SubmissionReview

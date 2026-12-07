@@ -37,7 +37,15 @@ const centered = "[&_.ag-header-cell-label]:justify-center";
  * Trainer Assignments: classroom assignments (not online submissions). The list is scoped on the server to the trainer's
  * batches; the filters narrow it by institution / course / batch / status / title before paging.
  */
-export default function AssignmentsPage() {
+export function AssignmentsListPanel({
+  embedded = false,
+  onBatchChange,
+}: {
+  /** The page header (title, Create button) and tabs are rendered by the parent. */
+  embedded?: boolean;
+  /** Reports the selected batch so the parent's Create button can pre-select it. */
+  onBatchChange?: (batchId: string) => void;
+} = {}) {
   const router = useRouter();
   const authUser = useAppSelector((state) => state.auth.user);
   const currentUserId = String(authUser?.id ?? "");
@@ -61,6 +69,7 @@ export default function AssignmentsPage() {
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [size, setSize] = useState(10);
   const [tick, setTick] = useState(0);
+  useEffect(() => onBatchChange?.(batchId), [batchId, onBatchChange]);
 
   const [rows, setRows] = useState<AssignmentRecord[]>([]);
   const [summary, setSummary] = useState<AssignmentListSummary | null>(null);
@@ -366,24 +375,26 @@ export default function AssignmentsPage() {
 
   return (
     <div className="space-y-4 pb-4">
-      <PageHeader
-        title="Assignments"
-        subtitle="Create classroom assignments, record marks and download performance reports."
-        action={
-          canCreate ? (
-            <Button
-              type="button"
-              className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px]"
-              onClick={() =>
-                router.push(`/trainer/assignments/create${batchId ? `?batchId=${encodeURIComponent(batchId)}` : ""}`)
-              }
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Create assignment
-            </Button>
-          ) : undefined
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title="Assignments"
+          subtitle="Create classroom assignments, record marks and download performance reports."
+          action={
+            canCreate ? (
+              <Button
+                type="button"
+                className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px]"
+                onClick={() =>
+                  router.push(`/trainer/assignments/create${batchId ? `?batchId=${encodeURIComponent(batchId)}` : ""}`)
+                }
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Create assignment
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
 
       <section className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <ReportKpiStrip

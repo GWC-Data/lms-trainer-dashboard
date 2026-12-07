@@ -1,6 +1,6 @@
 "use client";
-import AssessmentsPage from "@/features/assessments/AssessmentsPage";
+import QuizzesPage from "@/features/assessments/QuizzesPage";
 
 export default function Page() {
-  return <AssessmentsPage kind="QUIZ" />;
+  return <QuizzesPage />;
 }

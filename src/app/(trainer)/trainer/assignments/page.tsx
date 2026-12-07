@@ -1,6 +1,6 @@
 "use client";
-import AssignmentsPage from "@/features/assignments/AssignmentsPage";
+import AssignmentsHome from "@/features/assignments/AssignmentsHome";
 
 export default function Page() {
-  return <AssignmentsPage />;
+  return <AssignmentsHome />;
 }
