@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { authApi } from "@/services/api/authApi";
-import { AuthCardWrapper } from "@/components/auth/AuthCardWrapper";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import { toast } from "sonner";
 import {
   PASSWORD_RULES,
@@ -115,7 +115,7 @@ function SetPasswordContent() {
 
   if (isVerifying) {
     return (
-      <Card className="border border-border shadow-sm">
+      <Card className="-m-4 border-0 bg-transparent shadow-none">
         <CardContent className="flex flex-col items-center justify-center py-12 space-y-3">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
           <p className="text-sm font-medium text-muted-foreground">
@@ -127,7 +127,7 @@ function SetPasswordContent() {
   }
 
   return (
-    <Card className="border border-border shadow-sm">
+    <Card className="-m-4 border-0 bg-transparent shadow-none">
       <CardHeader className="space-y-1 text-center pb-4">
         <div className="flex justify-center mb-1">
           <Badge variant="outline" className="text-[11px] font-medium tracking-wide">
@@ -284,10 +284,10 @@ function SetPasswordContent() {
 
 export default function SetPasswordPage() {
   return (
-    <AuthCardWrapper>
+    <AuthSplitLayout label="Set your password">
       <Suspense
         fallback={
-          <Card className="border border-border shadow-sm">
+          <Card className="-m-4 border-0 bg-transparent shadow-none">
             <CardContent className="flex flex-col items-center justify-center py-12 space-y-3">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               <p className="text-sm font-medium text-muted-foreground">
@@ -299,6 +299,6 @@ export default function SetPasswordPage() {
       >
         <SetPasswordContent />
       </Suspense>
-    </AuthCardWrapper>
+    </AuthSplitLayout>
   );
 }

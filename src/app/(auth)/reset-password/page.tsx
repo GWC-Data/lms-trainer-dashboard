@@ -5,11 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowRight, CircleCheck, Loader2, Lock, LockKeyhole } from "lucide-react";
 import { toast } from "sonner";
-import {
-  AuthRecoveryShell,
-  RecoveryBackLink,
-  RecoveryCardHeader,
-} from "@/components/auth/AuthCardWrapper";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { RecoveryBackLink, RecoveryCardHeader } from "@/components/auth/RecoveryParts";
 import { Button } from "@/components/ui/Button";
 import {
   PASSWORD_RULES,
@@ -23,7 +20,7 @@ import { authApi } from "@/services/api/authApi";
 
 function VerifyingCard({ subtitle }: { subtitle: string }) {
   return (
-    <AuthRecoveryShell label="Verifying reset link">
+    <AuthSplitLayout label="Verifying reset link">
       <RecoveryCardHeader
         icon={
           <Loader2
@@ -36,7 +33,7 @@ function VerifyingCard({ subtitle }: { subtitle: string }) {
         description={subtitle}
       />
       <RecoveryBackLink label="Back to Sign In" />
-    </AuthRecoveryShell>
+    </AuthSplitLayout>
   );
 }
 
@@ -134,7 +131,7 @@ function ResetPasswordContent() {
 
   if (isSuccess) {
     return (
-      <AuthRecoveryShell label="Password updated">
+      <AuthSplitLayout label="Password updated">
         <RecoveryCardHeader
           tone="success"
           iconSize="lg"
@@ -153,13 +150,13 @@ function ResetPasswordContent() {
             <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           </span>
         </Button>
-      </AuthRecoveryShell>
+      </AuthSplitLayout>
     );
   }
 
   if (!tokenValid) {
     return (
-      <AuthRecoveryShell label="Invalid reset link">
+      <AuthSplitLayout label="Invalid reset link">
         <RecoveryCardHeader
           tone="danger"
           icon={<AlertCircle className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />}
@@ -186,12 +183,12 @@ function ResetPasswordContent() {
           </Button>
           <RecoveryBackLink label="Back to Sign In" />
         </div>
-      </AuthRecoveryShell>
+      </AuthSplitLayout>
     );
   }
 
   return (
-    <AuthRecoveryShell label="Create new password">
+    <AuthSplitLayout label="Create new password">
       <RecoveryCardHeader
         icon={<LockKeyhole className="h-[22px] w-[22px]" strokeWidth={1.75} aria-hidden="true" />}
         title="Create new password"
@@ -269,7 +266,7 @@ function ResetPasswordContent() {
 
         <RecoveryBackLink label="Back to Sign In" />
       </form>
-    </AuthRecoveryShell>
+    </AuthSplitLayout>
   );
 }
 

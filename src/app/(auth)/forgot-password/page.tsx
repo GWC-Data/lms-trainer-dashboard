@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, CheckCircle2, KeyRound, Mail, Send } from "lucide-react";
 import { toast } from "sonner";
-import { AuthRecoveryShell, RecoveryBackLink, RecoveryCardHeader } from "@/components/auth/AuthCardWrapper";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import { RecoveryBackLink, RecoveryCardHeader } from "@/components/auth/RecoveryParts";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
@@ -54,7 +55,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <AuthRecoveryShell label="Password recovery">
+    <AuthSplitLayout label="Password recovery">
       <RecoveryCardHeader
         tone={isSent ? "success" : "brand"}
         icon={
@@ -158,6 +159,6 @@ export default function ForgotPasswordPage() {
           <RecoveryBackLink label="Back to sign in" />
         </form>
       )}
-    </AuthRecoveryShell>
+    </AuthSplitLayout>
   );
 }

@@ -1,51 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { BrandLogo } from "@/components/brand/BrandLogo";
 import { cn } from "@/lib/utils";
-
-export function AuthCardWrapper({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md space-y-8">
-        <div className="flex flex-col items-center text-center">
-          <BrandLogo height={40} />
-          <p className="mt-2 text-xs font-medium text-muted-foreground">Verified Educational &amp; Training Ecosystem</p>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Shared flat blush container + TeqCertify branding + compact 440px white card for recovery routes. */
-export function AuthRecoveryShell({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <main className="flex min-h-screen w-full items-center justify-center bg-[#FDF1EE] px-4 py-8 sm:px-6">
-      <div className="nf-enter flex w-full max-w-[440px] flex-col items-center gap-[24px]">
-        <div className="flex flex-col items-center text-center">
-          <BrandLogo height={40} className="items-center" />
-          <p className="mt-2 text-[12px] font-medium text-[#64748B]">
-            Verified Educational &amp; Training Ecosystem
-          </p>
-        </div>
-
-        <section
-          aria-label={label}
-          className="w-full max-w-[440px] rounded-[10px] border border-[#E5E7EB] bg-white p-[28px] shadow-[0_4px_20px_-4px_rgba(20,43,73,0.06)]"
-        >
-          {children}
-        </section>
-      </div>
-    </main>
-  );
-}
 
 /** Centered icon badge, 24px navy heading, and 14px muted subtitle shared by recovery states. */
 export function RecoveryCardHeader({
