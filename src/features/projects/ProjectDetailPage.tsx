@@ -28,12 +28,13 @@ import {
   type ProjectRecord,
   type ProjectRegisterRow,
 } from "@/services/api/projectsApi";
+import { safeInternalPath } from "@/lib/safeInternalPath";
 import { formatSubmittedAt } from "./format";
 
 const BACK = "/trainer/projects";
 
 /** Back target passed by the Submissions tab (it carries the tab and its filters). Only Projects pages are honoured. */
-const safeBack = (value: string | null): string | null => (value && /^\/trainer\/projects(\?|$)/.test(value) ? value : null);
+const safeBack = (value: string | null): string | null => safeInternalPath(value, [BACK]);
 
 /**
  * Marks and remarks for this one trainee on the assigned project they answered: the same PUT /project-assignments/:id/marks

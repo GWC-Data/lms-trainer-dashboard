@@ -1,13 +1,15 @@
+import { safeInternalPath } from "@/lib/safeInternalPath";
+
 type Row = Record<string, unknown>;
 
 const idOf = (row: Row): string => (row.id == null ? "" : encodeURIComponent(String(row.id)));
 
 /**
- * A "return to" path is only trusted when it is an in-app /trainer/ path, so a crafted ?from= can never send the
- * browser to another site.
+ * A "return to" path is only trusted when it is a same-origin course or module page, so a crafted ?from= can never
+ * send the browser to another site.
  */
 export const safeFromPath = (value: string | null | undefined): string | null =>
-  value && value.startsWith("/trainer/") && !value.startsWith("//") && !value.includes("\\") ? value : null;
+  safeInternalPath(value, ["/trainer/courses", "/trainer/content/modules"]);
 
 /** Module detail; `from` lets the page's Back link return to where the user came from (e.g. the course page). */
 export const moduleHref = (row: Row, from?: string): string => {
