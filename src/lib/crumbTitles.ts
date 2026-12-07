@@ -23,3 +23,24 @@ export const usePublishCrumbTitle = (id: string | undefined, title: string | und
 };
 
 export const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A page can replace the whole breadcrumb trail of its own path (e.g. an attempt review shows Quizzes > <quiz> > <trainee>). */
+export interface CrumbTrailItem {
+  label: string;
+  /** Only ever a route that has a page; leave out for plain text. */
+  href?: string;
+}
+let trails: Record<string, CrumbTrailItem[]> = {};
+const trailListeners = new Set<() => void>();
+const trailSubscribe = (listener: () => void) => { trailListeners.add(listener); return () => trailListeners.delete(listener); };
+const trailSnapshot = () => trails;
+export const useCrumbTrails = (): Record<string, CrumbTrailItem[]> => useSyncExternalStore(trailSubscribe, trailSnapshot, trailSnapshot);
+
+export const usePublishCrumbTrail = (path: string | undefined, trail: CrumbTrailItem[] | undefined): void => {
+  const signature = trail ? JSON.stringify(trail) : "";
+  useEffect(() => {
+    if (!path || !signature) return;
+    trails = { ...trails, [path]: JSON.parse(signature) as CrumbTrailItem[] };
+    trailListeners.forEach((listener) => listener());
+  }, [path, signature]);
+};

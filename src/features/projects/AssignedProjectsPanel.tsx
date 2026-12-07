@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, ClipboardList, Lock, LockOpen, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data/DataTable";
@@ -57,6 +58,7 @@ export function DeadlineCell({ deadline, status }: { deadline: string; status: A
 
 /** "Assigned projects" tab: what the trainer asked batches to build, with progress. Create / edit / close / delete. */
 export function AssignedProjectsPanel() {
+  const router = useRouter();
   const scope = useBatchScope();
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
   const userId = useAppSelector((state) => state.auth.user?.id);
@@ -339,6 +341,12 @@ export function AssignedProjectsPanel() {
 
       <DataTable<ProjectAssignment>
         caption="Assigned projects"
+        // Whole-row click opens the project's detail page; the edit / close / delete buttons do not navigate. Ctrl/Cmd+click: new tab.
+        onRowClick={(row, event) => {
+          const href = `/trainer/projects/assignments/${encodeURIComponent(row.id)}`;
+          if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+          else router.push(href);
+        }}
         columns={columns}
         rows={rows}
         rowKey={(r) => r.id}

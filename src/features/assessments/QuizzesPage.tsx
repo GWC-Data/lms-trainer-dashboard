@@ -63,14 +63,7 @@ function QuizzesTabs() {
           <TabsTrigger value="submissions">Submissions</TabsTrigger>
         </TabsList>
         <TabsContent value="quizzes" className="mt-0">
-          <AssessmentsPage
-            kind="QUIZ"
-            embedded
-            // A row click opens the Submissions tab already filtered to that quiz.
-            onViewSubmissions={(row) =>
-              url.set({ tab: "submissions", quizId: String(row.id), institutionId: undefined, courseId: undefined, batchId: undefined, status: undefined, q: undefined })
-            }
-          />
+          <AssessmentsPage kind="QUIZ" embedded />
         </TabsContent>
         <TabsContent value="submissions" className="mt-0">
           <QuizSubmissionsPanel />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -17,18 +18,22 @@ const SUBMISSIONS_TAB = "/trainer/quizzes?tab=submissions";
 export default function QuizReviewPage({ submissionId }: { submissionId: string }) {
   const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  // Opened from a quiz's detail page (?from=quiz): Back returns to that quiz. Otherwise it returns to the Submissions tab.
+  const [quizId, setQuizId] = useState("");
+  const fromQuiz = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("from") === "quiz";
+  const quizHref = quizId ? `/trainer/quizzes/${encodeURIComponent(quizId)}` : "";
 
   // The Submissions tab keeps its filters in its URL, so going back restores them; a fresh tab has no history to go back to.
   const backToSubmissions = () => {
     if (typeof window !== "undefined" && window.history.length > 1) router.back();
-    else router.push(SUBMISSIONS_TAB);
+    else router.push(fromQuiz && quizHref ? quizHref : SUBMISSIONS_TAB);
   };
 
   return (
     <div className="flex flex-col gap-2.5">
       <div>
         <Link
-          href={SUBMISSIONS_TAB}
+          href={fromQuiz && quizHref ? quizHref : SUBMISSIONS_TAB}
           onClick={(event) => {
             event.preventDefault();
             backToSubmissions();
@@ -39,12 +44,13 @@ export default function QuizReviewPage({ submissionId }: { submissionId: string 
             className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none"
             aria-hidden="true"
           />
-          Back to submissions
+          {fromQuiz && quizHref ? "Back to quiz" : "Back to submissions"}
         </Link>
       </div>
       <SubmissionReview
         key={submissionId}
         layout="page"
+        onLoaded={(info) => setQuizId(info.assessmentId)}
         id={submissionId}
         canEvaluate={permissions.includes("assessment:evaluate")}
         onSaved={() => undefined}

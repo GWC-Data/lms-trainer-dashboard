@@ -26,7 +26,7 @@ const STATUS_OPTIONS = [
 ];
 
 const traineeName = (r: QuizSubmissionRow) => [r.firstName, r.lastName].filter(Boolean).join(" ") || "—";
-const attemptHref = (r: QuizSubmissionRow) => `/trainer/quizzes/submissions/${encodeURIComponent(r.id)}`;
+const attemptHref = (r: QuizSubmissionRow, fromQuiz = false) => `/trainer/quizzes/submissions/${encodeURIComponent(r.id)}${fromQuiz ? "?from=quiz" : ""}`;
 const num = (value: unknown) => (value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
 
 /**
@@ -34,13 +34,14 @@ const num = (value: unknown) => (value == null || value === "" || !Number.isFini
  * quiz, status, search) live in the URL, so opening an attempt and pressing Back returns to the same filtered list.
  * The server scopes the rows to the trainer's batches before paging; a row opens the attempt review.
  */
-export function QuizSubmissionsPanel() {
+export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizId?: string; onSummary?: (summary: QuizSubmissionSummary | null) => void } = {}) {
+  const embedded = Boolean(fixedQuizId);
   const router = useRouter();
   const url = useUrlParams();
   const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
 
-  const [quizId, setQuizId] = useState(url.get("quizId"));
+  const [quizId, setQuizId] = useState(fixedQuizId ?? url.get("quizId"));
   const [status, setStatus] = useState(url.get("status"));
   const [searchInput, setSearchInput] = useState(url.get("q"));
   const [term, setTerm] = useState(url.get("q"));
@@ -65,7 +66,7 @@ export function QuizSubmissionsPanel() {
 
   // Quiz filter: the quizzes inside the selected scope (cached, shared with the Quizzes tab).
   useEffect(() => {
-    if (batchesState === "loading") return;
+    if (embedded || batchesState === "loading") return;
     let cancelled = false;
     listAll("/assessments", {
       assessmentType: "QUIZ",
@@ -80,9 +81,9 @@ export function QuizSubmissionsPanel() {
     return () => {
       cancelled = true;
     };
-  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
+  }, [embedded, batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
   // A quiz id from the URL stays valid until the options for the current scope say otherwise.
-  const effectiveQuiz = quizOptions.length === 0 || quizOptions.some((q) => q.id === quizId) ? quizId : ALL;
+  const effectiveQuiz = fixedQuizId ? fixedQuizId : quizOptions.length === 0 || quizOptions.some((q) => q.id === quizId) ? quizId : ALL;
 
   const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveQuiz, status, term].join("|");
   const filterKey = `${scopeKey}|${size}`;
@@ -91,7 +92,7 @@ export function QuizSubmissionsPanel() {
 
   // Keep the URL in step with the filters (tab stays `submissions`).
   useEffect(() => {
-    if (batchesState === "loading") return;
+    if (embedded || batchesState === "loading") return;
     url.set({
       tab: "submissions",
       institutionId: institutions.length > 1 ? effectiveInstitution : undefined,
@@ -138,10 +139,12 @@ export function QuizSubmissionsPanel() {
     return () => controller.abort();
   }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveQuiz, status, term, page, size, tick, scopeKey]);
 
-  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveQuiz || status || term || (institutions.length > 1 && effectiveInstitution));
+  useEffect(() => onSummary?.(summary), [summary, onSummary]);
+
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || (!embedded && effectiveQuiz) || status || term || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
     scope.clear();
-    setQuizId(ALL);
+    if (!embedded) setQuizId(ALL);
     setStatus(ALL);
     setSearchInput("");
     setTerm("");
@@ -249,8 +252,9 @@ export function QuizSubmissionsPanel() {
         />
       </div>
 
-      <ScopeFilters scope={scope} />
+      {!embedded && <ScopeFilters scope={scope} />}
 
+      {!embedded && (
       <div className="col-span-2 min-w-0 sm:col-span-2 lg:flex-[1.1]">
         <DropdownSelect
           aria-label="Quiz filter"
@@ -261,6 +265,7 @@ export function QuizSubmissionsPanel() {
           options={[{ value: ALL, label: "All quizzes" }, ...quizOptions.map((q) => ({ value: q.id, label: q.title }))]}
         />
       </div>
+      )}
 
       <div className="col-span-1 min-w-0 sm:col-span-1 lg:flex-[0.8]">
         <DropdownSelect
@@ -296,6 +301,7 @@ export function QuizSubmissionsPanel() {
 
   return (
     <div className="min-w-0 space-y-4">
+      {!embedded && (
       <ReportKpiStrip
         className="sm:gap-4"
         loading={loading && !summary}
@@ -305,6 +311,7 @@ export function QuizSubmissionsPanel() {
           { label: "Avg score", value: summary?.avgPercentage == null ? "—" : `${summary.avgPercentage}%`, icon: BarChart3, iconClass: "text-[#10B981]" },
         ]}
       />
+      )}
 
       <DataTable<QuizSubmissionRow>
         caption="Quiz submissions"
@@ -315,8 +322,8 @@ export function QuizSubmissionsPanel() {
         toolbar={toolbar}
         // A row opens the attempt review; Ctrl/Cmd+click opens it in a new tab.
         onRowClick={(r, event) => {
-          if (event && (event.ctrlKey || event.metaKey)) window.open(attemptHref(r), "_blank", "noopener");
-          else router.push(attemptHref(r));
+          if (event && (event.ctrlKey || event.metaKey)) window.open(attemptHref(r, embedded), "_blank", "noopener");
+          else router.push(attemptHref(r, embedded));
         }}
         loading={(loading || batchesState === "loading") && rows.length === 0}
         error={error}
@@ -344,13 +351,13 @@ export function QuizSubmissionsPanel() {
           <div className="flex items-center justify-end">
             <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
               <a
-                href={attemptHref(r)}
+                href={attemptHref(r, embedded)}
                 aria-label={`View attempt by ${traineeName(r)} for ${r.assessmentTitle}`}
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (event.ctrlKey || event.metaKey) window.open(attemptHref(r), "_blank", "noopener");
-                  else router.push(attemptHref(r));
+                  if (event.ctrlKey || event.metaKey) window.open(attemptHref(r, embedded), "_blank", "noopener");
+                  else router.push(attemptHref(r, embedded));
                 }}
               >
                 <span>View attempt</span>

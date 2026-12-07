@@ -170,6 +170,11 @@ export default function AssessmentsPage({
     if (submissionsFor && String(submissionsFor.id) === String(row.id)) setSubmissionsFor(null);
     else openSubmissions(row);
   };
+  const openQuiz = (row: Row, event?: MouseEvent | KeyboardEvent) => {
+    const href = `/trainer/quizzes/${encodeURIComponent(String(row.id))}`;
+    if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+    else router.push(href);
+  };
   const viewAttempt = (sub: Row, event?: MouseEvent | KeyboardEvent) => {
     if (sub.status === "IN_PROGRESS") return;
     if (isQuiz) {
@@ -789,8 +794,8 @@ export default function AssessmentsPage({
 
       <DataTable
         caption={copy.title}
-        // Quizzes: a row click toggles that quiz's Submissions panel (empty state when it has none).
-        onRowClick={isQuiz ? (row) => toggleSubmissions(row) : undefined}
+        // Quizzes: a row opens the quiz detail page (Ctrl/Cmd+click: new tab). The "..." menu keeps the quick actions.
+        onRowClick={isQuiz ? (row, event) => openQuiz(row, event) : undefined}
         columns={columns}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
