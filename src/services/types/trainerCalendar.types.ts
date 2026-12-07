@@ -77,6 +77,9 @@ export interface CreateSessionPayload extends SessionFormPayload {
 
 export interface UpdateSessionPayload extends SessionFormPayload {
   scope: EditScope;
+  batchIds?: string[];
+  courseId?: string;
+  institutionIds?: string[];
 }
 
 export interface SessionOutcome {

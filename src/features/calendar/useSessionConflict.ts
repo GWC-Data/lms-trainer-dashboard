@@ -41,20 +41,26 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
         .then((rows) => {
           if (!current) return;
           const skip = new Set(excludeKey ? excludeKey.split(",") : []);
-          const clash = rows
-            .filter((r) => dateOnly(r.sessionDate) === date && r.status !== "CANCELLED" && !r.cancelledAt && !skip.has(r.id))
-            .find((r) => {
-              const os = toMinutes(r.startTime);
-              const oe = r.endTime ? toMinutes(r.endTime) : null;
-              if (os === null) return false;
-              if (oe === null) return os >= s && os < e;
-              return s < oe && os < e;
-            });
+          const selectedBatches = new Set(batchKey ? batchKey.split(",") : []);
+          const dayRows = rows.filter(
+            (r) => dateOnly(r.sessionDate) === date && r.status !== "CANCELLED" && !r.cancelledAt && !skip.has(r.id)
+          );
+          const timeClash = dayRows.find((r) => {
+            const os = toMinutes(r.startTime);
+            const oe = r.endTime ? toMinutes(r.endTime) : null;
+            if (os === null) return false;
+            if (oe === null) return os >= s && os < e;
+            return s < oe && os < e;
+          });
+          const batchDayClash =
+            selectedBatches.size > 0 ? dayRows.find((r) => selectedBatches.has(r.batchId)) : undefined;
           setResult({
             key,
-            message: clash
-              ? `You already have a session at ${clash.startTime}${clash.endTime ? `–${clash.endTime}` : ""} on ${date} (${clash.institutionName} · ${clash.batchName}).`
-              : null,
+            message: timeClash
+              ? `You already have a session at ${timeClash.startTime}${timeClash.endTime ? `–${timeClash.endTime}` : ""} on ${date} (${timeClash.institutionName} · ${timeClash.batchName}).`
+              : batchDayClash
+                ? `${batchDayClash.institutionName} · ${batchDayClash.batchName} already has a session on ${date}.`
+                : null,
           });
         })
         .catch(() => {
@@ -66,7 +72,7 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [key, date, start, end, excludeKey, enabled]);
+  }, [key, batchKey, date, start, end, excludeKey, enabled]);
 
   return result.key === key ? result.message : null;
 }

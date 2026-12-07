@@ -33,7 +33,7 @@ import type {
 import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
 import { useSessionConflict } from "./useSessionConflict";
 import { CALENDAR_PATH, batchEligibility, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
-import { SessionScopePicker, defaultScope, type ScopeValue } from "./SessionScopePicker";
+import { SessionScopePicker, defaultScope, institutionKey, type ScopeValue } from "./SessionScopePicker";
 
 const FORM_ID = "calendar-session-form";
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -677,17 +677,42 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const [tick, setTick] = useState(0);
   const [values, setValues] = useState<Values>(EMPTY);
   const [editScope, setEditScope] = useState<EditScope>("SINGLE");
+  const [courses, setCourses] = useState<CourseFilterItem[]>([]);
+  const [batches, setBatches] = useState<BatchFilterItem[]>([]);
+  const [scope, setScope] = useState<ScopeValue>({ institutionIds: [], courseId: "", batchIds: [] });
   const [errors, setErrors] = useState<Errors>({});
   const [serverDetails, setServerDetails] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false);
   const baseline = useRef("");
 
+  const scopeForEditMode = useCallback(
+    (mode: EditScope, s: CalendarSessionDetail["session"], grp: CalendarSessionDetail["group"], batchList: BatchFilterItem[]): ScopeValue => {
+      if (mode === "GROUP" && grp.length > 0) {
+        const liveRows = grp.filter((g) => g.status !== "CANCELLED");
+        const ids = liveRows.map((g) => g.batchId);
+        const instIds = [
+          ...new Set(
+            liveRows.map((g) => {
+              const found = batchList.find((b) => b.id === g.batchId);
+              return found ? institutionKey(found) : g.institutionId || "";
+            }).filter(Boolean)
+          ),
+        ];
+        return { institutionIds: instIds, courseId: s.courseId, batchIds: ids };
+      }
+      const found = batchList.find((b) => b.id === s.batchId);
+      const instKey = found ? institutionKey(found) : s.institutionId || "";
+      return { institutionIds: instKey ? [instKey] : [], courseId: s.courseId, batchIds: [s.batchId] };
+    },
+    []
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     setLoadState({ loading: true, error: null, notFound: false });
-    getCalendarSessionApi(sessionId, controller.signal)
-      .then((res) => {
+    Promise.all([getCalendarSessionApi(sessionId, controller.signal), getTrainerFiltersApi()])
+      .then(([res, filters]) => {
         if (controller.signal.aborted) return;
         const s = res.session;
         const next: Values = {
@@ -700,7 +725,11 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
           venue: s.venue ?? "",
           meetingLink: s.meetingLink ?? "",
         };
-        baseline.current = JSON.stringify({ next, scope: "SINGLE" });
+        const initialScope = scopeForEditMode("SINGLE", s, res.group ?? [], filters.batches);
+        baseline.current = JSON.stringify({ next, scope: "SINGLE", batchScope: initialScope });
+        setCourses(filters.courses);
+        setBatches(filters.batches);
+        setScope(initialScope);
         setDetail(res);
         setValues(next);
         setLoadState({ loading: false, error: null, notFound: false });
@@ -715,11 +744,11 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
         });
       });
     return () => controller.abort();
-  }, [sessionId, tick]);
+  }, [sessionId, tick, scopeForEditMode]);
 
   useEffect(() => {
-    if (baseline.current) setDirty(JSON.stringify({ next: values, scope: editScope }) !== baseline.current);
-  }, [values, editScope, setDirty]);
+    if (baseline.current) setDirty(JSON.stringify({ next: values, scope: editScope, batchScope: scope }) !== baseline.current);
+  }, [values, editScope, scope, setDirty]);
 
   const set =
     <K extends keyof Values>(key: K) =>
@@ -742,29 +771,68 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
 
   const session = detail?.session;
   const group = useMemo(() => detail?.group ?? [], [detail]);
+  const attendanceTaken = Boolean(session && (session.status === "CLOSED" || session.markedCount > 0));
   const scheduleLocked = session?.status === "CLOSED";
   const scheduleChanged =
     !!session &&
     (values.sessionDate !== session.sessionDate ||
       values.startTime !== session.startTime ||
       values.endTime !== (session.endTime ?? ""));
+  const editableGroup = group.filter((g) => g.canEdit);
+  const lockedSiblings = group.filter((g) => !g.canEdit);
+  const baselineBatchIds = useMemo(() => {
+    if (!session) return [];
+    if (editScope === "GROUP" && group.length > 0) {
+      return group.filter((g) => g.status !== "CANCELLED").map((g) => g.batchId);
+    }
+    return [session.batchId];
+  }, [session, group, editScope]);
+  const scopeChanged =
+    !!session &&
+    !attendanceTaken &&
+    JSON.stringify([...scope.batchIds].sort()) !== JSON.stringify([...baselineBatchIds].sort());
+  const lockedBatchIds = useMemo(() => {
+    if (attendanceTaken || editScope !== "GROUP") return undefined;
+    const ids = group
+      .filter((g) => g.status !== "CANCELLED" && (g.status === "CLOSED" || g.markedCount > 0 || !g.canEdit))
+      .map((g) => g.batchId);
+    return ids.length ? new Set(ids) : undefined;
+  }, [attendanceTaken, editScope, group]);
+
   const conflict = useSessionConflict({
     date: values.sessionDate,
     start: values.startTime,
     end: values.endTime,
-    batchIds: session ? (editScope === "GROUP" ? [session.batchId, ...group.map((g) => g.batchId)] : [session.batchId]) : [],
+    batchIds: !attendanceTaken
+      ? scope.batchIds
+      : session
+        ? editScope === "GROUP"
+          ? [session.batchId, ...group.map((g) => g.batchId)]
+          : [session.batchId]
+        : [],
     // The edited session never clashes with itself; when the whole group moves, neither do its siblings.
     excludeIds: session ? (editScope === "GROUP" ? [session.id, ...group.map((g) => g.id)] : [session.id]) : [],
-    enabled: Boolean(session) && scheduleChanged && !scheduleLocked,
+    enabled: Boolean(session) && !scheduleLocked && (scheduleChanged || scopeChanged),
   });
   const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
-  const editableGroup = group.filter((g) => g.canEdit);
-  const lockedSiblings = group.filter((g) => !g.canEdit);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submittingRef.current || !session) return;
-    const found = validate(values, scheduleChanged, today);
+    const found = validate(values, scheduleChanged || scopeChanged, today);
+    if (!attendanceTaken) {
+      if (!scope.courseId) found.courseId = "Choose a course.";
+      if (scope.batchIds.length === 0) found.batchIds = "Select at least one batch.";
+      else if (scopeChanged || scheduleChanged) {
+        const blocked = batches
+          .filter((b) => scope.batchIds.includes(b.id))
+          .map((b) => ({ b, e: batchEligibility(b, values.sessionDate, today) }))
+          .filter((x) => !x.e.ok);
+        if (blocked.length) {
+          found.batchIds = `${blocked.map((x) => x.b.batchName || x.b.name).join(", ")}: ${blocked[0].e.reason}`;
+        }
+      }
+    }
     setErrors(found);
     if (Object.keys(found).length) return;
 
@@ -772,14 +840,27 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     setSaving(true);
     setServerDetails([]);
     try {
-      const result = await updateCalendarSessionApi(session.id, { ...toPayload(values), scope: editScope });
+      const institutionIds = [
+        ...new Set(batches.filter((b) => scope.batchIds.includes(b.id)).map((b) => b.institutionId).filter(Boolean) as string[]),
+      ];
+      const result = await updateCalendarSessionApi(session.id, {
+        ...toPayload(values),
+        scope: editScope,
+        ...(!attendanceTaken
+          ? {
+              batchIds: scope.batchIds,
+              courseId: scope.courseId,
+              institutionIds,
+            }
+          : {}),
+      });
       emitDataChanged("/attendance/calendar");
       toast.success(result.affected === 1 ? "Session updated." : `${result.affected} sessions updated.`);
       finish(values.sessionDate);
     } catch (cause) {
       const parsed = parseApiError(cause, "Unable to save this session.");
       const mapped: Errors = {};
-      for (const key of ["title", "sessionDate", "startTime", "endTime", "description", "venue", "meetingLink"] as const) {
+      for (const key of ["title", "sessionDate", "startTime", "endTime", "description", "venue", "meetingLink", "courseId", "batchIds"] as const) {
         if (parsed.fieldErrors[key]) mapped[key] = parsed.fieldErrors[key];
       }
       setErrors({ ...mapped, form: parsed.message });
@@ -873,25 +954,23 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
           />
 
           <div className="flex min-w-0 flex-col gap-4">
-          <FormCard id="s-sec-scope" title="Academic scope" plain aside="Batches can’t be changed" className="[animation-delay:30ms]">
-            <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2">
-              <div className="flex gap-2">
-                <dt className="w-24 shrink-0 text-[#64748B]">Course</dt>
-                <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.courseName}</dd>
-              </div>
-              <div className="flex gap-2">
-                <dt className="w-24 shrink-0 text-[#64748B]">Scheduled</dt>
-                <dd className="min-w-0 break-words text-[#142B49]">
-                  {sourceLabel(session)} · {timeRange(session)}
-                </dd>
-              </div>
-            </dl>
-
-            {session.groupSize > 1 ? (
+          <FormCard id="s-sec-scope" title="Academic scope" plain className="[animation-delay:30ms]">
+            {session.groupSize > 1 && (
               <fieldset className="space-y-2">
                 <legend className="text-[13px] font-medium text-[#142B49]">This session is shared by {session.groupSize} batches. Apply changes to</legend>
                 <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "SINGLE" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
-                  <input type="radio" name="edit-scope" checked={editScope === "SINGLE"} onChange={() => { setEditScope("SINGLE"); setErrors((p) => ({ ...p, startTime: undefined, form: undefined })); setServerDetails([]); }} className="mt-1 accent-[#DE896A]" />
+                  <input
+                    type="radio"
+                    name="edit-scope"
+                    checked={editScope === "SINGLE"}
+                    onChange={() => {
+                      setEditScope("SINGLE");
+                      setScope(scopeForEditMode("SINGLE", session, group, batches));
+                      setErrors((p) => ({ ...p, startTime: undefined, courseId: undefined, batchIds: undefined, form: undefined }));
+                      setServerDetails([]);
+                    }}
+                    className="mt-1 accent-[#DE896A]"
+                  />
                   <span>
                     <span className="block font-medium text-[#142B49]">Only this batch</span>
                     <span className="block text-[12px] text-[#64748B]">
@@ -900,27 +979,23 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
                   </span>
                 </label>
                 <label className={cn("flex cursor-pointer items-start gap-2.5 rounded-[6px] border p-2.5 text-[13px]", editScope === "GROUP" ? "border-[#DE896A] bg-[#FDF8F6]" : "border-[#E5E7EB]")}>
-                  <input type="radio" name="edit-scope" checked={editScope === "GROUP"} onChange={() => { setEditScope("GROUP"); setErrors((p) => ({ ...p, startTime: undefined, form: undefined })); setServerDetails([]); }} className="mt-1 accent-[#DE896A]" />
+                  <input
+                    type="radio"
+                    name="edit-scope"
+                    checked={editScope === "GROUP"}
+                    onChange={() => {
+                      setEditScope("GROUP");
+                      setScope(scopeForEditMode("GROUP", session, group, batches));
+                      setErrors((p) => ({ ...p, startTime: undefined, courseId: undefined, batchIds: undefined, form: undefined }));
+                      setServerDetails([]);
+                    }}
+                    className="mt-1 accent-[#DE896A]"
+                  />
                   <span>
                     <span className="block font-medium text-[#142B49]">All {editableGroup.length || session.groupSize} batches in this group</span>
                     <span className="block text-[12px] text-[#64748B]">The same changes are applied to every batch below.</span>
                   </span>
                 </label>
-                <ul className="max-h-40 space-y-1 overflow-y-auto rounded-[6px] bg-[#F8FAFC] p-2.5 text-[12px] text-[#64748B]">
-                  {group.map((g) => (
-                    <li key={g.id} className={cn("break-words", editScope === "SINGLE" && g.id !== session.id && "opacity-60")}>
-                      <span className="font-medium text-[#142B49]">{g.institutionName}</span> · {g.batchName}
-                      {g.id === session.id && " (this one)"}
-                      {g.status === "CANCELLED" && " — cancelled"}
-                    </li>
-                  ))}
-                </ul>
-                {scheduleChanged && editScope === "SINGLE" && (
-                  <p className="flex items-start gap-2 text-[12px] text-[#8C4438]">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Only this batch will move. It will no longer share its time with the rest of the group.
-                  </p>
-                )}
                 {lockedSiblings.length > 0 && editScope === "GROUP" && (
                   <p className="flex items-start gap-2 text-[12px] text-[#8C4438]">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -928,19 +1003,71 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
                   </p>
                 )}
               </fieldset>
+            )}
+
+            {attendanceTaken ? (
+              <div className="space-y-3">
+                <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
+                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Attendance already taken</span>
+                </p>
+                <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] [&>div]:py-2">
+                  <div className="flex gap-2">
+                    <dt className="w-24 shrink-0 text-[#64748B]">Course</dt>
+                    <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.courseName}</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="w-24 shrink-0 text-[#64748B]">Institution</dt>
+                    <dd className="min-w-0 break-words font-medium text-[#142B49]">{session.institutionName}</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="w-24 shrink-0 text-[#64748B]">Batch</dt>
+                    <dd className="min-w-0 break-words text-[#142B49]">{session.batchName}</dd>
+                  </div>
+                  <div className="flex gap-2">
+                    <dt className="w-24 shrink-0 text-[#64748B]">Scheduled</dt>
+                    <dd className="min-w-0 break-words text-[#142B49]">
+                      {sourceLabel(session)} · {timeRange(session)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
             ) : (
-              <p className="rounded-[6px] bg-[#F8FAFC] px-3 py-2 text-[13px] text-[#142B49]">
-                <span className="font-medium">{session.institutionName}</span> · {session.batchName}
-              </p>
+              <SessionScopePicker
+                courses={courses}
+                batches={batches}
+                value={scope}
+                sessionDate={values.sessionDate}
+                lockedBatchIds={lockedBatchIds}
+                lockedLabel="Attendance already taken"
+                onChange={(next) => {
+                  setScope(next);
+                  setErrors((prev) => ({
+                    ...prev,
+                    courseId: undefined,
+                    batchIds: undefined,
+                    startTime: undefined,
+                    form: undefined,
+                  }));
+                  setServerDetails([]);
+                }}
+                errors={{ courseId: errors.courseId, batchIds: errors.batchIds }}
+              />
             )}
           </FormCard>
           <SessionPreview
             values={values}
-            courseName={session.courseName}
+            courseName={
+              attendanceTaken
+                ? session.courseName
+                : String(courses.find((c) => c.id === scope.courseId)?.courseName || courses.find((c) => c.id === scope.courseId)?.name || session.courseName)
+            }
             batchNames={
-              session.groupSize > 1 && editScope === "GROUP"
-                ? editableGroup.map((g) => g.batchName)
-                : [session.batchName]
+              attendanceTaken
+                ? session.groupSize > 1 && editScope === "GROUP"
+                  ? editableGroup.map((g) => g.batchName)
+                  : [session.batchName]
+                : batches.filter((b) => scope.batchIds.includes(b.id)).map((b) => String(b.batchName || b.name || "Batch"))
             }
           />
           </div>

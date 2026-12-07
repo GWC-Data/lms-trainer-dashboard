@@ -41,6 +41,8 @@ export function SessionScopePicker({
   sessionDate,
   onChange,
   errors,
+  lockedBatchIds,
+  lockedLabel = "Attendance already taken",
 }: {
   courses: CourseFilterItem[];
   batches: BatchFilterItem[];
@@ -48,6 +50,8 @@ export function SessionScopePicker({
   sessionDate: string;
   onChange: (next: ScopeValue) => void;
   errors?: { courseId?: string; batchIds?: string };
+  lockedBatchIds?: ReadonlySet<string>;
+  lockedLabel?: string;
 }) {
   const eligibility = useMemo(
     () => new Map(batches.map((b) => [b.id, batchEligibility(b, sessionDate)])),
@@ -88,25 +92,32 @@ export function SessionScopePicker({
     [inInstitutions, value.courseId]
   );
 
+  const hasLockedBatches = Boolean(lockedBatchIds && lockedBatchIds.size > 0);
+  const preservedLockedBatchIds = useMemo(
+    () => (hasLockedBatches ? value.batchIds.filter((id) => lockedBatchIds?.has(id)) : []),
+    [hasLockedBatches, value.batchIds, lockedBatchIds]
+  );
+
   const batchOptions: MultiSelectOption[] = useMemo(
     () =>
       courseBatches
         .map((b) => {
           const e = eligibility.get(b.id);
+          const isLocked = Boolean(lockedBatchIds?.has(b.id));
           return {
             value: b.id,
             label: batchLabel(b),
             group: institutionLabel(b),
-            disabled: !e?.ok,
-            description: e?.ok ? undefined : `Unavailable: ${e?.reason}`,
+            disabled: isLocked || !e?.ok,
+            description: isLocked ? lockedLabel : e?.ok ? undefined : `Unavailable: ${e?.reason}`,
           };
         })
         .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label)),
-    [courseBatches, eligibility]
+    [courseBatches, eligibility, lockedBatchIds, lockedLabel]
   );
 
   const eligibleCount = batchOptions.filter((o) => !o.disabled).length;
-  const blocked = batchOptions.filter((o) => o.disabled);
+  const blocked = batchOptions.filter((o) => o.disabled && !lockedBatchIds?.has(o.value));
   const selected = useMemo(() => batchOptions.filter((o) => value.batchIds.includes(o.value)), [batchOptions, value.batchIds]);
   const selectedInstitutions = new Set(selected.map((o) => o.group)).size;
   const breakdown = useMemo(() => {
@@ -131,15 +142,25 @@ export function SessionScopePicker({
             allLabel="All institutions"
             summary={(sel) => (sel.length === 1 ? sel[0].label : `${sel.length} institutions`)}
             onChange={(institutionIds) => {
-              const nextIn = institutionIds.length
-                ? batches.filter((b) => institutionIds.includes(institutionKey(b)))
+              const lockedInstKeys = hasLockedBatches
+                ? batches.filter((b) => lockedBatchIds?.has(b.id)).map(institutionKey).filter(Boolean)
+                : [];
+              const nextInstitutionIds =
+                institutionIds.length > 0
+                  ? Array.from(new Set([...institutionIds, ...lockedInstKeys]))
+                  : institutionIds;
+              const nextIn = nextInstitutionIds.length
+                ? batches.filter((b) => nextInstitutionIds.includes(institutionKey(b)))
                 : batches;
               const courseId =
                 value.courseId && nextIn.some((b) => String(b.courseId ?? "") === value.courseId) ? value.courseId : "";
               const allowed = new Set(
                 (courseId ? nextIn.filter((b) => String(b.courseId ?? "") === courseId) : []).map((b) => b.id)
               );
-              onChange({ institutionIds, courseId, batchIds: value.batchIds.filter((id) => allowed.has(id)) });
+              const nextBatches = Array.from(
+                new Set([...preservedLockedBatchIds, ...value.batchIds.filter((id) => allowed.has(id))])
+              );
+              onChange({ institutionIds: nextInstitutionIds, courseId, batchIds: nextBatches });
             }}
           />
         )}
@@ -152,7 +173,7 @@ export function SessionScopePicker({
             describedBy={p.describedBy}
             invalid={p.invalid}
             className="h-[38px]"
-            disabled={courseOptions.length === 0}
+            disabled={courseOptions.length === 0 || hasLockedBatches}
             value={value.courseId}
             options={courseOptions}
             placeholder={courseOptions.length ? "Select a course" : "No courses assigned"}
@@ -177,7 +198,9 @@ export function SessionScopePicker({
             allLabel="All available batches"
             emptyText="No batches."
             summary={(sel) => (sel.length === 1 ? `${sel[0].group} · ${sel[0].label}` : `${sel.length} batches`)}
-            onChange={(batchIds) => onChange({ ...value, batchIds })}
+            onChange={(batchIds) =>
+              onChange({ ...value, batchIds: Array.from(new Set([...preservedLockedBatchIds, ...batchIds])) })
+            }
           />
         )}
       </FormField>
