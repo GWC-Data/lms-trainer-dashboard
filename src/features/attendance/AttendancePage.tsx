@@ -67,11 +67,8 @@ export default function AttendancePage() {
                 session={editing}
                 onCancel={() => setEditing(null)}
                 onSaved={() => {
-                  setHistoryFilter({
-                    institutionId: String(editing.institutionId ?? ""),
-                    batchId: String(editing.batchId ?? ""),
-                    date: String(editing.sessionDate ?? "").slice(0, 10),
-                  });
+                  // Back to the plain history list: no filters are applied on the user's behalf.
+                  setHistoryFilter(undefined);
                   setEditing(null);
                   setTab("history");
                 }}
