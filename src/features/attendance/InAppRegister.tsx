@@ -40,6 +40,7 @@ export function InAppRegister({
   batchId,
   sessionDate,
   missing,
+  blockedReason,
   onValidate,
   submitting,
   submitError,
@@ -50,6 +51,8 @@ export function InAppRegister({
   sessionDate: string;
   /** What is still to be chosen before the roster can load ("Select a batch"); empty when it can. */
   missing: string;
+  /** Why submitting is not possible right now (e.g. the chosen time is already taken); disables Submit and is shown beside it. */
+  blockedReason?: string;
   /** Called on Submit: checks the start / end time (shows inline errors under them) and returns true when they are fine. */
   onValidate: () => boolean;
   submitting: boolean;
@@ -107,7 +110,7 @@ export function InAppRegister({
 
   const remarksTooLong = trainees.some((t) => (entries[t.enrollmentId]?.remarks.length ?? 0) > REMARKS_MAX);
   // Times are only needed to submit, so the button stays enabled and the click explains what is missing.
-  const canSubmit = !disabled && !submitting && trainees.length > 0 && !remarksTooLong;
+  const canSubmit = !disabled && !blockedReason && !submitting && trainees.length > 0 && !remarksTooLong;
 
   const setEntry = (id: string, patch: Partial<Entry>) => setEntries((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   const markAllPresent = () => setEntries((prev) => Object.fromEntries(Object.entries(prev).map(([id, e]) => [id, { ...e, status: "PRESENT" as RegisterStatus }])));
@@ -257,6 +260,10 @@ export function InAppRegister({
               {submitError ? (
                 <p role="alert" className="mt-1 text-[13px] text-red-700">
                   {submitError}
+                </p>
+              ) : blockedReason ? (
+                <p role="status" className="text-[12.5px] text-red-700">
+                  {blockedReason}
                 </p>
               ) : (
                 <p className="text-[12px] text-[#64748B]">Remarks may be visible to trainees. The session is closed after submission.</p>

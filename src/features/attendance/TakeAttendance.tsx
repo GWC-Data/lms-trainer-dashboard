@@ -399,7 +399,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     rows.length > 0 &&
     rows.every((r) => r.enrollmentId) &&
     new Set(rows.map((r) => r.enrollmentId)).size === rows.length;
-  const canSubmit = structuralOk && rowsWithErrors === 0 && !previewing && !submitting;
+  const canSubmit = structuralOk && rowsWithErrors === 0 && !previewing && !submitting && !timeConflict;
   const errorCount = preview
     ? rowsWithErrors + preview.fileErrors.length + preview.unresolvedTrainees.length + (preview.missingTrainees.length > 0 ? 1 : 0)
     : 0;
@@ -755,6 +755,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           batchId={effectiveBatchId}
           sessionDate={effectiveDate}
           missing={rosterMissingText}
+          blockedReason={timeConflict}
           onValidate={requireTimes}
           submitting={submitting}
           submitError={submitError}
@@ -837,7 +838,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
                 onClick={() => {
                   if (requireTimes()) fileInputRef.current?.click();
                 }}
-                disabled={!scopeValid || previewing || takenBlocked}
+                disabled={!scopeValid || previewing || takenBlocked || Boolean(timeConflict)}
                 className="mt-3 h-9 px-3.5 text-[13px] font-medium"
               >
                 <UploadCloud className="mr-1.5 h-4 w-4" aria-hidden="true" />
