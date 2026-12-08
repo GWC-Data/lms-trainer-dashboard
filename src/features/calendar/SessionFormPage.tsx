@@ -148,6 +148,13 @@ function ErrorBanner({ message, details }: { message: string; details: string[] 
   );
 }
 
+/** True when both times are set and the end is not after the start. */
+const endBeforeStart = (start: string, end: string): boolean => {
+  const s = toMinutes(start);
+  const e = toMinutes(end);
+  return s !== null && e !== null && e <= s;
+};
+
 /** Whole minutes between two HH:MM values, or null when either is missing or the range is not forward. */
 const durationMinutes = (start: string, end: string): number | null => {
   const s = toMinutes(start);
@@ -612,7 +619,9 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     end: values.endTime,
     batchIds: scope.batchIds,
   });
-  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
+  // Shown as soon as both times are set, not only on save: an end time must come after the start time.
+  const liveEnd = endBeforeStart(values.startTime, values.endTime) ? "The end time must be after the start time." : undefined;
+  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined, endTime: errors.endTime ?? liveEnd };
 
   // Submission needs at least one batch that can take a session on the chosen date.
   const hasEligible = useMemo(
@@ -763,7 +772,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
               submitLabel="Create session"
               savingLabel="Scheduling…"
               saving={saving}
-              submitDisabled={saving || loading || Boolean(loadError) || !hasEligible}
+              submitDisabled={saving || loading || Boolean(loadError) || !hasEligible || Boolean(liveEnd)}
               onCancel={() => void leave()}
             />
             <LocationCard values={values} errors={scheduleErrors} set={set} />
@@ -927,7 +936,9 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     excludeIds: session ? (editScope === "GROUP" ? [session.id, ...group.map((g) => g.id)] : [session.id]) : [],
     enabled: Boolean(session) && !scheduleLocked && (scheduleChanged || scopeChanged),
   });
-  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
+  // Shown as soon as both times are set, not only on save: an end time must come after the start time.
+  const liveEnd = endBeforeStart(values.startTime, values.endTime) ? "The end time must be after the start time." : undefined;
+  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined, endTime: errors.endTime ?? liveEnd };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -1193,7 +1204,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
               submitLabel="Save changes"
               savingLabel="Saving…"
               saving={saving}
-              submitDisabled={saving}
+              submitDisabled={saving || Boolean(liveEnd)}
               onCancel={() => void leave()}
             />
             <LocationCard values={values} errors={scheduleErrors} set={set} />

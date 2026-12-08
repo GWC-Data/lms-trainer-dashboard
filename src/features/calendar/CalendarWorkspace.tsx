@@ -513,8 +513,10 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
           <section
             ref={panelRef}
             aria-label="Daily schedule"
-            className="flex min-w-0 flex-col border-t border-[#E5E7EB] bg-white lg:border-l lg:border-t-0"
+            className="relative min-w-0 border-t border-[#E5E7EB] bg-white lg:min-h-[480px] lg:border-l lg:border-t-0"
           >
+            {/* On wide screens the panel is exactly as tall as the calendar beside it and its list scrolls inside, so many sessions never stretch the page. */}
+            <div className="flex min-h-0 flex-col lg:absolute lg:inset-0">
             <div className="shrink-0 border-b border-[#E5E7EB] px-4 py-4">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B45339]">{selectedWeekday}</p>
               <h2 className="mt-0.5 break-words text-xl font-semibold leading-7 text-[#142B49]">{selectedDayTitle}</h2>
@@ -525,7 +527,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
               </p>
             </div>
 
-            <div key={selected} className="form-reveal flex-1 p-4 lg:max-h-[600px] lg:overflow-y-auto">
+            <div key={selected} className="form-reveal min-h-0 flex-1 p-4 lg:overflow-y-auto [scrollbar-width:thin]">
               {loading && !loaded ? (
                 <div className="space-y-2.5" aria-busy="true">
                   {[1, 2].map((i) => (
@@ -560,6 +562,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                   ))}
                 </ul>
               )}
+            </div>
             </div>
           </section>
         </div>
