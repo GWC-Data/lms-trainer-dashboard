@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, FileText, RefreshCw } from "lucide-react";
+import { AlertCircle, CalendarClock, CheckCircle2, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AttachmentField } from "@/components/forms/AttachmentField";
 import { FormCard } from "@/components/forms/FormCard";
@@ -240,6 +240,7 @@ export function AssignmentForm({
   const [description, setDescription] = useState(initial.description);
   const [maxMarks, setMaxMarks] = useState(initial.maxMarks);
   const [marksTried, setMarksTried] = useState(false);
+  const [contentTried, setContentTried] = useState(false);
   const [startDate, setStartDate] = useState(initial.startDate);
   const [startTime, setStartTime] = useState(initial.startTime);
   const [endDate, setEndDate] = useState(initial.endDate);
@@ -500,7 +501,10 @@ export function AssignmentForm({
     if (startError) return setError(startError);
     if (!datesValid) return setError("The due date cannot be earlier than the availability date.");
     if (status === "PUBLISHED" && !hasContent) {
-      return setError("Add instructions or attach a document before publishing.");
+      // Shown on the content group itself, where the two fields are, rather than in the page-level banner.
+      setContentTried(true);
+      document.getElementById("asg-desc")?.focus();
+      return;
     }
 
     submittingRef.current = true;
@@ -650,6 +654,8 @@ export function AssignmentForm({
       </p>
     ) : null;
 
+  const showContentError = contentTried && !hasContent;
+
   const totalSelected = targetBatchIds.length;
   const selectedInstitutionTotal = new Set(
     visibleInstitutions.filter((i) => i.batches.some((b) => targetBatchIds.includes(b.id))).map((i) => i.id)
@@ -671,45 +677,86 @@ export function AssignmentForm({
         )}
       </FormField>
 
-      <FormField id="asg-desc" label="Instructions" optional>
-        {(p) => (
-          <Textarea
-            id={p.id}
-            rows={5}
-            placeholder="Describe the assignment task or submission guidelines"
-            className="h-[104px] min-h-[96px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
-            value={description}
-            maxLength={5000}
-            disabled={saving}
-            onChange={(e) => setDescription(e.target.value)}
-          />
+      <div
+        role="group"
+        aria-labelledby="asg-content-title"
+        className={cn(
+          "space-y-4 rounded-[10px] border p-4 transition-colors",
+          showContentError ? "border-red-300 bg-red-50/50" : hasContent ? "border-emerald-200 bg-emerald-50/40" : "border-[#E5E7EB] bg-[#FAFBFC]"
         )}
-      </FormField>
+      >
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <h3 id="asg-content-title" className="text-[14px] font-semibold leading-5 text-[#0F172A]">
+              Assignment content
+            </h3>
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium",
+                hasContent ? "bg-emerald-100 text-emerald-800" : showContentError ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+              )}
+            >
+              {hasContent ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />}
+              {hasContent ? "Content added" : "Instructions or document required"}
+            </span>
+          </div>
+          <p className="text-[12.5px] leading-[18px] text-[#64748B]">
+            Add instructions, upload a document, or both. At least one is needed to publish; a draft can be saved without either.
+          </p>
+        </div>
 
-      <AttachmentField
-        id="asg-file"
-        label="Attachment"
-        optional
-        file={file}
-        existing={
-          assignment?.attachmentName
-            ? { name: assignment.attachmentName, sizeBytes: assignment.attachmentSizeBytes }
-            : null
-        }
-        fileIcon={FileText}
-        onFile={handleFileCandidate}
-        onRemove={() => {
-          setFileError("");
-          setFile(null);
-        }}
-        saving={saving}
-        uploadProgress={progress ?? 0}
-        error={fileError}
-        accept={ATTACHMENT_EXTENSIONS}
-        supportedText={`${ATTACHMENT_FORMATS} · Max ${formatFileSize(MAX_ATTACHMENT_BYTES)}`}
-        hint={editing && assignment!.attachmentName ? "Choosing a new file replaces the current attachment." : undefined}
-        savingLabel="Saving assignment…"
-      />
+        <FormField id="asg-desc" label="Instructions">
+          {(p) => (
+            <Textarea
+              id={p.id}
+              rows={5}
+              placeholder="Describe the assignment task or submission guidelines"
+              className="h-[104px] min-h-[96px] resize-y rounded-[6px] bg-white text-[14px] leading-5 max-sm:text-base"
+              value={description}
+              maxLength={5000}
+              disabled={saving}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          )}
+        </FormField>
+
+        <div className="flex items-center gap-3 text-[11.5px] font-semibold uppercase tracking-wider text-[#94A3B8]" aria-hidden="true">
+          <span className="h-px flex-1 bg-[#E5E7EB]" />
+          or
+          <span className="h-px flex-1 bg-[#E5E7EB]" />
+        </div>
+
+        <AttachmentField
+          id="asg-file"
+          label="Document"
+          file={file}
+          existing={
+            assignment?.attachmentName
+              ? { name: assignment.attachmentName, sizeBytes: assignment.attachmentSizeBytes }
+              : null
+          }
+          fileIcon={FileText}
+          onFile={handleFileCandidate}
+          onRemove={() => {
+            setFileError("");
+            setFile(null);
+          }}
+          saving={saving}
+          uploadProgress={progress ?? 0}
+          error={fileError}
+          accept={ATTACHMENT_EXTENSIONS}
+          supportedText={`${ATTACHMENT_FORMATS} · Max ${formatFileSize(MAX_ATTACHMENT_BYTES)}`}
+          hint={editing && assignment!.attachmentName ? "Choosing a new file replaces the current attachment." : undefined}
+          savingLabel="Saving assignment…"
+        />
+
+        {showContentError && (
+          <p role="alert" className="form-reveal flex items-start gap-1.5 text-[12.5px] font-medium leading-4 text-red-700">
+            <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Add instructions or upload a document to publish. At least one is required.
+          </p>
+        )}
+      </div>
 
       <div className="border-t border-[#F1F5F9] pt-4">
         <FormField
@@ -741,9 +788,10 @@ export function AssignmentForm({
   );
 
   const scheduleSection = (
-    <div role="group" aria-labelledby="asg-sec-schedule" className="space-y-4 border-t border-[#F1F5F9] pt-4">
+    <div role="group" aria-labelledby="asg-sec-schedule" className="space-y-4 rounded-[10px] border border-[#E5E7EB] bg-[#FAFBFC] p-4">
       <div>
-        <h3 id="asg-sec-schedule" className="text-[14px] font-semibold leading-5 text-[#0F172A]">
+        <h3 id="asg-sec-schedule" className="flex items-center gap-1.5 text-[14px] font-semibold leading-5 text-[#0F172A]">
+          <CalendarClock className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
           Schedule
         </h3>
         <p className="mt-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
