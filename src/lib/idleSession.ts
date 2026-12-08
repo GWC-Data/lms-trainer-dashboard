@@ -84,7 +84,10 @@ export const clearStoredActivity = (): void => {
 export interface IdleWatchOptions {
   /** How long without activity before the session is treated as over. */
   idleMs: number;
-  /** Called once, when the window has passed. */
+  /**
+   * Called once, when the window has passed. The other tabs have already been told to sign out by then, and it is
+   * never called before `startIdleWatch` has returned (a session found already expired is reported a tick later).
+   */
   onIdle: () => void;
   /**
    * Called when another tab of this browser signed out.
@@ -170,6 +173,9 @@ export const startIdleWatch = ({
   const fire = (why: "idle" | "remote") => {
     if (finished) return;
     finished = true;
+    // Gone idle here: tell the other tabs now, before stopListening() closes the channel. (A sign-out that came from
+    // another tab is not echoed back.)
+    if (why === "idle") channel?.postMessage({ type: "signout" } satisfies ChannelMessage);
     stopListening();
     if (why === "remote") (onRemoteSignOut ?? onIdle)();
     else onIdle();
@@ -261,7 +267,9 @@ export const startIdleWatch = ({
   window.addEventListener("storage", onStorage);
   channel?.addEventListener("message", onChannelMessage as EventListener);
 
-  schedule();
+  // The first check runs on the next tick, never inside this call: a session that is already past its window would
+  // otherwise call onIdle before the caller has the watch this function returns. stop() cancels it like any timer.
+  timer = window.setTimeout(schedule, 0);
 
   const watch: IdleWatch = {
     stop: () => {

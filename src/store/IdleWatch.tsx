@@ -29,7 +29,7 @@ const IdleWatch: React.FC = () => {
     const watch = startIdleWatch({
       idleMs: IDLE_TIMEOUT_MS,
       onIdle: () => {
-        watch.signOutEverywhere();
+        // The watch has already told the other tabs.
         clearStoredActivity();
         dispatch(clearSession());
       },
