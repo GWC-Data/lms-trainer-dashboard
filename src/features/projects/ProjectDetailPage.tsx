@@ -3,19 +3,160 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Maximize2, Minimize2 } from "lucide-react";
+import { toast } from "sonner";
+import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { MaterialViewer, formatSize, iconFor, kindLabel, kindOf, useMaterialAsset } from "@/features/materials/MaterialViewer";
 import viewerStyles from "@/features/materials/MaterialViewer.module.css";
 import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
+import { REMARKS_LIMIT, marksProblem } from "@/features/assignments/inlineMarks";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { useLeaveGuard } from "@/lib/confirmDiscard";
+import { useAppSelector } from "@/store/hooks";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
-import { getProject, projectFilePath, projectStatusCode, projectTitle, type ProjectRecord } from "@/services/api/projectsApi";
+import {
+  getProject,
+  getProjectMarksRegister,
+  projectFilePath,
+  projectStatusCode,
+  projectTitle,
+  saveProjectMarks,
+  type ProjectRecord,
+  type ProjectRegisterRow,
+} from "@/services/api/projectsApi";
+import { safeInternalPath } from "@/lib/safeInternalPath";
 import { formatSubmittedAt } from "./format";
 
 const BACK = "/trainer/projects";
+
+/** Back target passed by the Submissions tab (it carries the tab and its filters). Only Projects pages are honoured. */
+const safeBack = (value: string | null): string | null => safeInternalPath(value, [BACK]);
+
+/**
+ * Marks and remarks for this one trainee on the assigned project they answered: the same PUT /project-assignments/:id/marks
+ * as the register, with the row's version as expectedVersion. Plain (unlinked) submissions have nothing to mark.
+ */
+function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onDirty: (dirty: boolean) => void }) {
+  const assignmentId = project.assignmentId ?? "";
+  const canEvaluate = String(useAppSelector((state) => state.auth.user?.role) ?? "").toUpperCase() === "TRAINER";
+  const [row, setRow] = useState<ProjectRegisterRow | null>(null);
+  const [maxMarks, setMaxMarks] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [marks, setMarks] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError("");
+    getProjectMarksRegister(assignmentId, controller.signal)
+      .then((register) => {
+        if (controller.signal.aborted) return;
+        const found = register.rows.find((r) => r.submissionId === project.id) ?? null;
+        setRow(found);
+        setMaxMarks(register.assignment.maxMarks);
+        setMarks(found?.obtainedMarks == null ? "" : String(found.obtainedMarks));
+        setRemarks(found?.remarks ?? "");
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setLoadError(apiErrorMessage(cause, "The marks could not be loaded."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [assignmentId, project.id, tick]);
+
+  const savedMarks = row?.obtainedMarks == null ? "" : String(row.obtainedMarks);
+  const savedRemarks = row?.remarks ?? "";
+  const changed = marks.trim() !== savedMarks || remarks.trim() !== savedRemarks.trim();
+  const problem = maxMarks === null ? "This project is not graded" : marks.trim() === "" ? null : marksProblem(marks, maxMarks);
+  const canSave = canEvaluate && row !== null && maxMarks !== null && changed && marks.trim() !== "" && !problem && !saving;
+  useEffect(() => onDirty(changed), [changed, onDirty]);
+
+  const save = async () => {
+    if (!canSave || !row) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      await saveProjectMarks(assignmentId, [{ enrollmentId: row.enrollmentId, obtainedMarks: Number(marks), remarks: remarks.trim() || null, expectedVersion: row.version }], "MANUAL");
+      toast.success("Marks saved");
+      setTick((n) => n + 1);
+    } catch (cause) {
+      const status = (cause as { response?: { status?: number } })?.response?.status;
+      setSaveError(status === 409 ? "Changed by someone else. Reloaded the latest marks, review and save again." : apiErrorMessage(cause, "Marks could not be saved."));
+      if (status === 409) setTick((n) => n + 1);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading && !row) return <div className="h-[72px] shrink-0 animate-pulse rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC]" aria-label="Loading marks" />;
+  if (loadError && !row) {
+    return (
+      <section aria-label="Marks" className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
+        <p role="alert" className="text-[13px] text-[#64748B]">{loadError}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>Try again</Button>
+      </section>
+    );
+  }
+  if (!row) return null;
+
+  const editable = canEvaluate && maxMarks !== null;
+  return (
+    <section aria-label="Marks and remarks" className="shrink-0 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+        <div className="flex items-center gap-2 lg:w-[210px] lg:shrink-0">
+          <div>
+            <label htmlFor="submission-marks" className="block text-[11.5px] leading-4 text-[#64748B]">
+              {maxMarks === null ? "Marks" : `Marks (max ${maxMarks})`}
+            </label>
+            <Input
+              id="submission-marks"
+              inputMode="decimal"
+              value={marks}
+              disabled={!editable || saving}
+              placeholder="—"
+              aria-invalid={Boolean(problem && changed)}
+              onChange={(e) => setMarks(e.target.value)}
+              className={`mt-0.5 h-9 w-[96px] rounded-[6px] text-center text-[13px] tabular-nums ${problem && changed ? "border-red-400" : ""}`}
+            />
+          </div>
+          <StatusBadge status={row.status} label={row.status === "PENDING" ? "Awaiting evaluation" : undefined} className="mt-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <label htmlFor="submission-remarks" className="block text-[11.5px] leading-4 text-[#64748B]">Remarks</label>
+          <Input
+            id="submission-remarks"
+            value={remarks}
+            maxLength={REMARKS_LIMIT}
+            disabled={!editable || saving}
+            placeholder="Add remarks"
+            onChange={(e) => setRemarks(e.target.value)}
+            className="mt-0.5 h-9 w-full rounded-[6px] text-[13px]"
+          />
+        </div>
+        {canEvaluate && (
+          <Button type="button" className="h-9 rounded-[6px] px-4 text-[13px]" onClick={() => void save()} isLoading={saving} disabled={!canSave}>
+            {saving ? "Saving..." : "Save marks"}
+          </Button>
+        )}
+      </div>
+      {problem && changed && <p role="alert" className="mt-1.5 text-[12px] text-red-600">{problem}</p>}
+      {!problem && marks.trim() === "" && changed && <p className="mt-1.5 text-[12px] text-[#64748B]">Enter marks to save.</p>}
+      {saveError && <p role="alert" className="mt-1.5 text-[12px] text-red-600">{saveError}</p>}
+      {maxMarks === null && <p className="mt-1.5 text-[12px] text-[#8C4438]">This project has no maximum marks, so it is not graded.</p>}
+    </section>
+  );
+}
 
 /**
  * /trainer/projects/[projectId]. The record comes from the scoped GET /projects/:id (so a direct link or a refresh
@@ -27,6 +168,9 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [tick, setTick] = useState(0);
+  const [back, setBack] = useState<string | null>(null);
+  const { setDirty, leave } = useLeaveGuard();
+  useEffect(() => setBack(safeBack(new URLSearchParams(window.location.search).get("back"))), []);
 
   usePublishCrumbTitle(projectId, project ? projectTitle(project) : undefined);
 
@@ -76,11 +220,16 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
 
   const backLink = (
     <Link
-      href={BACK}
+      href={back ?? BACK}
+      onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        void leave(back ?? BACK);
+      }}
       className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
     >
       <ArrowLeft className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none" aria-hidden="true" />
-      Back to projects
+      {back ? "Back to submissions" : "Back to projects"}
     </Link>
   );
 
@@ -171,6 +320,8 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
           </div>
         ))}
       </dl>
+
+      {project.assignmentId && <SubmissionMarksCard project={project} onDirty={setDirty} />}
 
       <section aria-label={project.fileName} className="flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white" data-kind={kind}>
         <MaterialViewer material={adapter} asset={asset} hideTitle hideHeaderActions />

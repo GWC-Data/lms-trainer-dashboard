@@ -16,7 +16,7 @@ import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
-import { resolveBatchStatus } from "@/lib/batchStatus";
+import { isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
 import { emitDataChanged } from "@/lib/dataEvents";
 import { APP_TIME_ZONE, dateOnly } from "@/lib/dateOnly";
 import {
@@ -53,10 +53,7 @@ const formatBatchDate = (value: unknown): string => {
 
 const STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", PLANNED: "Planned", ENDED: "Ended", COMPLETED: "Completed", CANCELLED: "Cancelled" };
 /** Only batches that are running or upcoming can receive a NEW project (same rule as the server). */
-const isEligible = (row: Row): boolean => {
-  const status = resolveBatchStatus(row);
-  return status === "ACTIVE" || status === "PLANNED";
-};
+const isEligible = isBatchEligibleForNewContent;
 const batchStart = (row: Row) => row.startDate ?? row.start_date;
 const batchEnd = (row: Row) => row.endDate ?? row.end_date;
 const batchName = (row: Row) => String(row.name ?? row.batchName ?? "Batch");
@@ -163,7 +160,8 @@ export function AssignmentFormDialog({
     setCourseId(assignment?.courseId ?? "");
     setInstitutionId("");
     setBatchIds(ids);
-    const marks = assignment && assignment.maxMarks != null ? String(assignment.maxMarks) : "";
+    // Maximum marks are required: a new project starts at 100; an old ungraded project must be given a value.
+    const marks = assignment ? (assignment.maxMarks != null ? String(assignment.maxMarks) : "") : "100";
     setMaxMarks(marks);
     setTouched({});
     setServerErrors({});
@@ -210,39 +208,63 @@ export function AssignmentFormDialog({
     [batches, institutionId]
   );
 
+  // Editing a project whose batches span two or more institutions: no single institution is forced, every batch is
+  // shown under its own institution. (Creating always stays institution -> course -> batches.)
+  const multiEdit = useMemo(() => {
+    if (!editing || !assignment) return false;
+    const ids = new Set(assignment.batches.map((b) => String(b.institutionId ?? byId.get(b.id)?.institutionId ?? "")).filter(Boolean));
+    return ids.size > 1;
+  }, [editing, assignment, byId]);
+
   // Editing: the institution follows the assignment's batches. Creating: a lone institution / course is picked for the trainer.
   useEffect(() => {
     if (!open || batchesState !== "ready") return;
+    if (multiEdit) return;
     if (editing && !institutionId) {
       const first = batchIds.map((id) => byId.get(id)).find(Boolean);
       if (first) setInstitutionId(String(first.institutionId ?? ""));
       return;
     }
     if (!editing && !institutionId && institutions.length === 1) setInstitutionId(institutions[0].value);
-  }, [open, batchesState, editing, institutionId, institutions, batchIds, byId]);
+  }, [open, batchesState, editing, multiEdit, institutionId, institutions, batchIds, byId]);
   useEffect(() => {
     if (!open || editing || courseId || courses.length !== 1) return;
     setCourseId(courses[0].value);
   }, [open, editing, courseId, courses]);
 
   const eligibleBatches = useMemo(
-    () => batches.filter((b) => String(b.institutionId) === institutionId && String(b.courseId) === courseId && isEligible(b)),
-    [batches, institutionId, courseId]
-  );
-  const batchOptions = useMemo(
     () =>
-      eligibleBatches
-        .map((b) => {
-          return {
-            value: String(b.id),
-            label: batchName(b),
-            trainees: Number(b.enrolledCount) || 0,
-            status: STATUS_LABEL[resolveBatchStatus(b)] ?? undefined,
-          };
-        })
-        .sort((x, y) => x.label.localeCompare(y.label)),
+      batches.filter(
+        (b) => (multiEdit || String(b.institutionId) === institutionId) && String(b.courseId) === courseId && isEligible(b)
+      ),
+    [batches, institutionId, courseId, multiEdit]
+  );
+  const toOption = (b: Row) => ({
+    value: String(b.id),
+    label: batchName(b),
+    trainees: Number(b.enrolledCount) || 0,
+    status: STATUS_LABEL[resolveBatchStatus(b)] ?? undefined,
+  });
+  const batchOptions = useMemo(
+    () => eligibleBatches.map(toOption).sort((x, y) => x.label.localeCompare(y.label)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [eligibleBatches]
   );
+  // Multi-institution edit: the eligible batches of the course grouped under their institution.
+  const batchGroups = useMemo(() => {
+    if (!multiEdit) return [];
+    const groups = new Map<string, { name: string; options: ReturnType<typeof toOption>[] }>();
+    for (const b of eligibleBatches) {
+      const key = String(b.institutionId ?? "");
+      const group = groups.get(key) ?? { name: String(b.institutionName ?? "Institution"), options: [] };
+      group.options.push(toOption(b));
+      groups.set(key, group);
+    }
+    return Array.from(groups, ([key, g]) => ({ key, name: g.name, options: g.options.sort((x, y) => x.label.localeCompare(y.label)) })).sort((x, y) =>
+      x.name.localeCompare(y.name)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiEdit, eligibleBatches]);
   const eligibleIds = useMemo(() => new Set(eligibleBatches.map((b) => String(b.id))), [eligibleBatches]);
   // On edit, batches already on the assignment that are no longer eligible stay as chips (the server decides if they can go).
   const lockedBatches = useMemo(
@@ -253,7 +275,12 @@ export function AssignmentFormDialog({
             .map((id) => {
               const row = byId.get(id);
               const fromAssignment = assignment?.batches.find((b) => b.id === id);
-              return { id, name: row ? batchName(row) : fromAssignment?.name ?? "Batch", status: row ? STATUS_LABEL[resolveBatchStatus(row)] ?? "Ended" : "Ended" };
+              return {
+                id,
+                name: row ? batchName(row) : fromAssignment?.name ?? "Batch",
+                institutionName: String(row?.institutionName ?? fromAssignment?.institutionName ?? ""),
+                status: row ? STATUS_LABEL[resolveBatchStatus(row)] ?? "Ended" : "Ended",
+              };
             })
         : [],
     [editing, batchIds, eligibleIds, byId, assignment]
@@ -278,21 +305,32 @@ export function AssignmentFormDialog({
     const next: Record<string, string> = {};
     if (title.trim().length < 2) next.title = "Enter a project name (at least 2 characters).";
     if (!description.trim()) next.description = "Describe the use case or details.";
-    if (!institutionId) next.institutionId = "Choose an institution.";
+    if (!institutionId && !multiEdit) next.institutionId = "Choose an institution.";
     if (!courseId) next.courseId = "Choose a course.";
     if (batchIds.length === 0) next.batchIds = courseId && eligibleBatches.length === 0 && !editing ? "No active or upcoming batches for this course." : "Choose at least one batch.";
     if (!date) next.date = "Choose a deadline date.";
     else if (!time) next.time = "Choose a deadline time.";
     else if (deadlineInstant(date, time) <= Date.now()) next.deadline = "The deadline must be in the future.";
-    if (maxMarks.trim()) {
+    if (!maxMarks.trim()) next.maxMarks = "Enter the maximum marks.";
+    else {
       const n = Number(maxMarks);
       if (!Number.isFinite(n) || n <= 0 || n > MAX_MARKS_LIMIT) next.maxMarks = `Enter a number above 0 and up to ${MAX_MARKS_LIMIT}.`;
       else if (!/^\d+(\.\d{1,2})?$/.test(maxMarks.trim())) next.maxMarks = "Use at most 2 decimal places.";
     }
     return next;
-  }, [title, description, institutionId, courseId, batchIds, eligibleBatches.length, editing, date, time, maxMarks]);
+  }, [title, description, institutionId, multiEdit, courseId, batchIds, eligibleBatches.length, editing, date, time, maxMarks]);
   const valid = Object.keys(clientErrors).length === 0 && batchesState === "ready";
   const dirty = snapshot([title, description, date, time, courseId, [...batchIds].sort(), maxMarks]) !== initial.current;
+
+  // A server-side deadline error was raised for the date and time it was sent with; clear it once either changes.
+  useEffect(() => {
+    setServerErrors((prev) => {
+      if (!prev.deadline && !prev.date && !prev.time) return prev;
+      const { deadline: _d, date: _a, time: _t, ...rest } = prev;
+      return rest;
+    });
+    setFormError("");
+  }, [date, time]);
 
   const shown = (key: string, ...clientKeys: string[]) => {
     if (serverErrors[key]) return serverErrors[key];
@@ -313,14 +351,13 @@ export function AssignmentFormDialog({
     setFormError("");
     if (!valid) return;
     setSaving(true);
-    const marksValue = maxMarks.trim() ? Number(maxMarks) : null;
-    // On edit an empty field clears the maximum (ungraded); on create it is simply left out.
+    const marksValue = Number(maxMarks);
     const input = {
       title: title.trim(),
       description: description.trim(),
       deadline: `${date}T${time}`,
       batchIds,
-      ...(marksValue !== null || editing ? { maxMarks: marksValue } : {}),
+      maxMarks: marksValue,
     };
     try {
       const saved = assignment ? await updateProjectAssignment(assignment.id, input) : await createProjectAssignment(input);
@@ -410,7 +447,7 @@ export function AssignmentFormDialog({
                       />
                     )}
                   </Block>
-                  <Block id="pa-max-marks" label="Maximum marks" optional error={shown("maxMarks", "maxMarks")}>
+                  <Block id="pa-max-marks" label="Maximum marks" error={shown("maxMarks", "maxMarks")}>
                     {(p) => (
                       <Input
                         id={p.id}
@@ -424,7 +461,7 @@ export function AssignmentFormDialog({
                         onBlur={() => touch("maxMarks")}
                         invalid={p.invalid}
                         describedBy={p.describedBy}
-                        placeholder="e.g. 50"
+                        placeholder="e.g. 100"
                       />
                     )}
                   </Block>
@@ -432,6 +469,21 @@ export function AssignmentFormDialog({
 
                 <div className="min-w-0 space-y-4">
                   <SectionTitle icon={Users}>Assignment scope</SectionTitle>
+                  {multiEdit ? (
+                    <>
+                      <Block id="pa-institution" label="Institutions" plain>
+                        {() => (
+                          <p className={`${inputClass} flex items-center truncate bg-[#F8FAFC] text-[#475569]`} title={batchGroups.map((g) => g.name).join(", ")}>
+                            {batchGroups.map((g) => g.name).join(", ") || "—"}
+                          </p>
+                        )}
+                      </Block>
+                      <Block id="pa-course" label="Course" plain>
+                        {() => <p className={`${inputClass} flex items-center truncate bg-[#F8FAFC] text-[#475569]`}>{assignment?.courseName ?? "—"}</p>}
+                      </Block>
+                    </>
+                  ) : (
+                  <>
                   <Block id="pa-institution" label="Institution" required error={shown("institutionId", "institutionId")}>
                     {(p) => (
                       <SearchableSelect
@@ -473,9 +525,35 @@ export function AssignmentFormDialog({
                       />
                     )}
                   </Block>
+                  </>
+                  )}
                   <Block id="pa-batches" label="Batches" required error={shown("batchIds", "batchIds")}>
                     {(p) => (
                       <div className="space-y-2">
+                        {multiEdit ? (
+                          <div className="space-y-2" role="group" aria-label="Batches by institution">
+                            {batchGroups.map((group, index) => {
+                              const groupIds = new Set(group.options.map((o) => o.value));
+                              return (
+                                <div key={group.key} className="space-y-1">
+                                  <p className="text-[12px] font-semibold uppercase tracking-wide text-[#64748B]">{group.name}</p>
+                                  <BatchPicker
+                                    id={index === 0 ? p.id : `${p.id}-${group.key}`}
+                                    values={selectedEligible.filter((id) => groupIds.has(id))}
+                                    options={group.options}
+                                    onChange={(next) => {
+                                      setBatchIds([...batchIds.filter((id) => !groupIds.has(id)), ...next]);
+                                      touch("batchIds");
+                                    }}
+                                    invalid={p.invalid}
+                                    describedBy={p.describedBy}
+                                    placeholder="Select batches"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
                         <BatchPicker
                           id={p.id}
                           values={selectedEligible}
@@ -489,11 +567,13 @@ export function AssignmentFormDialog({
                           describedBy={p.describedBy}
                           placeholder={courseId ? "Select batches" : "Choose a course first"}
                         />
+                        )}
                         {lockedBatches.length > 0 && (
                           <ul className="flex flex-wrap gap-1.5" aria-label="Batches that are no longer active">
                             {lockedBatches.map((b) => (
                               <li key={b.id} className="inline-flex max-w-full items-center gap-1 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] py-0.5 pl-2 pr-1 text-[12px] text-[#475569]">
                                 <span className="truncate">{b.name}</span>
+                                {multiEdit && b.institutionName && <span className="truncate text-[#64748B]">· {b.institutionName}</span>}
                                 <span className="shrink-0 text-[#64748B]">· {b.status}</span>
                                 <button
                                   type="button"

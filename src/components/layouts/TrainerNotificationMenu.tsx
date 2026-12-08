@@ -46,6 +46,22 @@ export function TrainerNotificationMenu() {
     };
   }, []);
 
+  const openRef = useRef(false);
+
+  /** Badge only: one lightweight request. Used on mount and for background refreshes while the panel is closed. */
+  const loadCount = useCallback(async () => {
+    try {
+      const countData = await deduplicatedGet<{ data?: { unread?: number } }>("/notifications/unread-count");
+      if (!isMounted.current) return;
+      if (countData?.data?.unread !== undefined) setUnreadCount(Number(countData.data.unread));
+    } catch {
+      /* badge stays as it was; the list load on open reports real errors */
+    } finally {
+      if (isMounted.current) setLoading(false);
+    }
+  }, []);
+
+  /** Full list, fetched only when the panel is opened (throttled) or the user acts on a notification. */
   const load = useCallback(async (force = false) => {
     const now = Date.now();
     if (!force && lastLoadedAt.current > 0 && now - lastLoadedAt.current < 15000) {
@@ -53,7 +69,7 @@ export function TrainerNotificationMenu() {
     }
 
     try {
-      // Parallel, deduplicated fetch: coalesces Strict Mode double-mounts and concurrent calls
+      setLoading(true);
       const [feedData, countData] = await Promise.all([
         deduplicatedGet<{ data?: Record<string, unknown>[] }>("/notifications", { params: { limit: 20 } }),
         deduplicatedGet<{ data?: { unread?: number } }>("/notifications/unread-count").catch(() => null),
@@ -94,13 +110,17 @@ export function TrainerNotificationMenu() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadCount();
+  }, [loadCount]);
 
-  // Only a write to notifications themselves is relevant to the bell; other writes no longer reload it.
+  // Only a write to notifications themselves is relevant to the bell. Refresh the list only if it is on screen.
   useEffect(() => onDataChanged(() => {
-    void load(true);
-  }, "/notifications"), [load]);
+    if (openRef.current) void load(true);
+    else {
+      lastLoadedAt.current = 0; // the cached list is now stale; the next open refetches it
+      void loadCount();
+    }
+  }, "/notifications"), [load, loadCount]);
 
   const markRead = (id: string) => {
     setItems((prev) =>
@@ -119,7 +139,7 @@ export function TrainerNotificationMenu() {
   };
 
   return (
-    <DropdownMenu onOpenChange={(open) => { if (open) void load(); }}>
+    <DropdownMenu onOpenChange={(open) => { openRef.current = open; if (open) void load(); }}>
       <DropdownMenuTrigger asChild>
         <button
           className="relative flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-colors hover:bg-[#FDF3F0] hover:text-[#DE896A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] cursor-pointer"

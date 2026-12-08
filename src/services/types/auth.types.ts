@@ -6,23 +6,22 @@ export type UserRole =
   | "INSTITUTION_ADMIN"
   | "ADMIN";
 
+/**
+ * The signed-in Trainer, as POST /auth/login and POST /auth/refresh return it.
+ *
+ * These are all the fields the API sends: it returns only what this dashboard
+ * reads. Display names are built from `firstName` / `lastName`.
+ */
 export interface BackendUser {
   id: string;
+  firstName?: string | null;
+  lastName?: string | null;
   email: string;
-  firstName?: string;
-  lastName?: string;
-  fullName?: string;
-  name?: string;
   role: UserRole;
   permissions?: string[];
-  institutions?: {id:string;name:string;type:string;typeName?:string | null;code?:string}[];
-  organizations?: {id:string;name:string}[];
-  institutionId?: string | null;
-  institutionName?: string | null;
-  status?: string;
-  phone?: string;
-  avatar?: string;
-  createdAt?: string;
+  profilePhotoPath?: string | null;
+  institutions?: { id: string; name: string; type: string; typeName?: string | null; code?: string | null }[];
+  organizations?: { id: string; name: string }[];
 }
 
 /** Which dashboard a sign-in is for. The server refuses a role that does not belong on it. */
@@ -38,53 +37,23 @@ export interface LoginPayload {
   signOutOthers?: boolean;
 }
 
-export interface LoginResponseData {
-  success?: boolean;
-  /**
-   * When the access token expires, as epoch seconds / a duration in seconds.
-   *
-   * There is no `accessToken` field: the API sets both tokens as httpOnly
-   * cookies and returns neither. These two are all a client needs, because
-   * their only purpose is scheduling the next silent refresh.
-   */
-  tokenExpiry?: number;
-  expiresIn?: number;
-  user?: BackendUser;
-  requiresOtp?: boolean;
-  verificationId?: string;
-  method?: "EMAIL_OTP" | "SMS_OTP";
-  expiresAt?: string;
-  message?: string;
-}
-
-export interface VerifyOtpPayload {
-  verificationId: string;
-  otp: string;
-  deviceId?: string;
-  portal?: PortalName;
-  signOutOthers?: boolean;
-}
-
-export interface VerifyOtpResponseData {
-  success?: boolean;
-  tokenExpiry?: number;
-  expiresIn?: number;
+/**
+ * The `data` of POST /auth/login and POST /auth/refresh (inside the
+ * `{ success, message, data }` envelope).
+ *
+ * Both always describe a completed session. The API sets the access and
+ * refresh tokens as httpOnly cookies and returns neither, nor any expiry: the
+ * client refreshes when a request answers 401, so it has nothing to schedule.
+ */
+export interface SessionResponseData {
   user: BackendUser;
-  message?: string;
+  /** Sent, as `true`, only when the account must change its password. */
+  mustChangePassword?: boolean;
 }
 
-export interface ResendOtpPayload {
-  verificationId: string;
-  deviceId?: string;
-}
+export type LoginResponseData = SessionResponseData;
 
-export interface SessionRestoreResponseData {
-  success?: boolean;
-  message?: string;
-  tokenExpiry?: number;
-  expiresIn?: number;
-  user: BackendUser;
-}
+export type SessionRestoreResponseData = SessionResponseData;
 
 export interface ForgotPasswordPayload {
   email: string;

@@ -19,7 +19,7 @@ const generateDeviceId = (): string => {
 
 /**
  * Backend contract: `deviceId` is a string of 6–128 characters sent with
- * POST /auth/login, /auth/verify-otp and /auth/resend-otp. A device already
+ * POST /auth/login. A device already
  * holding a live session is not counted as a new device, so the same id must be
  * reused across logins and reloads. It is generated once and kept in
  * localStorage; an id stored by an earlier version is kept as is.

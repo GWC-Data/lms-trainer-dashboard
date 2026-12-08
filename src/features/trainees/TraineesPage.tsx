@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColDef, ICellRendererParams } from "ag-grid-community";
 import { ArrowUpRight, Layers, RefreshCw, SearchX, UserCheck, Users } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
@@ -29,6 +30,8 @@ interface AssignedBatch {
   batchName: string;
   courseId?: string;
   courseName: string;
+  institutionId?: string;
+  institutionName?: string;
 }
 
 interface TraineeSummaryCounts {
@@ -40,6 +43,7 @@ interface TraineeSummaryCounts {
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "ACTIVE", label: "Active" },
+  { value: "PENDING_ACTIVATION", label: "Pending activation" },
   { value: "INACTIVE", label: "Inactive" },
 ];
 
@@ -96,10 +100,13 @@ function BatchCellRenderer({
   activeBatchId,
   activeCourseId,
   institutionBatchIds,
+  showInstitution,
 }: ICellRendererParams<Row> & {
   activeBatchId: string;
   activeCourseId: string;
   institutionBatchIds: Set<string> | null;
+  /** "All institutions" is selected: say which institution each batch belongs to. */
+  showInstitution: boolean;
 }) {
   if (!data) return null;
   const raw = batchesOf(data);
@@ -110,9 +117,10 @@ function BatchCellRenderer({
   const ordered = prioritizeBatches(raw, activeBatchId, activeCourseId, institutionBatchIds);
   const primary = ordered[0];
   const remaining = ordered.slice(1);
-  const primaryTooltip = primary.courseName
-    ? `${primary.batchName} · ${primary.courseName}`
-    : primary.batchName;
+  const subtitleOf = (item: AssignedBatch) =>
+    [item.courseName, showInstitution ? item.institutionName : ""].filter(Boolean).join(" · ");
+  const primarySubtitle = subtitleOf(primary);
+  const primaryTooltip = primarySubtitle ? `${primary.batchName} · ${primarySubtitle}` : primary.batchName;
 
   return (
     <div className="flex w-full min-w-0 items-center justify-between gap-2">
@@ -120,9 +128,9 @@ function BatchCellRenderer({
         <p className="truncate text-[13.5px] font-medium leading-[18px] text-[#142B49]">
           {primary.batchName}
         </p>
-        {primary.courseName && (
+        {primarySubtitle && (
           <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B]">
-            {primary.courseName}
+            {primarySubtitle}
           </p>
         )}
       </OverflowTooltip>
@@ -154,9 +162,9 @@ function BatchCellRenderer({
                   <p className="break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
                     {item.batchName}
                   </p>
-                  {item.courseName && (
+                  {subtitleOf(item) && (
                     <p className="mt-0.5 break-words text-[12px] font-normal leading-4 text-[#64748B]">
-                      {item.courseName}
+                      {subtitleOf(item)}
                     </p>
                   )}
                 </li>
@@ -170,6 +178,7 @@ function BatchCellRenderer({
 }
 
 export default function TraineesPage() {
+  const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("trainee:read");
   const canReadBatches = permissions.includes("batch:read");
@@ -185,6 +194,7 @@ export default function TraineesPage() {
   const [batchPick, setBatchPick] = useState(initialBatch);
   const [status, setStatus] = useState("");
   const [batches, setBatches] = useState<Row[]>([]);
+  const [batchesSettled, setBatchesSettled] = useState(!canReadBatches);
   const [batchesError, setBatchesError] = useState("");
   const [batchesTick, setBatchesTick] = useState(0);
 
@@ -228,68 +238,15 @@ export default function TraineesPage() {
       .catch((cause) => {
         if (!cancelled)
           setBatchesError(parseApiError(cause, "Unable to load batch filter options.").message);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
     };
   }, [canReadBatches, batchesTick]);
 
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      const [traineesRes, batchesRes, overviewRes] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1 } }),
-        canReadBatches
-          ? deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }).catch(
-              () => null
-            )
-          : Promise.resolve(null),
-        canReadDashboard
-          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown } }>("/dashboard/overview").catch(
-              () => null
-            )
-          : Promise.resolve(null),
-      ]);
-
-      const uniqueTrainees = traineesRes?.pagination?.totalRecords;
-      if (typeof uniqueTrainees !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-        return;
-      }
-
-      const assignedBatches =
-        typeof batchesRes?.pagination?.totalRecords === "number"
-          ? batchesRes.pagination.totalRecords
-          : null;
-
-      const rawAttendance = overviewRes?.data?.averageAttendancePct;
-      const parsedAttendance =
-        rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
-          ? Math.round(Number(rawAttendance))
-          : null;
-
-      setCounts({
-        uniqueTrainees,
-        assignedBatches,
-        avgAttendance: parsedAttendance,
-      });
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, canReadBatches, canReadDashboard]);
-
-  useEffect(() => {
-    void loadCounts();
-  }, [loadCounts, countsTick]);
 
   // Institution -> Course -> Batch, derived strictly by ID from the trainer's authorised batches.
   const institutions = useMemo(() => {
@@ -310,6 +267,69 @@ export default function TraineesPage() {
     : institutions.length === 1
       ? institutions[0].id
       : "";
+
+  // The KPI cards follow the institution filter (the table already does).
+  const loadCounts = useCallback(async () => {
+    if (!canRead) {
+      setCountsLoading(false);
+      return;
+    }
+    setCountsLoading(true);
+    setCountsFailed(false);
+    try {
+      const [traineesRes, allBatchesRes, overviewRes] = await Promise.all([
+        deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1, institutionId: institutionFilter || undefined } }),
+        canReadBatches
+          ? listAll("/batches").catch(() => null)
+          : Promise.resolve(null),
+        canReadDashboard
+          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
+              () => null
+            )
+          : Promise.resolve(null),
+      ]);
+
+      const uniqueTrainees = traineesRes?.pagination?.totalRecords;
+      if (typeof uniqueTrainees !== "number") {
+        setCountsFailed(true);
+        setCounts(null);
+        return;
+      }
+
+      const assignedBatches = Array.isArray(allBatchesRes)
+        ? allBatchesRes.filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter).length
+        : null;
+
+      const rawAttendance = overviewRes?.data?.averageAttendancePct;
+      // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
+      const recordedCount = overviewRes?.data?.attendanceRecordedCount;
+      const noAttendanceData = recordedCount != null && Number(recordedCount) === 0;
+      // /dashboard/overview has no institution filter, so a per-institution average is not available here when
+      // a trainer spans multiple institutions: show "—" with a helper rather than mixing in another institution.
+      const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
+      const parsedAttendance =
+        !attendanceScopedAway &&
+        !noAttendanceData && rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
+          ? Math.round(Number(rawAttendance))
+          : null;
+
+      setCounts({
+        uniqueTrainees,
+        assignedBatches,
+        avgAttendance: parsedAttendance,
+      });
+    } catch {
+      setCountsFailed(true);
+      setCounts(null);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [canRead, canReadBatches, canReadDashboard, institutionFilter, institutions.length]);
+
+  useEffect(() => {
+    if (canReadBatches && !batchesSettled) return; // wait for the institution list so the first request is already scoped
+    void loadCounts();
+  }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
 
   const institutionBatches = useMemo(
     () =>
@@ -373,15 +393,25 @@ export default function TraineesPage() {
     },
     page,
     pageSize,
-    canRead
+    canRead && (!canReadBatches || batchesSettled)
   );
+
+  // Under 1280px the long "Pending activation" label is shortened (full text in the tooltip) to save width.
+  const [compactStatus, setCompactStatus] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1279px)");
+    const apply = () => setCompactStatus(query.matches);
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, []);
 
   const columnDefs = useMemo<ColDef<Row>[]>(
     () => [
       {
         colId: "name",
         headerName: "Trainee",
-        minWidth: 280,
+        minWidth: 220,
         flex: 1.25,
         cellRenderer: TraineeCellRenderer,
       },
@@ -415,7 +445,7 @@ export default function TraineesPage() {
       {
         colId: "batch",
         headerName: "Batches",
-        minWidth: 250,
+        minWidth: 190,
         flex: 1,
         cellRenderer: (params: ICellRendererParams<Row>) => (
           <BatchCellRenderer
@@ -423,14 +453,15 @@ export default function TraineesPage() {
             activeBatchId={batchId}
             activeCourseId={courseId}
             institutionBatchIds={institutionBatchIds}
+            showInstitution={!institutionFilter && institutions.length > 1}
           />
         ),
       },
       {
         colId: "attendancePct",
         headerName: "Attendance",
-        width: 105,
-        minWidth: 100,
+        width: 110,
+        minWidth: 110,
         maxWidth: 110,
         headerClass: "ag-center-aligned-header",
         cellStyle: {
@@ -440,7 +471,13 @@ export default function TraineesPage() {
           lineHeight: "1.4",
         },
         cellRenderer: ({ data }: ICellRendererParams<Row>) => {
-          const formatted = formatPercent(data?.attendancePct);
+          // No attendance records (or only excused ones) is "No data" - different from a real 0%.
+          const noData =
+            data?.attendanceRecordedCount != null && Number(data.attendanceRecordedCount) === 0;
+          const formatted = noData ? "" : formatPercent(data?.attendancePct);
+          if (noData) {
+            return <span className="whitespace-nowrap text-[12.5px] text-[#64748B]">No data</span>;
+          }
           return (
             <span
               className={`whitespace-nowrap tabular-nums text-[13.5px] font-medium ${
@@ -455,9 +492,10 @@ export default function TraineesPage() {
       {
         colId: "overallProgressPct",
         headerName: "Progress",
-        width: 96,
-        minWidth: 90,
-        maxWidth: 100,
+        headerTooltip: "Based on learning material completion",
+        width: 110,
+        minWidth: 110,
+        maxWidth: 110,
         headerClass: "ag-center-aligned-header",
         cellStyle: {
           display: "flex",
@@ -480,25 +518,26 @@ export default function TraineesPage() {
       {
         colId: "status",
         headerName: "Status",
-        width: 96,
-        minWidth: 90,
-        maxWidth: 100,
-        headerClass: "ag-center-aligned-header",
+        // Wide enough for "Pending activation" (the longest label) so the badge is never clipped; the compact
+        // "Pending" label under 1280px needs less.
+        width: compactStatus ? 120 : 170,
+        minWidth: compactStatus ? 120 : 170,
+        maxWidth: compactStatus ? 130 : 190,
         cellStyle: {
           display: "flex",
           alignItems: "center",
-          justifyContent: "center",
+          justifyContent: "flex-start",
           lineHeight: "1.4",
         },
         cellRenderer: ({ data }: ICellRendererParams<Row>) => (
           <StatusBadge
             status={data?.status}
-            className="inline-flex h-[22px] w-fit items-center self-center rounded-[6px] px-2 text-[12px] font-medium leading-4"
+            label={compactStatus && String(data?.status).toUpperCase() === "PENDING_ACTIVATION" ? "Pending" : undefined}
           />
         ),
       },
     ],
-    [batchId, courseId, institutionBatchIds]
+    [batchId, courseId, institutionBatchIds, institutionFilter, institutions.length, compactStatus]
   );
 
   if (!canRead) {
@@ -530,8 +569,8 @@ export default function TraineesPage() {
   };
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:gap-2.5">
-      <div className="min-w-0 flex-1 lg:min-w-[200px]">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="t-search" className="sr-only">
           Search trainees by name, email or registration number
         </label>
@@ -541,7 +580,7 @@ export default function TraineesPage() {
           placeholder="Search name, email or registration no."
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="h-9 text-[13px]"
+          className="h-11 text-[13px]"
         />
       </div>
 
@@ -554,7 +593,7 @@ export default function TraineesPage() {
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={handleRefresh}
                 disabled={list.loading}
                 aria-label="Refresh trainees"
@@ -571,11 +610,11 @@ export default function TraineesPage() {
       >
         {institutions.length > 0 && (
           <div
-            className="w-full sm:w-[190px] xl:w-[210px]"
+            className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
             title={institutions.find((i) => i.id === institutionFilter)?.name}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by institution"
               value={institutionFilter}
               onValueChange={(val) => {
@@ -595,11 +634,11 @@ export default function TraineesPage() {
 
         {courses.length > 0 && (
           <div
-            className="w-full sm:w-[165px] xl:w-[180px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={courses.find((c) => c.id === courseId)?.name}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by course"
               value={courseId}
               onValueChange={(val) => {
@@ -627,11 +666,11 @@ export default function TraineesPage() {
 
         {visibleBatches.length > 0 && (
           <div
-            className="w-full sm:w-[180px] xl:w-[205px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={String(visibleBatches.find((b) => String(b.id) === batchId)?.name ?? "") || undefined}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Filter by batch"
               value={batchId}
               onValueChange={(val) => {
@@ -651,9 +690,9 @@ export default function TraineesPage() {
           </div>
         )}
 
-        <div className="w-full sm:w-[132px]">
+        <div className="w-full sm:w-[160px] sm:shrink-0">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by account status"
             value={status}
             onValueChange={(val) => {
@@ -668,10 +707,13 @@ export default function TraineesPage() {
     </div>
   );
 
+  const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
+  const showAttendanceCard = countsLoading || counts?.avgAttendance !== null || attendanceScopedAway;
+
   const visibleCardCount =
     1 +
     (countsLoading || counts?.assignedBatches !== null ? 1 : 0) +
-    (countsLoading || counts?.avgAttendance !== null ? 1 : 0);
+    (showAttendanceCard ? 1 : 0);
 
   return (
     <div className="space-y-3.5">
@@ -721,7 +763,7 @@ export default function TraineesPage() {
             </div>
           )}
 
-          {(countsLoading || counts?.avgAttendance !== null) && (
+          {showAttendanceCard && (
             <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
               <div className="min-w-0">
                 <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">
@@ -730,15 +772,28 @@ export default function TraineesPage() {
                 {countsLoading && !counts ? (
                   <Skeleton className="mt-1 h-[30px] w-14" />
                 ) : (
-                  <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#142B49] tabular-nums">
-                    {counts?.avgAttendance == null ? "—" : `${counts.avgAttendance}%`}
-                  </p>
+                  <>
+                    <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#142B49] tabular-nums">
+                      {counts?.avgAttendance == null ? "—" : `${counts.avgAttendance}%`}
+                    </p>
+                    {attendanceScopedAway && counts?.avgAttendance == null && (
+                      <p className="mt-0.5 text-[11.5px] leading-4 text-[#64748B]">
+                        Available when All institutions is selected
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
               <UserCheck className="h-5 w-5 shrink-0 text-[#10B981] stroke-[1.75]" aria-hidden="true" />
             </div>
           )}
         </div>
+      )}
+
+      {!countsFailed && counts && (
+        <p className="-mt-1.5 text-[12px] leading-4 text-[#64748B]">
+          Summary figures cover all your assigned batches (enrolled trainees, counted once each); the table below follows your filters.
+        </p>
       )}
 
       {batchesError && (
@@ -758,6 +813,7 @@ export default function TraineesPage() {
         columnDefs={columnDefs}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
+        onRowClick={(row, event) => navigateRow(router, `/trainer/trainees/${encodeURIComponent(String(row.id))}`, event)}
         rowHeight={54}
         headerHeight={40}
         containerClassName="[&_.ag-header-cell-text]:text-[13px] [&_.ag-header-cell-text]:font-medium [&_.ag-header-cell-text]:text-[#64748B] [&_.ag-center-aligned-header_.ag-header-cell-label]:justify-center [&_.ag-center-aligned-header_.ag-header-cell-label]:text-center"
@@ -789,9 +845,10 @@ export default function TraineesPage() {
           setPageSize(size);
           setPage(1);
         }}
-        actionsWidth={108}
-        actionsMinWidth={96}
-        actionsMaxWidth={110}
+        actionsWidth={132}
+        actionsMinWidth={132}
+        actionsMaxWidth={140}
+        actionsPinned
         actionsHeaderClass="ag-right-aligned-header"
         actions={(row) => (
           <Button

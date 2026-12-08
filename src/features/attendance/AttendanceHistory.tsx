@@ -20,6 +20,13 @@ import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { formatDateOnly } from "@/lib/dateOnly";
+import { cn } from "@/lib/utils";
+import {
+  ATTENDANCE_STATUS_STYLES,
+  MUTED_NUMBER,
+  MUTED_TILE,
+  type AttendanceStatusKey,
+} from "./statusStyles";
 import { apiClient } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
@@ -30,7 +37,12 @@ const fullName = (row: Row): string =>
 
 const STATUS_CHOICES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
-export default function AttendanceHistory() {
+export default function AttendanceHistory({
+  initialFilter,
+}: {
+  /** Opens the list already filtered (e.g. from "Attendance already taken" on Take attendance). */
+  initialFilter?: { institutionId?: string; batchId?: string; date?: string };
+}) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canCorrect = permissions.includes("attendance:correct");
 
@@ -59,9 +71,9 @@ export default function AttendanceHistory() {
     return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [batches]);
 
-  const [institutionId, setInstitutionId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [date, setDate] = useState("");
+  const [institutionId, setInstitutionId] = useState(initialFilter?.institutionId ?? "");
+  const [batchId, setBatchId] = useState(initialFilter?.batchId ?? "");
+  const [date, setDate] = useState(initialFilter?.date ?? "");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -138,11 +150,11 @@ export default function AttendanceHistory() {
     },
     ...(
       [
-        ["marked", "Total", "markedCount", "text-[#142B49]"],
-        ["present", "Present", "presentCount", "text-emerald-700"],
-        ["absent", "Absent", "absentCount", "text-red-700"],
-        ["late", "Late", "lateCount", "text-amber-700"],
-        ["excused", "Excused", "excusedCount", "text-[#475569]"],
+        ["marked", "Total", "markedCount", null],
+        ["present", "Present", "presentCount", ATTENDANCE_STATUS_STYLES.PRESENT],
+        ["absent", "Absent", "absentCount", ATTENDANCE_STATUS_STYLES.ABSENT],
+        ["late", "Late", "lateCount", ATTENDANCE_STATUS_STYLES.LATE],
+        ["excused", "Excused", "excusedCount", ATTENDANCE_STATUS_STYLES.EXCUSED],
       ] as const
     ).map(
       ([key, header, field, tone]): Column => ({
@@ -151,13 +163,33 @@ export default function AttendanceHistory() {
         align: "right",
         width: key === "marked" ? 82 : 92,
         minWidth: 76,
-        cell: (row) => <span className={`text-[13px] font-medium tabular-nums ${tone}`}>{num(row[field])}</span>,
+        cell: (row) => {
+          const value = num(row[field]);
+          const zero = String(value) === "0";
+          return (
+            <span
+              className={cn(
+                "inline-flex min-w-[28px] items-center justify-center rounded-[6px] px-1.5 py-0.5 text-[13px] font-medium tabular-nums",
+                tone === null ? "text-[#142B49]" : zero ? "text-[#94A3B8]" : cn(tone.text, tone.tile.split(" ").filter((c) => c.startsWith("bg-")).join(" "))
+              )}
+            >
+              {value}
+            </span>
+          );
+        },
       })
     ),
+    {
+      key: "status",
+      header: "Status",
+      width: 118,
+      minWidth: 110,
+      cell: (row) => <StatusBadge status={row.status} showDot />,
+    },
   ];
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-end">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap sm:justify-end">
       <ResponsiveFilters
         activeCount={[institutionId, batchId, date].filter(Boolean).length}
         trailing={
@@ -167,7 +199,7 @@ export default function AttendanceHistory() {
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={() => sessions.reload()}
                 disabled={sessions.loading}
                 aria-label="Refresh attendance history"
@@ -179,9 +211,9 @@ export default function AttendanceHistory() {
           </Tooltip>
         }
       >
-        <div className="w-full sm:w-[220px]">
+        <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by institution"
             value={institutionId}
             onValueChange={(v) => {
@@ -193,9 +225,9 @@ export default function AttendanceHistory() {
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
         </div>
-        <div className="w-full sm:w-[220px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Filter by batch"
             value={batchId}
             onValueChange={(v) => {
@@ -206,9 +238,10 @@ export default function AttendanceHistory() {
             options={[{ value: "", label: "All batches" }, ...visibleBatches.map((b) => ({ value: String(b.id), label: String(b.name) }))]}
           />
         </div>
-        <div className="w-full sm:w-[170px]">
+        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DatePicker
             id="hist-date"
+            className="h-11"
             value={date}
             clearable
             placeholder="Any date"
@@ -229,6 +262,10 @@ export default function AttendanceHistory() {
         columns={columns}
         rows={sessions.rows}
         rowKey={(row) => String(row.id)}
+        // Whole-row click opens the same register as "View attendance" (cancelled sessions have none).
+        onRowClick={(row) => {
+          if (String(row.status ?? "").toUpperCase() !== "CANCELLED") setViewing(row);
+        }}
         rowHeight={48}
         toolbar={toolbar}
         loading={sessions.loading}
@@ -261,16 +298,18 @@ export default function AttendanceHistory() {
         actionsWidth={140}
         actionsMinWidth={132}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
-        actions={(row) => (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setViewing(row)}
-            className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-          >
-            View attendance
-          </Button>
-        )}
+        actions={(row) =>
+          String(row.status ?? "").toUpperCase() === "CANCELLED" ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setViewing(row)}
+              className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
+            >
+              View attendance
+            </Button>
+          )
+        }
       />
 
       <SessionRegisterDialog
@@ -364,16 +403,28 @@ function SessionRegisterDialog({
             <div className="flex flex-wrap items-center gap-2 border-b border-[#F1F5F9] px-5 py-3 text-[12.5px]">
               <StatusBadge status={session?.status} />
               {[
-                ["Total", counts.total, "text-[#142B49]"],
-                ["Present", counts.present, "text-emerald-700"],
-                ["Absent", counts.absent, "text-red-700"],
-                ["Late", counts.late, "text-amber-700"],
-                ["Excused", counts.excused, "text-[#475569]"],
-              ].map(([label, value, tone]) => (
-                <span key={String(label)} className="rounded-[6px] bg-[#F8FAFC] px-2.5 py-1 text-[#64748B]">
-                  {label} <b className={`ml-0.5 tabular-nums ${tone}`}>{value}</b>
-                </span>
-              ))}
+                ["Total", counts.total, null],
+                ["Present", counts.present, ATTENDANCE_STATUS_STYLES.PRESENT],
+                ["Absent", counts.absent, ATTENDANCE_STATUS_STYLES.ABSENT],
+                ["Late", counts.late, ATTENDANCE_STATUS_STYLES.LATE],
+                ["Excused", counts.excused, ATTENDANCE_STATUS_STYLES.EXCUSED],
+              ].map(([label, value, tone]) => {
+                const style = tone as (typeof ATTENDANCE_STATUS_STYLES)[AttendanceStatusKey] | null;
+                const zero = value === 0;
+                return (
+                  <span
+                    key={String(label)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-[6px] border border-l-[3px] px-2.5 py-1 text-[#475569]",
+                      !style ? "border-[#EEF1F5] border-l-[#94A3B8] bg-[#F8FAFC]" : zero ? MUTED_TILE : style.tile
+                    )}
+                  >
+                    {style && !zero && <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", style.dot)} />}
+                    {label as string}{" "}
+                    <b className={cn("ml-0.5 tabular-nums", !style ? "text-[#142B49]" : zero ? MUTED_NUMBER : style.text)}>{value as number}</b>
+                  </span>
+                );
+              })}
             </div>
 
             {error ? (

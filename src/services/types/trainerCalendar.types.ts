@@ -1,30 +1,85 @@
-export interface TrainerScheduleItem {
+export const SESSION_TYPES = ["CLASS", "LAB", "WORKSHOP", "REVIEW", "EXAM", "OTHER"] as const;
+export type SessionType = (typeof SESSION_TYPES)[number];
+
+export type SessionPhase = "UPCOMING" | "ONGOING" | "ENDED" | "CANCELLED";
+export type SessionSource = "SELF" | "ADMIN" | "TRAINER";
+export type EditScope = "SINGLE" | "GROUP";
+
+/** One scheduled session of one batch, as returned by GET /attendance/calendar. */
+export interface CalendarSession {
   id: string;
-  courseId?: string;
-  courseName?: string;
-  batchId?: string;
-  batchName?: string;
-  date: string; // YYYY-MM-DD
-  startTime?: string;
-  endTime?: string;
+  batchId: string;
+  batchName: string;
+  batchCode: string;
+  courseId: string;
+  courseName: string;
+  institutionId: string;
+  institutionName: string;
+  /** Sessions created by one scheduling operation share a group id. */
+  groupId: string | null;
+  groupSize: number;
   title: string;
-  status?: string;
-  type?: string; // 'session' | 'holiday' | 'exam' | 'class'
-  description?: string;
-  meetingLink?: string;
-  leaveType?: string;
+  description: string | null;
+  sessionType: SessionType | string;
+  venue: string | null;
+  meetingLink: string | null;
+  /** YYYY-MM-DD, Asia/Kolkata calendar day. */
+  sessionDate: string;
+  /** HH:mm wall-clock, Asia/Kolkata. */
+  startTime: string;
+  endTime: string | null;
+  status: "OPEN" | "CLOSED" | "CANCELLED" | string;
+  phase: SessionPhase;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  markedCount: number;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdByRole: string | null;
+  source: SessionSource;
+  createdAt: string;
+  canEdit: boolean;
+  canCancel: boolean;
+  canDelete: boolean;
 }
 
-export interface TrainerScheduleParams {
-  batchId?: string;
+export interface CalendarSessionDetail {
+  session: CalendarSession;
+  /** Every member of the group the caller can see (empty for an ungrouped session). */
+  group: CalendarSession[];
+}
+
+export interface CalendarRangeParams {
+  startDate: string;
+  endDate: string;
+  institutionId?: string;
   courseId?: string;
-  startDate?: string;
-  endDate?: string;
+  batchId?: string;
+  sessionType?: string;
 }
 
-export interface TrainerScheduleResponse {
-  success: boolean;
-  statusCode?: number;
-  data: TrainerScheduleItem[];
-  message?: string;
+export interface SessionFormPayload {
+  title: string;
+  sessionType: SessionType;
+  description?: string;
+  venue?: string;
+  meetingLink?: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface CreateSessionPayload extends SessionFormPayload {
+  batchIds: string[];
+  courseId?: string;
+  institutionIds?: string[];
+}
+
+export interface UpdateSessionPayload extends SessionFormPayload {
+  scope: EditScope;
+}
+
+export interface SessionOutcome {
+  affected: number;
+  skipped: Array<{ sessionId: string; batchName: string; reason: string }>;
 }

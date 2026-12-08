@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAppSelector } from "@/store/hooks";
-import { PageLoader } from "@/components/ui/PageLoader";
+import { SessionLoader } from "@/components/ui/SessionLoader";
 
 export default function RootPage() {
   const router = useRouter();
@@ -12,7 +12,7 @@ export default function RootPage() {
   useEffect(() => {
     if (!isBootstrapping) {
       if (status === "SUCCESS" && user) {
-        if (user.role === "TRAINER" || user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
+        if (String(user.role ?? "").toUpperCase() === "TRAINER") {
           router.replace("/trainer/dashboard");
         } else {
           router.replace("/login");
@@ -23,5 +23,5 @@ export default function RootPage() {
     }
   }, [user, status, isBootstrapping, router]);
 
-  return <PageLoader label="Getting your workspace ready…" />;
+  return <SessionLoader label="Getting your workspace ready…" />;
 }

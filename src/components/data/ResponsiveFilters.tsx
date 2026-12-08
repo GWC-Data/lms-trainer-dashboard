@@ -40,12 +40,22 @@ export function ResponsiveFilters({
   className?: string;
 }) {
   const isDesktop = useIsDesktop();
+  // The last child (the Status/last select) stays attached to the Refresh button when the row wraps.
+  const items = React.Children.toArray(children);
+  const tail = items.length ? items[items.length - 1] : undefined;
+  const rest = items.slice(0, -1);
 
   if (isDesktop) {
     return (
-      <div className={`flex flex-wrap items-center gap-2.5 lg:shrink-0 ${className}`}>
-        {children}
-        {trailing}
+      // display:contents - the controls join the page's single flat toolbar row (search, selects, status+refresh).
+      <div className={`contents ${className}`}>
+        {rest}
+        {tail !== undefined || trailing ? (
+          <div className="flex shrink-0 items-center gap-3">
+            {tail}
+            {trailing}
+          </div>
+        ) : null}
       </div>
     );
   }

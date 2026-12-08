@@ -483,7 +483,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
         ["--radix-select-content-available-height" as string]: `${coords.maxHeight}px`,
       }}
       className={cn(
-        "overflow-y-auto overflow-x-hidden rounded-[6px] border border-[#E5E7EB] bg-white p-1 text-[#102747] shadow-md shadow-black/[0.06] [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]",
+        "form-menu overflow-y-auto overflow-x-hidden rounded-[6px] border border-[#E5E7EB] bg-white p-1 text-[#102747] shadow-md shadow-black/[0.06] [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]",
         className
       )}
     >
@@ -543,6 +543,9 @@ export interface DropdownOption {
   label: string;
   description?: string;
   disabled?: boolean;
+  group?: string;
+  /** Optional coloured dot (a `bg-*` class) shown before the label, in the list and in the closed trigger. */
+  dot?: string;
 }
 
 export interface DropdownSelectProps {
@@ -574,7 +577,16 @@ export function DropdownSelect({
   "aria-label": ariaLabel,
 }: DropdownSelectProps) {
   const selected = options.find((opt) => opt.value === value);
-  const displayLabel = selected ? selected.label : undefined;
+  const displayLabel = selected
+    ? selected.dot
+      ? (
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", selected.dot)} />
+            <span className="truncate">{selected.label}</span>
+          </span>
+        )
+      : selected.label
+    : undefined;
 
   return (
     <Select value={value} onValueChange={onValueChange} disabled={disabled}>
@@ -588,22 +600,44 @@ export function DropdownSelect({
         <SelectValue placeholder={placeholder}>{displayLabel}</SelectValue>
       </SelectTrigger>
       <SelectContent className={contentClassName}>
-        {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value} disabled={opt.disabled}>
-            {opt.description ? (
-              <span className="block min-w-0">
-                <span className="block break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
-                  {opt.label}
-                </span>
-                <span className="mt-0.5 block break-words text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
-                  {opt.description}
-                </span>
-              </span>
-            ) : (
-              opt.label
-            )}
-          </SelectItem>
-        ))}
+        {options.map((opt, idx) => {
+          const prevGroup = idx > 0 ? options[idx - 1].group : undefined;
+          const showGroup = Boolean(opt.group) && opt.group !== prevGroup;
+          return (
+            <React.Fragment key={opt.value}>
+              {showGroup && (
+                <div
+                  role="presentation"
+                  className={cn(
+                    "px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]",
+                    idx > 0 && "mt-1 border-t border-[#F1F5F9]"
+                  )}
+                >
+                  {opt.group}
+                </div>
+              )}
+              <SelectItem value={opt.value} disabled={opt.disabled}>
+                {opt.description ? (
+                  <span className="block min-w-0">
+                    <span className="block break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
+                      {opt.label}
+                    </span>
+                    <span className="mt-0.5 block break-words text-[11.5px] font-normal leading-4 text-[#64748B] tabular-nums">
+                      {opt.description}
+                    </span>
+                  </span>
+                ) : opt.dot ? (
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <span aria-hidden="true" className={cn("h-2 w-2 shrink-0 rounded-full", opt.dot)} />
+                    {opt.label}
+                  </span>
+                ) : (
+                  opt.label
+                )}
+              </SelectItem>
+            </React.Fragment>
+          );
+        })}
       </SelectContent>
     </Select>
   );

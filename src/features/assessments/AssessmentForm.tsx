@@ -12,9 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { dateOnly, endOfDayIso, startOfDayIso } from "@/lib/dateOnly";
-import { CreateQuizWizard } from "./CreateQuizWizard";
-import { EditQuizDialog } from "./EditQuizDialog";
 
 export type AssessmentKind = "QUIZ" | "ASSIGNMENT";
 
@@ -56,8 +55,6 @@ const fromRow = (row: Row): FormValues => ({
  */
 export default function AssessmentForm({ kind, row, open, onClose }: { kind: AssessmentKind; row: Row | null; open: boolean; onClose: () => void }) {
   const editing = Boolean(row);
-  const isCreateQuiz = kind === "QUIZ" && !editing;
-  const isEditQuiz = kind === "QUIZ" && editing;
   const isCreateAssignment = kind === "ASSIGNMENT" && !editing;
   const noun = kind === "QUIZ" ? "Quiz" : "Assignment";
   const [values, setValues] = useState<FormValues>(emptyValues);
@@ -70,14 +67,14 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
   const [optionsError, setOptionsError] = useState("");
 
   useEffect(() => {
-    if (!open || isCreateQuiz || isEditQuiz) return;
+    if (!open || kind !== "ASSIGNMENT") return;
     setValues(row ? fromRow(row) : emptyValues());
     setErrors({});
-  }, [open, row, isCreateQuiz, isEditQuiz]);
+  }, [open, row, kind]);
 
   // Load assigned courses once when creating an assignment (cached for 60s via listAll/listCache)
   useEffect(() => {
-    if (!open || editing || isCreateQuiz) return;
+    if (!open || editing || kind !== "ASSIGNMENT") return;
     let cancelled = false;
     setLoadingCourses(true);
     setOptionsError("");
@@ -95,11 +92,11 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
         if (!cancelled) setLoadingCourses(false);
       });
     return () => { cancelled = true; };
-  }, [open, editing, isCreateQuiz]);
+  }, [open, editing, kind]);
 
   // Load batches only after a course is selected, scoped to that courseId
   useEffect(() => {
-    if (!open || editing || isCreateQuiz || !values.courseId) {
+    if (!open || editing || kind !== "ASSIGNMENT" || !values.courseId) {
       setBatches([]);
       setLoadingBatches(false);
       return;
@@ -123,9 +120,24 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
         if (!cancelled) setLoadingBatches(false);
       });
     return () => { cancelled = true; };
-  }, [open, editing, isCreateQuiz, values.courseId]);
+  }, [open, editing, kind, values.courseId]);
 
-  const courseBatches = useMemo(() => batches.filter((batch) => String(batch.courseId) === values.courseId), [batches, values.courseId]);
+  const courseBatches = useMemo(
+    () => batches.filter((batch) => String(batch.courseId) === values.courseId && isBatchEligibleForNewContent(batch)),
+    [batches, values.courseId]
+  );
+  // A date error (client or server) describes the dates it was raised for; drop it as soon as either date changes.
+  useEffect(() => {
+    setErrors((prev) => {
+      if (!prev.availableFrom && !prev.deadline && !prev.form) return prev;
+      const next = { ...prev };
+      delete next.availableFrom;
+      delete next.deadline;
+      delete next.form;
+      return next;
+    });
+  }, [values.availableFrom, values.deadline]);
+
   const set = (key: keyof FormValues) => (value: string) => setValues((prev) => ({ ...prev, [key]: value }));
   const totalMarks = Number(row?.totalMarks ?? 0);
 
@@ -256,7 +268,7 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                 : loadingBatches
                   ? "Loading batches..."
                   : courseBatches.length === 0
-                    ? "No batches available"
+                    ? "No active or upcoming batches"
                     : "Select a batch"
             }
             className="h-9 rounded-[6px]"
@@ -278,14 +290,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
       </Field>
     </>
   );
-
-  if (isCreateQuiz) {
-    return <CreateQuizWizard open={open} onClose={onClose} />;
-  }
-
-  if (isEditQuiz && row) {
-    return <EditQuizDialog row={row} open={open} onClose={onClose} />;
-  }
 
   if (isCreateAssignment) {
     return (

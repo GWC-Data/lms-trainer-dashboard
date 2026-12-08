@@ -1,4 +1,5 @@
 import { apiClient as api, getApiClientSession } from '@/services/api/apiClient';
+import { repairUtf8Mojibake } from '@/services/api/projectsApi';
 import { triggerDownload } from '@/lib/utils';
 // Lists are shared for a few seconds so Strict Mode double effects, several panels on one page and
 // repeated lookup lists (courses, batches...) do not hit the backend again. Any write clears it.
@@ -13,21 +14,23 @@ const clearApiCache = (path = '') => {
 import type { Row } from './resources';
 import { dateOnly, formatDateOnly } from '@/lib/dateOnly';
 import { affects, emitDataChanged, resourceRoot } from '@/lib/dataEvents';
-export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number} }
-export function listAll(path: string, params: Record<string,string|number> = {}): Promise<Row[]> {
+export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number}; meta?: Record<string, unknown> }
+export function listAll(path: string, params: Record<string,string|number> = {}, force = false): Promise<Row[]> {
   // Keyed by the signed-in user's id: a different signed-in user can never read
   // another session's entries, and a signed-out client always starts empty.
   //
   // This used to key on the access token, which is no longer readable — it is
   // an httpOnly cookie. The user id is the right key anyway: the token rotated
   // every fifteen minutes, so every silent refresh threw away a cache that was
-  // still perfectly valid for the same person.
+  // still perfectly valid for the same person. `force` skips a cached entry.
   const who = getApiClientSession();
   if (!who) { listCache.clear(); return fetchAll(path, params); }
   if (listCache.size > 200) listCache.clear();
   const cacheKey = who + "|" + path + "?" + JSON.stringify(params);
-  const hit = listCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.promise;
+  if (!force) {
+    const hit = listCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.promise;
+  }
   const promise = fetchAll(path, params);
   listCache.set(cacheKey, { at: Date.now(), promise });
   promise.catch(() => { if (listCache.get(cacheKey)?.promise === promise) listCache.delete(cacheKey); });
@@ -71,17 +74,17 @@ export async function uploadMultipart(
 }
 
 const filenameFromDisposition = (header: unknown, fallback: string): string => {
-  if (typeof header !== 'string') return fallback;
+  if (typeof header !== 'string') return repairUtf8Mojibake(fallback);
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
   if (utf8?.[1]) {
     try {
-      return decodeURIComponent(utf8[1].trim());
+      return repairUtf8Mojibake(decodeURIComponent(utf8[1].trim()));
     } catch {
-      return fallback;
+      return repairUtf8Mojibake(fallback);
     }
   }
   const plain = /filename="?([^";]+)"?/i.exec(header);
-  return plain?.[1]?.trim() || fallback;
+  return repairUtf8Mojibake(plain?.[1]?.trim() || fallback);
 };
 
 export async function downloadAuthenticatedFile(path: string, fallbackFilename: string): Promise<void> {

@@ -13,6 +13,15 @@ import { fireThemeAlert, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { cn } from "@/lib/utils";
 import { marksTemplatePath, previewMarks, saveMarks, type MarksPreview } from "@/services/api/assignmentsApi";
 
+/** Where the dialog's three calls go. Defaults to the classroom assignment given by `assignmentId`; projects pass their own. */
+export interface MarksSource {
+  templatePath: string;
+  preview: (file: File) => Promise<MarksPreview>;
+  save: (entries: MarksPreview["entries"]) => Promise<{ saved: number }>;
+  /** "assignment" | "project": used in the "no longer exists" message. */
+  noun?: string;
+}
+
 const MAX_MARKS_FILE_BYTES = 2 * 1024 * 1024;
 
 const OUTCOME_CLASS: Record<string, string> = {
@@ -40,16 +49,23 @@ export function MarksUploadDialog({
   open,
   onClose,
   assignmentId,
+  source,
   hasEligibleTrainees,
   onSaved,
   onMissing,
+  silent = false,
 }: {
   open: boolean;
   onClose: () => void;
   assignmentId: string;
+  /** Overrides the default (classroom assignment) endpoints, e.g. for project marks. */
+  source?: MarksSource;
   hasEligibleTrainees: boolean;
-  onSaved: () => void;
+  /** Called after a successful save with the number of trainees updated. */
+  onSaved: (saved: number) => void;
   onMissing?: () => void;
+  /** The caller shows its own confirmation (e.g. a toast), so the dialog skips its "Marks saved" alert. */
+  silent?: boolean;
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [file, setFile] = useState<File | null>(null);
@@ -71,10 +87,17 @@ export function MarksUploadDialog({
     }
   }, [open]);
 
+  const marks: MarksSource = source ?? {
+    templatePath: marksTemplatePath(assignmentId),
+    preview: (file) => previewMarks(assignmentId, file),
+    save: (entries) => saveMarks(assignmentId, entries, "EXCEL"),
+    noun: "assignment",
+  };
+
   const fail = (cause: unknown, fallback: string) => {
     const status = (cause as { response?: { status?: number } })?.response?.status;
     if (status === 404) {
-      setError("This assignment no longer exists. It may have been removed together with its course or batch.");
+      setError(`This ${marks.noun ?? "assignment"} no longer exists. It may have been removed together with its course or batch.`);
       onMissing?.();
       return;
     }
@@ -86,7 +109,7 @@ export function MarksUploadDialog({
     setBusy("template");
     setError("");
     try {
-      await downloadAuthenticatedFile(marksTemplatePath(assignmentId), "Marks_template.xlsx");
+      await downloadAuthenticatedFile(marks.templatePath, "Marks_template.xlsx");
       setDownloaded(true);
       setStep(2);
     } catch (cause) {
@@ -102,7 +125,7 @@ export function MarksUploadDialog({
     setError("");
     setBusy("preview");
     try {
-      const result = await previewMarks(assignmentId, picked);
+      const result = await marks.preview(picked);
       setPreview(result);
       setStep(3);
     } catch (cause) {
@@ -117,10 +140,11 @@ export function MarksUploadDialog({
     setBusy("save");
     setError("");
     try {
-      const result = await saveMarks(assignmentId, preview.entries, "EXCEL");
+      const result = await marks.save(preview.entries);
       setConfirmPartialOpen(false);
-      onSaved();
+      onSaved(result.saved);
       onClose();
+      if (silent) return;
       await waitForBodyPointerEvents();
       void fireThemeAlert({
         title: "Marks saved",

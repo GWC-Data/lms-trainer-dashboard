@@ -14,6 +14,7 @@ export interface DashboardSummary {
   atRiskTrainees?: number;
   pendingEvaluations?: number;
   averageAttendance?: number;
+  attendanceRecordedCount?: number;
   myAttendance?: TrainerAttendanceSummary;
 }
 
@@ -34,8 +35,11 @@ export interface DashboardCourse {
   hours?: number | string | null;
   batches: number;
   avgProgress: number;
-  /** The next class on any batch of this course, or null. */
+  /** The next class on any batch of this course, or null. Display label once mapped ("08 Dec 2026 · 10:00 AM"). */
   nextSession: string | null;
+  /** Start time of that class as the API sends it (HH:MM); folded into `nextSession` by the mapper. */
+  nextSessionTime?: string | null;
+  institutionNames?: string[];
 }
 
 export interface DashboardScheduleItem {
@@ -46,6 +50,8 @@ export interface DashboardScheduleItem {
   batchName: string;
   batch?: string;
   batchCode?: string;
+  institutionId?: string;
+  institutionName?: string;
   date: string;
   time: string;
   title: string;
@@ -66,11 +72,67 @@ export interface DashboardTraineeSupport {
   reason: string;
 }
 
+export interface DashboardInstitution {
+  id: string;
+  name: string;
+  type?: string | null;
+  typeName?: string | null;
+  code?: string | null;
+  batchesCount: number;
+  coursesCount: number;
+  traineesCount: number;
+}
+
+export interface DashboardBatchItem {
+  id: string;
+  name: string;
+  code?: string;
+  status: string;
+  courseId: string;
+  courseName: string;
+  institutionId: string;
+  institutionName: string;
+  institutionType?: string | null;
+  traineeCount: number;
+}
+
+export interface DashboardSessionItem {
+  id: string;
+  batchId: string;
+  batchName: string;
+  batchCode?: string;
+  courseId?: string;
+  courseName?: string;
+  institutionId: string;
+  institutionName?: string;
+  sessionDate: string;
+  startTime: string;
+  endTime?: string;
+  topic: string;
+  status: string;
+  markedCount: number;
+  presentCount: number;
+  lateCount: number;
+  excusedCount: number;
+}
+
+export interface DashboardPendingSubmission {
+  id: string;
+  institutionId?: string;
+  batchId?: string;
+  courseId?: string;
+}
+
 export interface TrainerDashboardData {
   summary: DashboardSummary;
   courses: DashboardCourse[];
   upcomingSchedule: DashboardScheduleItem[];
   traineesNeedingSupport: DashboardTraineeSupport[];
+  /** Multi-institution support: full assigned institutions, batches, sessions and pending submissions. */
+  institutions?: DashboardInstitution[];
+  batches?: DashboardBatchItem[];
+  recentSessions?: DashboardSessionItem[];
+  pendingSubmissions?: DashboardPendingSubmission[];
 }
 
 export interface TrainerDashboardResponse {

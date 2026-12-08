@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import {
   ArrowRight,
   CheckCircle2,
@@ -9,7 +11,6 @@ import {
   SearchX,
   Users,
 } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
@@ -18,40 +19,18 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
-import { humanize } from "@/components/data/StatusBadge";
+import { StatusBadge } from "@/components/data/StatusBadge";
 import { useListQuery } from "@/hooks/useListQuery";
-import { listAll, type Envelope } from "@/features/workspace/api";
+import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { BATCH_STATUS_FILTER_OPTIONS, isBatchActive, resolveBatchStatus } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { onDataChanged } from "@/lib/dataEvents";
 import { parseApiError } from "@/lib/apiErrors";
-import { deduplicatedGet } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
 export { CoursesPage } from "./CoursesView";
 export { ModulesPage } from "./ModulesView";
-
-const BATCH_STATUS_OPTIONS = [
-  { value: "", label: "All statuses" },
-  { value: "ACTIVE", label: "Active" },
-  { value: "PLANNED", label: "Planned" },
-  { value: "COMPLETED", label: "Completed" },
-  { value: "CANCELLED", label: "Cancelled" },
-];
-
-const BATCH_STATUS_TONE = {
-  ACTIVE: "green",
-  PLANNED: "amber",
-  COMPLETED: "blue",
-  CANCELLED: "red",
-} as const;
-
-const BATCH_STATUS_DOT: Record<string, string> = {
-  ACTIVE: "bg-emerald-600",
-  PLANNED: "bg-amber-600",
-  COMPLETED: "bg-sky-600",
-  CANCELLED: "bg-red-600",
-};
 
 interface BatchSummaryCounts {
   assigned: number;
@@ -60,6 +39,7 @@ interface BatchSummaryCounts {
 }
 
 export function BatchesPage() {
+  const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("batch:read");
 
@@ -73,6 +53,7 @@ export function BatchesPage() {
 
   // The trainer's own authorised batches (GET /batches is scoped to their assignments); filter options come from here.
   const [allBatches, setAllBatches] = useState<Row[]>([]);
+  const [batchesSettled, setBatchesSettled] = useState(!canRead);
   const [coursesError, setCoursesError] = useState("");
   const [counts, setCounts] = useState<BatchSummaryCounts | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
@@ -104,6 +85,9 @@ export function BatchesPage() {
         if (!cancelled) {
           setCoursesError(parseApiError(cause, "Unable to load filter options.").message);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -155,32 +139,17 @@ export function BatchesPage() {
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      const [allRes, activeRes, allBatchRows] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/batches", { params: { page: 1, limit: 1 } }),
-        deduplicatedGet<Envelope<Row[]>>("/batches", {
-          params: { batchStatus: "ACTIVE", page: 1, limit: 1 },
-        }),
-        listAll("/batches").catch(() => null),
-      ]);
-
-      const assigned = allRes?.pagination?.totalRecords;
-      const active = activeRes?.pagination?.totalRecords;
-      if (typeof assigned !== "number" || typeof active !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-        return;
-      }
-
-      let enrolments: number | null = null;
-      if (assigned === 0) {
-        enrolments = 0;
-      } else if (
-        allBatchRows &&
-        allBatchRows.length === assigned &&
-        allBatchRows.every((row) => row.enrolledCount != null && Number.isFinite(Number(row.enrolledCount)))
-      ) {
-        enrolments = allBatchRows.reduce((sum, row) => sum + Number(row.enrolledCount), 0);
-      }
+      const allBatchRows = (await listAll("/batches")).filter(
+        (row) => !institutionFilter || String(row.institutionId ?? "") === institutionFilter
+      );
+      const assigned = allBatchRows.length;
+      const active = allBatchRows.filter((row) => isBatchActive(row)).length;
+      const enrolments =
+        assigned === 0
+          ? 0
+          : allBatchRows.every((row) => row.enrolledCount != null && Number.isFinite(Number(row.enrolledCount)))
+          ? allBatchRows.reduce((sum, row) => sum + Number(row.enrolledCount), 0)
+          : null;
 
       setCounts({ assigned, active, enrolments });
     } catch {
@@ -189,7 +158,7 @@ export function BatchesPage() {
     } finally {
       setCountsLoading(false);
     }
-  }, [canRead]);
+  }, [canRead, institutionFilter]);
 
   useEffect(() => {
     void loadCounts();
@@ -201,11 +170,11 @@ export function BatchesPage() {
       search: term || undefined,
       institutionId: institutionFilter || undefined,
       courseId: courseFilter || undefined,
-      batchStatus: statusFilter || undefined,
+      effectiveStatus: statusFilter || undefined,
     },
     page,
     pageSize,
-    canRead
+    canRead && batchesSettled
   );
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || statusFilter);
@@ -342,29 +311,13 @@ export function BatchesPage() {
       minWidth: 108,
       maxWidth: 132,
       flex: 0.85,
-      cell: (row) => {
-        const key = String(row.status ?? "").toUpperCase();
-        if (!key) return <span className="text-[#64748B]">—</span>;
-        const tone = BATCH_STATUS_TONE[key as keyof typeof BATCH_STATUS_TONE] ?? "neutral";
-        return (
-          <Badge
-            tone={tone}
-            className="inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium leading-4"
-          >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${BATCH_STATUS_DOT[key] ?? "bg-[#64748B]"}`}
-              aria-hidden="true"
-            />
-            {humanize(key)}
-          </Badge>
-        );
-      },
+      cell: (row) => <StatusBadge status={resolveBatchStatus(row)} showDot />,
     },
   ];
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="w-full min-w-0 lg:w-[230px] lg:shrink-0">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="batches-search" className="sr-only">
           Search batches
         </label>
@@ -374,12 +327,11 @@ export function BatchesPage() {
           placeholder="Search batches"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="h-9 rounded-[6px] text-[13px]"
+          className="h-11 rounded-[6px] text-[13px]"
         />
       </div>
 
       <ResponsiveFilters
-        className="lg:flex-1 lg:justify-end"
         activeCount={[institutionPick, courseFilter, statusFilter].filter(Boolean).length}
         trailing={
           <Tooltip>
@@ -391,7 +343,7 @@ export function BatchesPage() {
                 onClick={handleRefresh}
                 disabled={list.loading}
                 aria-label="Refresh batches"
-                className="h-9 w-9 shrink-0 rounded-[6px]"
+                className="h-11 w-11 shrink-0 rounded-[6px]"
               >
                 <RefreshCw
                   className={`h-4 w-4 ${list.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
@@ -404,7 +356,7 @@ export function BatchesPage() {
         }
       >
         {institutions.length > 0 && (
-          <div className="w-full sm:w-[230px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+          <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
@@ -413,7 +365,7 @@ export function BatchesPage() {
                 setCoursePick("");
               }}
               placeholder="All institutions"
-              className="h-9 rounded-[6px] text-[13px]"
+              className="h-11 rounded-[6px] text-[13px]"
               options={[
                 ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
                 ...institutions.map((i) => ({ value: i.id, label: i.name })),
@@ -423,13 +375,13 @@ export function BatchesPage() {
         )}
 
         {courseOptions.length > 0 && (
-          <div className="w-full sm:w-[210px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+          <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
             <DropdownSelect
               aria-label="Course filter"
               value={courseFilter}
               onValueChange={setCoursePick}
               placeholder="All courses"
-              className="h-9 rounded-[6px] text-[13px]"
+              className="h-11 rounded-[6px] text-[13px]"
               options={[
                 { value: "", label: "All courses" },
                 ...courseOptions.map((c) => ({ value: c.id, label: c.name, description: c.code })),
@@ -438,14 +390,14 @@ export function BatchesPage() {
           </div>
         )}
 
-        <div className="w-full sm:w-[138px]">
+        <div className="w-full sm:w-[160px] sm:shrink-0">
           <DropdownSelect
             aria-label="Status filter"
             value={statusFilter}
             onValueChange={setStatusFilter}
             placeholder="All statuses"
-            className="h-9 rounded-[6px] text-[13px]"
-            options={BATCH_STATUS_OPTIONS}
+            className="h-11 rounded-[6px] text-[13px]"
+            options={BATCH_STATUS_FILTER_OPTIONS}
           />
         </div>
       </ResponsiveFilters>
@@ -569,6 +521,7 @@ export function BatchesPage() {
         columns={columns}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
+        onRowClick={(row, event) => navigateRow(router, `/trainer/batches/${encodeURIComponent(String(row.id))}`, event)}
         rowHeight={54}
         actionsWidth={124}
         actionsMinWidth={118}

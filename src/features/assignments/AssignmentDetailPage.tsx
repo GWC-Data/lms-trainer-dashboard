@@ -36,6 +36,7 @@ import {
   type MarksRegister,
   type RegisterRow,
 } from "@/services/api/assignmentsApi";
+import { closedBatchTag } from "@/lib/batchStatus";
 import { useAppSelector } from "@/store/hooks";
 import { MarksUploadDialog } from "./MarksUploadDialog";
 
@@ -85,6 +86,29 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
   const canEvaluate = permissions.includes("assessment:evaluate");
 
   const [register, setRegister] = useState<MarksRegister | null>(null);
+  // Arriving with #marks (the list's Evaluated cell) scrolls to the register once it has rendered.
+  useEffect(() => {
+    if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
+      document.getElementById("marks")?.scrollIntoView({ block: "start" });
+    }
+  }, [register]);
+
+  // Arriving from a list row with ?enrollmentId=... scrolls that trainee's row into view and highlights it briefly.
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const highlightDone = useRef(false);
+  useEffect(() => {
+    if (!register || highlightDone.current || typeof window === "undefined") return;
+    const id = new URLSearchParams(window.location.search).get("enrollmentId");
+    highlightDone.current = true;
+    if (!id || !register.rows.some((r) => r.enrollmentId === id)) return;
+    setHighlightId(id);
+    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${id}"]`)?.scrollIntoView({ block: "center" }), 120);
+    const clear = window.setTimeout(() => setHighlightId(null), 3200);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
+  }, [register]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -289,6 +313,9 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
               <span>{assignment.courseName}</span>
               <span aria-hidden="true">·</span>
               <span>{assignment.batchName}</span>
+              {closedBatchTag(assignment.batchStatus) && (
+                <span className="rounded-[4px] border border-[#E5E7EB] bg-[#F8FAFC] px-1.5 py-0.5 text-[11px] font-medium text-[#475569]">{closedBatchTag(assignment.batchStatus)}</span>
+              )}
             </p>
           </div>
 
@@ -405,10 +432,10 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
       </section>
 
       {/* Marks Register Card */}
-      <section className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+      <section id="marks" aria-labelledby="marks-heading" className="scroll-mt-4 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <div className="flex flex-col gap-3 border-b border-[#E5E7EB] px-5 py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-            <h2 className="text-[15.5px] font-semibold text-[#142B49]">Marks register</h2>
+            <h2 id="marks-heading" className="text-[15.5px] font-semibold text-[#142B49]">Marks register</h2>
             <div className="relative w-full sm:w-[260px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
               <label htmlFor="register-search" className="sr-only">
@@ -430,7 +457,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <span className="font-semibold tabular-nums text-[#DE896A]">{register.summary.pending}</span> pending
+                <span className="font-semibold tabular-nums text-[#DE896A]">{register.summary.pending}</span> not evaluated
               </span>
               {dirty.length > 0 && (
                 <>
@@ -523,7 +550,8 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                     return (
                       <tr
                         key={r.enrollmentId}
-                        className={`h-[52px] align-middle ${changed ? "bg-[#FDF8F6]" : "hover:bg-[#F8FAFC]"}`}
+                        data-enrollment-row={r.enrollmentId}
+                        className={`h-[52px] align-middle transition-colors duration-700 ${highlightId === r.enrollmentId ? "bg-[#FFF1D6]" : changed ? "bg-[#FDF8F6]" : "hover:bg-[#F8FAFC]"}`}
                       >
                         <td className="truncate px-4 text-[13px] tabular-nums text-[#142B49]">
                           {r.registrationNumber || "—"}
@@ -568,7 +596,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                                 : undefined
                             }
                           >
-                            {r.status === "EVALUATED" ? "Evaluated" : "Pending"}
+                            {r.status === "EVALUATED" ? "Evaluated" : "Not evaluated"}
                           </span>
                           {changed && <span className="sr-only"> (unsaved changes)</span>}
                         </td>

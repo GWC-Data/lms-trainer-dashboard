@@ -16,6 +16,7 @@ import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/utils";
 import { OverflowTooltip } from "@/components/data/OverflowTooltip";
+import { useElementWidth } from "@/hooks/useElementWidth";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -56,6 +57,7 @@ export const trainerGridTheme = themeQuartz.withParams({
   rowBorder: { style: "solid", width: 1, color: "#F1F5F9" },
   columnBorder: false,
   headerColumnBorder: false,
+  pinnedColumnBorder: { style: "solid", width: 1, color: "#E5E7EB" },
   rowHoverColor: "#FDF3F0",
   accentColor: "#DE896A",
   selectedRowBackgroundColor: "#FDF3F0",
@@ -73,6 +75,7 @@ export interface SharedGridColumn<T = AnyRow> {
   minWidth?: number;
   maxWidth?: number;
   flex?: number;
+  pinned?: "left" | "right";
   tooltipValue?: (row: T) => string | undefined;
 }
 
@@ -103,6 +106,8 @@ export interface SharedDataGridProps<T = AnyRow> {
   actionsMaxWidth?: number;
   /** Optional override for the Actions header cell class. */
   actionsHeaderClass?: string;
+  /** Keep the Actions column fixed at the right edge while the rest scrolls horizontally. */
+  actionsPinned?: boolean;
   /** Server-side pagination metadata & handlers. */
   page: number;
   totalPages: number;
@@ -113,7 +118,8 @@ export interface SharedDataGridProps<T = AnyRow> {
   containerClassName?: string;
   footerClassName?: string;
   /** Optional row click handler (ignored when clicking links or buttons inside a cell). */
-  onRowClick?: (row: T) => void;
+  /** Whole-row click or Enter on a focused cell. The event lets callers honour Ctrl/Cmd+click and the clicked column. */
+  onRowClick?: (row: T, event?: MouseEvent | KeyboardEvent) => void;
 }
 
 const PAGE_SIZES = [10, 20, 50];
@@ -131,6 +137,9 @@ function buildColDefFromColumn<T>(col: SharedGridColumn<T>): ColDef<T> {
     colId: col.key,
     field: col.key as never,
     headerName: col.header,
+    // Long dynamic headers (assessment names) stay readable through the header tooltip.
+    headerTooltip: col.header,
+    ...(col.pinned ? { pinned: col.pinned } : {}),
     minWidth: col.minWidth ?? (isRight ? 96 : 130),
     ...(col.width !== undefined ? { width: col.width } : {}),
     ...(col.maxWidth !== undefined ? { maxWidth: col.maxWidth } : {}),
@@ -200,6 +209,7 @@ export function SharedDataGrid<T = AnyRow>({
   actionsMinWidth = 110,
   actionsMaxWidth,
   actionsHeaderClass,
+  actionsPinned = false,
   page,
   totalPages,
   totalRecords,
@@ -211,14 +221,30 @@ export function SharedDataGrid<T = AnyRow>({
   onRowClick,
 }: SharedDataGridProps<T>) {
   const [mounted, setMounted] = React.useState(false);
+  const [sectionRef, sectionWidth] = useElementWidth<HTMLElement>();
   React.useEffect(() => {
     setMounted(true);
   }, []);
+  // On narrow containers frozen columns would take most of the width: keep only the last frozen-left column
+  // (the trainee name) pinned, capped in width, and let the rest scroll with the data.
+  const narrow = sectionWidth > 0 && sectionWidth < 640;
 
   const resolvedColumns = React.useMemo<ColDef<T>[]>(() => {
-    const base: ColDef<T>[] = columnDefs
+    let base: ColDef<T>[] = columnDefs
       ? columnDefs
       : (columns ?? []).map((col) => buildColDefFromColumn(col));
+
+    if (narrow) {
+      const pinnedLeft = base.filter((c) => c.pinned === "left");
+      if (pinnedLeft.length > 1) {
+        const keep = pinnedLeft[pinnedLeft.length - 1];
+        base = base.map((c) => {
+          if (c.pinned !== "left") return c;
+          if (c === keep) return { ...c, ...(c.width ? { width: Math.min(c.width, 150) } : {}) };
+          return { ...c, pinned: null, ...(c.flex === undefined && c.width !== undefined ? { width: Math.min(c.width, 120) } : {}) };
+        });
+      }
+    }
 
     if (!actions) return base;
 
@@ -235,6 +261,7 @@ export function SharedDataGrid<T = AnyRow>({
       ...(actionsWidth !== undefined ? { width: actionsWidth } : {}),
       ...(actionsMaxWidth !== undefined ? { maxWidth: actionsMaxWidth } : {}),
       flex: actionsWidth !== undefined ? undefined : 0,
+      ...(actionsPinned ? { pinned: "right" as const } : {}),
       cellStyle: {
         ...BASE_CELL_STYLE,
         justifyContent: "flex-end",
@@ -250,7 +277,7 @@ export function SharedDataGrid<T = AnyRow>({
     };
 
     return [...base, actionsCol];
-  }, [columnDefs, columns, actions, actionsMinWidth, actionsWidth, actionsMaxWidth, actionsHeaderClass]);
+  }, [columnDefs, columns, actions, actionsMinWidth, actionsWidth, actionsMaxWidth, actionsHeaderClass, actionsPinned, narrow]);
 
   const defaultColDef = React.useMemo<ColDef<T>>(
     () => ({
@@ -269,6 +296,7 @@ export function SharedDataGrid<T = AnyRow>({
 
   return (
     <section
+      ref={sectionRef}
       aria-label={caption}
       className={cn(
         "ag-trainer-grid w-full min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white",
@@ -281,7 +309,7 @@ export function SharedDataGrid<T = AnyRow>({
         </div>
       )}
       {showSkeleton ? (
-        <div className="w-full overflow-x-auto" aria-busy="true">
+        <div className="scrollbar-hide w-full overflow-x-auto" aria-busy="true">
           <div className="min-w-[560px]">
             <div
               className="grid border-b border-[#E5E7EB] bg-[#F6F7F9] px-3.5"
@@ -370,11 +398,26 @@ export function SharedDataGrid<T = AnyRow>({
                     if (target instanceof Element && target.closest("a, button, input, select, textarea")) {
                       return;
                     }
-                    onRowClick(event.data);
+                    // A drag that selected text is not a click on the row.
+                    const selection = typeof window !== "undefined" ? window.getSelection() : null;
+                    if (selection && !selection.isCollapsed && selection.toString().trim() !== "") return;
+                    onRowClick(event.data, event.event as MouseEvent | undefined);
                   }
                 : undefined
             }
-            suppressCellFocus
+            onCellKeyDown={
+              onRowClick
+                ? (event) => {
+                    const key = event.event as KeyboardEvent | undefined;
+                    if (!event.data || key?.key !== "Enter") return;
+                    const target = key.target;
+                    if (target instanceof Element && target.closest("a, button, input, select, textarea")) return;
+                    onRowClick(event.data, key);
+                  }
+                : undefined
+            }
+            // With a row action the cells take keyboard focus (Tab into the grid, arrows, Enter opens the row).
+            suppressCellFocus={!onRowClick}
             suppressDragLeaveHidesColumns
             pagination={false}
             animateRows={false}
@@ -385,7 +428,7 @@ export function SharedDataGrid<T = AnyRow>({
       {!error && (totalRecords > 0 || loading) && (
         <div
           className={cn(
-            "flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-white px-4 py-2.5 text-[12px] text-[#64748B]",
+            "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-[#E5E7EB] bg-white px-3 py-2 text-[12.5px] text-[#64748B] sm:px-4",
             footerClassName
           )}
         >
@@ -402,7 +445,7 @@ export function SharedDataGrid<T = AnyRow>({
                   value={String(pageSize)}
                   onValueChange={(val) => onPageSize(Number(val))}
                   options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
-                  className="h-8 w-[72px] rounded-[6px] border-[#E5E7EB] px-2.5 text-xs"
+                  className="h-9 w-[76px] rounded-[6px] border-[#E5E7EB] px-2.5 text-[13px] max-sm:min-h-11"
                 />
               </label>
             )}
@@ -410,6 +453,7 @@ export function SharedDataGrid<T = AnyRow>({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-9 rounded-[6px] px-3 text-[13px] transition-colors duration-150 max-sm:min-h-11 motion-reduce:transition-none"
                 onClick={() => onPage(page - 1)}
                 disabled={page <= 1 || loading}
                 aria-label="Previous page"
@@ -420,6 +464,7 @@ export function SharedDataGrid<T = AnyRow>({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-9 rounded-[6px] px-3 text-[13px] transition-colors duration-150 max-sm:min-h-11 motion-reduce:transition-none"
                 onClick={() => onPage(page + 1)}
                 disabled={page >= totalPages || loading}
                 aria-label="Next page"

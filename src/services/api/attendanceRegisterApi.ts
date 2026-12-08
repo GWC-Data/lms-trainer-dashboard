@@ -71,13 +71,12 @@ export interface RegisterSubmitResult {
 }
 
 /**
- * Meaningful template file name: Attendance_<BatchCode>_<YYYY-MM-DD>_<HH-mm>.xlsx, from the SELECTED batch, date and
- * start time (24-hour, colon replaced by a hyphen). Falls back to the batch name when there is no code.
+ * Meaningful template file name: Attendance_<BatchCode>_<YYYY-MM-DD>.xlsx, from the SELECTED batch and date (one attendance
+ * session per batch per day, so the start time is not part of it). Falls back to the batch name when there is no code.
  */
 export const attendanceTemplateFileName = (
   batch: { code?: unknown; name?: unknown },
-  date: string,
-  startTime: string
+  date: string
 ): string => {
   const clean = (v: unknown) =>
     String(v ?? "")
@@ -87,11 +86,15 @@ export const attendanceTemplateFileName = (
       .replace(/^_|_$/g, "")
       .slice(0, 50);
   const label = clean(batch.code) || clean(batch.name) || "Batch";
-  return `Attendance_${label}_${date}_${startTime.replace(":", "-")}.xlsx`;
+  return `Attendance_${label}_${date}.xlsx`;
 };
 
 /** Downloads the template under a client-chosen file name (the server's suggested name is not used). */
-export async function downloadAttendanceTemplate(batchId: string, date: string, fileName: string): Promise<void> {
+export async function downloadAttendanceTemplate(
+  batchId: string,
+  date: string,
+  fileName: string
+): Promise<void> {
   try {
     const response = await apiClient.get<Blob>("/attendance/template", {
       params: { batchId, date },
@@ -140,6 +143,46 @@ export async function previewAttendanceUpload(input: {
 
 export async function submitAttendanceRegister(body: RegisterSubmitBody): Promise<RegisterSubmitResult> {
   const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/uploads/submit", body);
+  emitDataChanged("/attendance/sessions");
+  emitDataChanged("/attendance/records");
+  return response.data.data;
+}
+
+// ---------------------------------------------------------------------------
+// In-app register (same service as the Excel submit, JSON instead of a file)
+//
+//   GET  /attendance/roster?batchId&date   -> the eligible roster + its hash
+//   POST /attendance/register              -> { batchId, sessionDate, startTime, endTime, entries[{enrollmentId, status, remarks}] }
+// ---------------------------------------------------------------------------
+
+export interface InAppRosterTrainee {
+  enrollmentId: string;
+  traineeId: string;
+  registrationNumber: string;
+  name: string;
+}
+
+export interface InAppRoster {
+  sessionDate: string;
+  rosterHash: string;
+  trainees: InAppRosterTrainee[];
+}
+
+export async function getAttendanceRoster(batchId: string, date: string, signal?: AbortSignal): Promise<InAppRoster> {
+  const response = await apiClient.get<{ data: InAppRoster }>("/attendance/roster", { params: { batchId, date }, signal });
+  return response.data.data;
+}
+
+export interface InAppRegisterBody {
+  batchId: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>;
+}
+
+export async function submitInAppAttendance(body: InAppRegisterBody): Promise<RegisterSubmitResult> {
+  const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/register", body);
   emitDataChanged("/attendance/sessions");
   emitDataChanged("/attendance/records");
   return response.data.data;

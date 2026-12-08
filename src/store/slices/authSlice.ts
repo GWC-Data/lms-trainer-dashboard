@@ -3,9 +3,7 @@ import { broadcastSignOut, clearStoredActivity } from "@/lib/idleSession";
 import {
   BackendUser,
   LoginPayload,
-  VerifyOtpPayload,
   LoginResponseData,
-  VerifyOtpResponseData,
   SessionRestoreResponseData,
 } from "@/services/types/auth.types";
 import { ApiErrorInfo, ApiStateStatus } from "@/services/types/common.types";
@@ -28,10 +26,9 @@ export interface AuthState {
    * is the authority. `false` here means "do not draw signed-in screens".
    */
   isAuthenticated: boolean;
-  status: ApiStateStatus | "OTP_REQUIRED";
+  status: ApiStateStatus;
   isBootstrapping: boolean;
-  requiresOtp: boolean;
-  verificationId: string | null;
+  isLoggingOut: boolean;
   error: ApiErrorInfo | null;
 }
 
@@ -40,32 +37,35 @@ const initialState: AuthState = {
   isAuthenticated: false,
   status: "IDLE",
   isBootstrapping: true,
-  requiresOtp: false,
-  verificationId: null,
+  isLoggingOut: false,
   error: null,
 };
 
-/**
- * Normalizes backend user profile ensuring fullName is computed from firstName and lastName.
- */
-export const normalizeUser = (user: BackendUser): BackendUser => {
-  // v1 returns snake_case profile fields (first_name, last_name); accept both.
-  const raw = user as any;
-  const firstName = user.firstName ?? raw.first_name;
-  const lastName = user.lastName ?? raw.last_name;
-  const computedFullName =
-    user.fullName ||
-    [firstName, lastName].filter(Boolean).join(" ") ||
-    user.name ||
-    user.email;
+const LOGGED_OUT_STORAGE_KEY = "trainer.loggedOut";
 
-  return {
-    ...user,
-    firstName,
-    lastName,
-    fullName: computedFullName,
-  };
-};
+/** Marks an explicit sign-out so the post-redirect /login mount skips redundant refresh calls. */
+export function markExplicitLogout(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(LOGGED_OUT_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage errors (e.g., restricted cookies/storage mode)
+  }
+}
+
+/** Reads and clears the one-shot explicit sign-out marker on client startup. */
+export function consumeExplicitLogout(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const active = window.sessionStorage.getItem(LOGGED_OUT_STORAGE_KEY) === "1";
+    if (active) {
+      window.sessionStorage.removeItem(LOGGED_OUT_STORAGE_KEY);
+    }
+    return active;
+  } catch {
+    return false;
+  }
+}
 
 export const loginThunk = createAsyncThunk(
   "auth/login",
@@ -75,19 +75,6 @@ export const loginThunk = createAsyncThunk(
       return response;
     } catch (err) {
       const { errorInfo } = categorizeApiError(err, "/auth/login");
-      return rejectWithValue(errorInfo);
-    }
-  }
-);
-
-export const verifyOtpThunk = createAsyncThunk(
-  "auth/verifyOtp",
-  async (payload: VerifyOtpPayload, { rejectWithValue }) => {
-    try {
-      const response = await authApi.verifyOtp(payload);
-      return response;
-    } catch (err) {
-      const { errorInfo } = categorizeApiError(err, "/auth/verify-otp");
       return rejectWithValue(errorInfo);
     }
   }
@@ -123,11 +110,23 @@ export const restoreSessionThunk = createAsyncThunk(
   }
 );
 
+export interface LogoutOptions {
+  allDevices?: boolean;
+  redirect?: boolean;
+}
+
 export const logoutThunk = createAsyncThunk(
   "auth/logout",
-  async (_, { dispatch }) => {
+  async (options: LogoutOptions | undefined, { dispatch }) => {
+    const shouldRedirect = options?.redirect !== false;
     try {
-      await authApi.logout();
+      if (options?.allDevices) {
+        await authApi.logoutAll();
+      } else {
+        await authApi.logout();
+      }
+    } catch {
+      // Never block client sign-out if /auth/logout fails, returns 401, or hits the 2s timeout.
     } finally {
       // The cookies are gone browser-wide, so the other tabs are signed out
       // too - they just would not know until their next request. Telling them
@@ -135,7 +134,15 @@ export const logoutThunk = createAsyncThunk(
       // leaving a second tab showing a dashboard that no longer works.
       broadcastSignOut();
       clearStoredActivity();
-      dispatch(authSlice.actions.clearSession());
+      if (shouldRedirect && typeof window !== "undefined") {
+        markExplicitLogout();
+        window.addEventListener("pagehide", () => dispatch(authSlice.actions.clearSession()), {
+          once: true,
+        });
+        window.location.replace("/login");
+      } else {
+        dispatch(authSlice.actions.clearSession());
+      }
     }
   }
 );
@@ -145,36 +152,27 @@ export const authSlice = createSlice({
   initialState,
   reducers: {
     setSession: (state, action: PayloadAction<{ user: BackendUser }>) => {
-      const normalized = normalizeUser(action.payload.user);
-      state.user = normalized;
+      state.user = action.payload.user;
       state.isAuthenticated = true;
       state.status = "SUCCESS";
-      state.requiresOtp = false;
-      state.verificationId = null;
       state.error = null;
       state.isBootstrapping = false;
-      setApiClientSession(normalized.id ?? null);
+      state.isLoggingOut = false;
+      setApiClientSession(action.payload.user.id ?? null);
     },
     clearSession: (state) => {
       state.user = null;
       state.isAuthenticated = false;
       state.status = "UNAUTHENTICATED";
-      state.requiresOtp = false;
-      state.verificationId = null;
       state.error = null;
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       setApiClientSession(null);
     },
     setBootstrapping: (state, action: PayloadAction<boolean>) => {
       state.isBootstrapping = action.payload;
     },
     resetAuthError: (state) => {
-      state.error = null;
-    },
-    resetOtpState: (state) => {
-      state.requiresOtp = false;
-      state.verificationId = null;
-      state.status = "IDLE";
       state.error = null;
     },
   },
@@ -184,46 +182,16 @@ export const authSlice = createSlice({
       state.status = "LOADING";
       state.error = null;
     });
+    // A successful sign-in is the session: the API has set the cookies and authApi.login only resolves with a `user`.
     builder.addCase(loginThunk.fulfilled, (state, action: PayloadAction<LoginResponseData>) => {
-      const data = action.payload;
-      if (data?.requiresOtp && data.verificationId) {
-        state.status = "OTP_REQUIRED";
-        state.requiresOtp = true;
-        state.verificationId = data.verificationId;
-      } else if (data?.user) {
-        const normalized = normalizeUser(data.user);
-        state.user = normalized;
-        state.isAuthenticated = true;
-        state.status = "SUCCESS";
-        state.requiresOtp = false;
-        state.verificationId = null;
-        setApiClientSession(normalized.id ?? null);
-      }
+      const { user } = action.payload;
+      state.user = user;
+      state.isAuthenticated = true;
+      state.status = "SUCCESS";
+      state.error = null;
+      setApiClientSession(user.id ?? null);
     });
     builder.addCase(loginThunk.rejected, (state, action) => {
-      state.status = "UNAUTHENTICATED";
-      state.error = action.payload as ApiErrorInfo;
-    });
-
-    // Verify OTP
-    builder.addCase(verifyOtpThunk.pending, (state) => {
-      state.status = "LOADING";
-      state.error = null;
-    });
-    builder.addCase(verifyOtpThunk.fulfilled, (state, action: PayloadAction<VerifyOtpResponseData>) => {
-      const data = action.payload;
-      if (data?.user) {
-        const normalized = normalizeUser(data.user);
-        state.user = normalized;
-        state.isAuthenticated = true;
-        state.status = "SUCCESS";
-        state.requiresOtp = false;
-        state.verificationId = null;
-        state.error = null;
-        setApiClientSession(normalized.id ?? null);
-      }
-    });
-    builder.addCase(verifyOtpThunk.rejected, (state, action) => {
       state.status = "UNAUTHENTICATED";
       state.error = action.payload as ApiErrorInfo;
     });
@@ -234,14 +202,14 @@ export const authSlice = createSlice({
     });
     builder.addCase(restoreSessionThunk.fulfilled, (state, action: PayloadAction<SessionRestoreResponseData>) => {
       if (state.status === 'SUCCESS' && state.isAuthenticated) { state.isBootstrapping=false; return; }
-      const data = action.payload;
-      const normalized = normalizeUser(data.user);
-      state.user = normalized;
+      const { user } = action.payload;
+      state.user = user;
       state.isAuthenticated = true;
       state.status = "SUCCESS";
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       state.error = null;
-      setApiClientSession(normalized.id ?? null);
+      setApiClientSession(user.id ?? null);
     });
     builder.addCase(restoreSessionThunk.rejected, (state) => {
       if (state.status === 'SUCCESS' && state.isAuthenticated) { state.isBootstrapping=false; return; }
@@ -249,11 +217,16 @@ export const authSlice = createSlice({
       state.isAuthenticated = false;
       state.status = "UNAUTHENTICATED";
       state.isBootstrapping = false;
+      state.isLoggingOut = false;
       setApiClientSession(null);
+    });
+
+    // Explicit logout: flag it so the UI can show progress while POST /auth/logout runs.
+    builder.addCase(logoutThunk.pending, (state) => {
+      state.isLoggingOut = true;
     });
   },
 });
 
-export const { setSession, clearSession, setBootstrapping, resetAuthError, resetOtpState } =
-  authSlice.actions;
+export const { setSession, clearSession, setBootstrapping, resetAuthError } = authSlice.actions;
 export default authSlice.reducer;

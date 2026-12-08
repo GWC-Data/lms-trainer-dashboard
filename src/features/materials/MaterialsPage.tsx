@@ -3,6 +3,7 @@ import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { navigateRow } from "@/lib/navigateRow";
 import {
   Archive,
   CheckCircle2,
@@ -40,7 +41,6 @@ import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { deduplicatedGet } from "@/services/api/apiClient";
-import MaterialForm from "./MaterialForm";
 
 const TYPE_OPTIONS = [
   { value: "", label: "All types" },
@@ -96,14 +96,14 @@ const materialMeta = (row: Row): string => {
 };
 
 export default function MaterialsPage() {
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canRead = permissions.includes("material:read");
   const canCreate = permissions.includes("material:create");
   const canUpdate = permissions.includes("material:update");
   const canArchive = permissions.includes("material:delete");
 
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Row | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Row | null>(null);
   const [busy, setBusy] = useState("");
   const [page, setPage] = useState(1);
@@ -168,12 +168,15 @@ export default function MaterialsPage() {
         .sort((x, y) => x.name.localeCompare(y.name)),
     [batches]
   );
-  const institutionFilter = institutions.some((i) => i.id === institutionPick) ? institutionPick : institutions[0]?.id ?? "";
+  // "" = All institutions (default with 2+, also the fallback for a stale saved value); one institution is always selected.
+  const institutionFilter =
+    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+  const showInstitution = !institutionFilter && institutions.length > 1;
   const courseOptions = useMemo(
     () =>
       Array.from(
         batches
-          .filter((b) => String(b.institutionId ?? "") === institutionFilter)
+          .filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter)
           .reduce((map, b) => {
             const id = String(b.courseId ?? "");
             if (id) map.set(id, String(b.courseName ?? "Course"));
@@ -289,15 +292,17 @@ export default function MaterialsPage() {
     }
   }, [institutionPick, coursePick, typeFilter, statusFilter, search, page]);
 
-  const rememberAndOpen = (id: string) => {
+  // Filters and page are saved so the list is restored when the viewer or the create/edit page returns here.
+  const rememberAndGo = (href: string) => {
     try {
       sessionStorage.setItem(STATE_KEY, JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page }));
       sessionStorage.setItem(RESTORE_FLAG, "1");
     } catch {
       /* ignore */
     }
-    router.push(`/trainer/content/documents/${encodeURIComponent(id)}`);
+    router.push(href);
   };
+  const rememberAndOpen = (id: string) => rememberAndGo(`/trainer/content/documents/${encodeURIComponent(id)}`);
 
   const clearFilters = () => {
     setSearch("");
@@ -345,10 +350,11 @@ export default function MaterialsPage() {
         action={
           canCreate ? (
             <Button
-              onClick={() => {
-                setEditing(null);
-                setOpen(true);
-              }}
+              onClick={() =>
+                rememberAndGo(
+                  `/trainer/content/documents/create${institutionFilter ? `?institutionId=${encodeURIComponent(institutionFilter)}` : ""}`
+                )
+              }
               className="h-[34px] shrink-0 rounded-[6px] px-3.5 text-[13px] font-medium"
             >
               <Plus className="mr-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -406,21 +412,20 @@ export default function MaterialsPage() {
         </div>
       )}
 
-      <div className="flex flex-col gap-2.5 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5 lg:flex-row lg:items-center">
-        <div className="min-w-0 lg:w-[220px] lg:shrink-0">
+      <div className="flex flex-col gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
           <label htmlFor="materials-search" className="sr-only">Search materials</label>
           <Input
             id="materials-search"
             type="search"
             placeholder="Search materials..."
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         <ResponsiveFilters
-          className="lg:flex-1 lg:justify-end"
           activeCount={[courseFilter, typeFilter, statusFilter].filter(Boolean).length}
           trailing={
             <Tooltip>
@@ -429,7 +434,7 @@ export default function MaterialsPage() {
                   type="button"
                   variant="outline"
                   size="icon"
-                  className="h-9 w-9 shrink-0"
+                  className="h-11 w-11 shrink-0"
                   onClick={handleRefresh}
                   disabled={list.loading}
                   aria-label="Refresh materials"
@@ -445,25 +450,25 @@ export default function MaterialsPage() {
           }
         >
           {institutions.length > 0 && (
-            <div className="w-full sm:w-[230px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+            <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
               <DropdownSelect
-                className="h-9 text-[13px]"
+                className="h-11 text-[13px]"
                 aria-label="Institution filter"
                 value={institutionFilter}
                 onValueChange={(val) => {
-                  if (!val) return;
                   setInstitutionPick(val);
                   setCoursePick("");
                 }}
-                options={institutions.map((i) => ({ value: i.id, label: i.name }))}
+                placeholder="All institutions"
+                options={[...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []), ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               />
             </div>
           )}
 
           {courseOptions.length > 0 && (
-            <div className="w-full sm:w-[190px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+            <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
               <DropdownSelect
-                className="h-9 text-[13px]"
+                className="h-11 text-[13px]"
                 aria-label="Course filter"
                 value={courseFilter}
                 onValueChange={setCoursePick}
@@ -473,9 +478,9 @@ export default function MaterialsPage() {
             </div>
           )}
 
-          <div className="w-full sm:w-[130px]">
+          <div className="w-full sm:w-[160px] sm:shrink-0">
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Material type filter"
               value={typeFilter}
               onValueChange={setTypeFilter}
@@ -484,9 +489,9 @@ export default function MaterialsPage() {
             />
           </div>
 
-          <div className="w-full sm:w-[138px]">
+          <div className="w-full sm:w-[160px] sm:shrink-0">
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Material status filter"
               value={statusFilter}
               onValueChange={setStatusFilter}
@@ -499,6 +504,11 @@ export default function MaterialsPage() {
 
       <DataTable
         caption="Learning Materials"
+        onRowClick={(row, event) => {
+          const id = String(row.id);
+          if (event && (event.ctrlKey || event.metaKey)) navigateRow(router, `/trainer/content/documents/${encodeURIComponent(id)}`, event);
+          else rememberAndOpen(id);
+        }}
         rowHeight={50}
         actionsWidth={132}
         actionsMinWidth={128}
@@ -528,7 +538,7 @@ export default function MaterialsPage() {
                         rememberAndOpen(String(row.id));
                       }}
                       title={title}
-                      className="block truncate text-[13px] font-medium leading-[18px] text-[#102747] hover:text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                      className="block truncate text-[13px] font-medium leading-[18px] text-[#102747] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
                     >
                       {title}
                     </Link>
@@ -575,12 +585,16 @@ export default function MaterialsPage() {
             cell: (row) => {
               const isCourseWide = row.batchId == null || row.batchId === "";
               const label = isCourseWide ? "All batches" : String(row.batchName || "—");
+              const institution = showInstitution && row.institutionName ? String(row.institutionName) : "";
               return (
-                <span
-                  className={`block w-full truncate text-[13px] font-normal leading-[18px] ${isCourseWide ? "text-[#64748B]" : "text-[#102747]"}`}
-                >
-                  {label}
-                </span>
+                <div className="w-full min-w-0 leading-tight" title={institution ? `${label} · ${institution}` : undefined}>
+                  <span
+                    className={`block w-full truncate text-[13px] font-normal leading-[18px] ${isCourseWide ? "text-[#64748B]" : "text-[#102747]"}`}
+                  >
+                    {label}
+                  </span>
+                  {institution ? <span className="block truncate text-[11.5px] leading-4 text-[#64748B]">{institution}</span> : null}
+                </div>
               );
             },
           },
@@ -636,8 +650,11 @@ export default function MaterialsPage() {
           setPage(1);
         }}
         actions={(row) => {
-          const showArchive = canArchive && row.status !== "ARCHIVED";
-          const hasMenu = canUpdate || showArchive;
+          const isOwnBatchMaterial =
+            Boolean(row.batchId) && String(row.uploadedBy ?? "") === currentUserId;
+          const showEdit = canUpdate && isOwnBatchMaterial;
+          const showArchive = canArchive && isOwnBatchMaterial && row.status !== "ARCHIVED";
+          const hasMenu = showEdit || showArchive;
 
           return (
             <div className="flex w-full items-center justify-end gap-2 whitespace-nowrap">
@@ -677,12 +694,11 @@ export default function MaterialsPage() {
                     <TooltipContent>More actions</TooltipContent>
                   </Tooltip>
                   <DropdownMenuContent align="end">
-                    {canUpdate && (
+                    {showEdit && (
                       <DropdownMenuItem
-                        onClick={() => {
-                          setEditing(row);
-                          setOpen(true);
-                        }}
+                        onClick={() =>
+                          rememberAndGo(`/trainer/content/documents/${encodeURIComponent(String(row.id))}/edit`)
+                        }
                       >
                         <Pencil className="mr-2 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
                         Edit
@@ -707,8 +723,6 @@ export default function MaterialsPage() {
           );
         }}
       />
-
-      <MaterialForm row={editing} open={open} onClose={() => setOpen(false)} institutionId={institutionFilter} />
 
       <ConfirmDialog
         open={Boolean(archiveTarget)}

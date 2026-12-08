@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Building2,
   Calendar,
   CalendarClock,
   ClipboardList,
@@ -31,10 +32,12 @@ import { formatValue } from "@/features/detail/columns";
 import RelatedList from "@/features/detail/RelatedList";
 import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { resolveBatchStatus } from "@/lib/batchStatus";
 import { parseApiError } from "@/lib/apiErrors";
+import { assessmentHref, materialHref, traineeHref } from "@/features/detail/rowLinks";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
-import { apiClient as api } from "@/services/api/apiClient";
+import { deduplicatedGet } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
 const fullNameOf = (row: Row): string =>
@@ -73,19 +76,21 @@ function CompactEmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-[168px] flex-col items-center justify-center px-6 py-6 text-center">
-      <span
-        className={`mb-2.5 flex h-10 w-10 items-center justify-center rounded-[8px] ${
-          tone === "coral"
-            ? "bg-[#FDF3F0] text-[#DE896A]"
-            : "bg-[#F4F5F7] text-[#64748B]"
-        }`}
-      >
-        <Icon className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
-      </span>
-      <p className="text-[14px] font-semibold text-[#142B49]">{title}</p>
-      <p className="mt-1 max-w-md text-[12.5px] font-normal text-[#64748B]">{hint}</p>
-      {action && <div className="mt-3.5">{action}</div>}
+    <div className="p-4">
+      <div className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-[#E2E8F0] bg-[#F8FAFC]/70 px-6 py-8 text-center">
+        <span
+          className={`mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] border ${
+            tone === "coral"
+              ? "border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
+              : "border-[#E5E7EB] bg-white text-[#64748B]"
+          }`}
+        >
+          <Icon className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
+        </span>
+        <p className="text-[14.5px] font-semibold leading-5 text-[#142B49]">{title}</p>
+        <p className="mt-1.5 max-w-sm text-[13px] font-normal leading-[19px] text-[#64748B]">{hint}</p>
+        {action && <div className="mt-4">{action}</div>}
+      </div>
     </div>
   );
 }
@@ -94,6 +99,7 @@ export default function BatchDetailView({ id }: { id: string }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const [batch, setBatch] = useState<Row | null>(null);
   const [error, setError] = useState("");
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
 
   const [traineeTotal, setTraineeTotal] = useState<number | null>(null);
@@ -112,15 +118,21 @@ export default function BatchDetailView({ id }: { id: string }) {
     let cancelled = false;
     setBatch(null);
     setError("");
+    setErrorStatus(null);
     setTraineeTotal(null);
-    api
-      .get<Envelope<Row>>(`/batches/${encodeURIComponent(id)}`)
-      .then((response) => {
-        if (!cancelled) setBatch(response.data.data);
+    deduplicatedGet<Envelope<Row>>(`/batches/${encodeURIComponent(id)}`)
+      .then((env) => {
+        if (!cancelled) setBatch(env.data);
       })
       .catch((cause) => {
         if (!cancelled) {
-          setError(parseApiError(cause, "Unable to load this batch.").message);
+          const parsed = parseApiError(cause, "Unable to load this batch.");
+          setErrorStatus(parsed.status);
+          setError(
+            parsed.status === 400 || parsed.status === 404
+              ? "This batch was not found, or you are not assigned to it."
+              : parsed.message
+          );
         }
       });
     return () => {
@@ -154,7 +166,9 @@ export default function BatchDetailView({ id }: { id: string }) {
         cell: (row) => {
           const name = fullNameOf(row);
           const email = row.email ? String(row.email) : "";
-          return (
+          // The roster rows are ENROLMENTS: `id` is the enrolment, `traineeId` is the user to open a profile for.
+          const traineeId = row.traineeId ? String(row.traineeId) : "";
+          const body = (
             <div className="w-full min-w-0">
               <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]">
                 {name}
@@ -165,6 +179,16 @@ export default function BatchDetailView({ id }: { id: string }) {
                 </p>
               )}
             </div>
+          );
+          return traineeId ? (
+            <Link
+              href={`/trainer/trainees/${encodeURIComponent(traineeId)}`}
+              className="block w-full min-w-0 rounded-[6px] hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+            >
+              {body}
+            </Link>
+          ) : (
+            body
           );
         },
       },
@@ -191,8 +215,9 @@ export default function BatchDetailView({ id }: { id: string }) {
         minWidth: 100,
         flex: 1.3,
         cell: (row) => {
+          // Null means nothing was recorded for this enrolment - "No data", not 0% attended.
           const parsed = formatPercentValue(row.attendancePct);
-          if (!parsed) return <span className="text-[13px] font-normal text-[#64748B]">—</span>;
+          if (!parsed) return <span className="text-[12.5px] font-normal text-[#64748B]">No data</span>;
           const colorClass =
             parsed.num >= 75
               ? "text-emerald-700"
@@ -213,7 +238,7 @@ export default function BatchDetailView({ id }: { id: string }) {
         minWidth: 94,
         flex: 1.3,
         cell: (row) => {
-          const parsed = formatPercentValue(row.overallProgressPct);
+          const parsed = formatPercentValue(row.progressPct ?? row.overallProgressPct);
           if (!parsed) return <span className="text-[13px] font-normal text-[#64748B]">—</span>;
           return (
             <span className="text-[13px] font-medium text-[#142B49] tabular-nums">
@@ -223,12 +248,27 @@ export default function BatchDetailView({ id }: { id: string }) {
         },
       },
       {
+        // Enrolment status (ACTIVE / COMPLETED ...) - what puts the trainee on this roster.
         key: "status",
-        header: "Status",
+        header: "Enrollment",
         align: "left",
         minWidth: 108,
         flex: 1.1,
         cell: (row) => <StatusBadge status={row.status} showDot className="h-[22px] px-2 text-[11.5px]" />,
+      },
+      {
+        // Account status (ACTIVE / PENDING_ACTIVATION ...) - separate from the enrolment and never hides the trainee.
+        key: "accountStatus",
+        header: "Account",
+        align: "left",
+        minWidth: 176,
+        flex: 1.2,
+        cell: (row) =>
+          row.accountStatus ? (
+            <StatusBadge status={row.accountStatus} showDot className="h-[22px] px-2 text-[11.5px]" />
+          ) : (
+            <span className="text-[13px] text-[#64748B]">—</span>
+          ),
       },
     ],
     []
@@ -431,7 +471,12 @@ export default function BatchDetailView({ id }: { id: string }) {
                   <ClipboardList className="h-4 w-4 stroke-[1.75]" />
                 )}
               </span>
-              <span className="truncate text-[13px] font-medium text-[#142B49]">{title}</span>
+              <Link
+                href={assessmentHref(row)}
+                className="min-w-0 truncate rounded-sm text-[13px] font-medium text-[#142B49] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+              >
+                {title}
+              </Link>
             </div>
           );
         },
@@ -523,9 +568,12 @@ export default function BatchDetailView({ id }: { id: string }) {
                 )}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]">
+                <Link
+                  href={materialHref(row)}
+                  className="block truncate rounded-sm text-[13px] font-medium leading-[18px] text-[#142B49] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                >
                   {title}
-                </p>
+                </Link>
                 {meta && (
                   <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B]">
                     {meta}
@@ -577,15 +625,16 @@ export default function BatchDetailView({ id }: { id: string }) {
   );
 
   const backNav = (
-    <div className="-mb-1">
-      <Link
-        href="/trainer/batches"
-        className="inline-flex items-center gap-1.5 rounded-[6px] py-0.5 text-[13px] font-medium leading-5 text-[#64748B] transition-colors duration-150 hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-      >
-        <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-        All batches
-      </Link>
-    </div>
+    <Link
+      href="/trainer/batches"
+      className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[13px] font-medium leading-5 text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+    >
+      <ArrowLeft
+        className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none"
+        aria-hidden="true"
+      />
+      All batches
+    </Link>
   );
 
   if (error) {
@@ -597,9 +646,11 @@ export default function BatchDetailView({ id }: { id: string }) {
           className="flex flex-col items-start gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4"
         >
           <p className="text-[13px] text-destructive">{error}</p>
-          <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
-            Try again
-          </Button>
+          {errorStatus !== 400 && errorStatus !== 404 && (
+            <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
+              Try again
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -609,23 +660,30 @@ export default function BatchDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-3.5" role="status" aria-label="Loading batch details">
         {backNav}
-        <div className="space-y-3.5 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-          <div className="flex items-start gap-3">
+        <div className="space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-5">
+          <div className="flex items-start gap-3.5">
             <Skeleton className="h-10 w-10 shrink-0 rounded-[8px]" />
             <div className="flex-1 space-y-2">
-              <Skeleton className="h-6 w-64 max-w-full" />
-              <Skeleton className="h-4 w-48 max-w-full" />
+              <Skeleton className="h-6 w-56 max-w-full rounded-[6px]" />
+              <div className="flex flex-wrap gap-2">
+                <Skeleton className="h-6 w-64 max-w-full rounded-[6px]" />
+                <Skeleton className="h-6 w-32 rounded-[6px]" />
+              </div>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-3 border-t border-[#F1F5F9] pt-3 sm:grid-cols-3">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
+          <div className="grid grid-cols-1 gap-3 border-t border-[#F1F5F9] pt-4 sm:grid-cols-3">
+            <Skeleton className="h-14 w-full rounded-[6px]" />
+            <Skeleton className="h-14 w-full rounded-[6px]" />
+            <Skeleton className="h-14 w-full rounded-[6px]" />
           </div>
         </div>
-        <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-          <Skeleton className="h-9 w-80 max-w-full" />
-          <Skeleton className="mt-4 h-40 w-full" />
+        <div className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+          <div className="border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2.5">
+            <Skeleton className="h-9 w-96 max-w-full rounded-[6px]" />
+          </div>
+          <div className="p-4">
+            <Skeleton className="h-44 w-full rounded-[8px]" />
+          </div>
         </div>
       </div>
     );
@@ -633,6 +691,7 @@ export default function BatchDetailView({ id }: { id: string }) {
 
   const batchName = String(batch.name ?? "—");
   const courseName = String(batch.courseName ?? "").trim();
+  const institutionName = String(batch.institutionName ?? "").trim();
   const code = String(batch.code ?? "").trim();
 
   const startDate = formatDateOnly(batch.startDate) || "—";
@@ -654,9 +713,10 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Trainees"
-          path="/trainees"
-          params={{ batchId: id, search: traineeTerm || undefined }}
+          path={`/batches/${encodeURIComponent(id)}/trainees`}
+          params={{ search: traineeTerm || undefined }}
           columns={traineeColumns}
+          rowHref={(row) => (row.traineeId ? traineeHref(row) : undefined)}
           rowHeight={52}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"
@@ -730,19 +790,25 @@ export default function BatchDetailView({ id }: { id: string }) {
           actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
           actionsWidth={canCreateAttendance ? 156 : 140}
           actionsMinWidth={132}
-          actions={() => (
-            <Button
-              asChild
-              variant="ghost"
-              size="sm"
-              className="h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#3F1C16]"
-            >
-              <Link href="/trainer/attendance">
-                <span>{canCreateAttendance ? "Take attendance" : "View attendance"}</span>
-                <ArrowRight className="ml-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              </Link>
-            </Button>
-          )}
+          actions={(row) => {
+            const status = String(row.status ?? "").toUpperCase();
+            if (status === "CANCELLED") return null;
+            const closed = status === "CLOSED";
+            const label = canCreateAttendance && !closed ? "Take attendance" : "View attendance";
+            return (
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0] hover:text-[#3F1C16]"
+              >
+                <Link href="/trainer/attendance">
+                  <span>{label}</span>
+                  <ArrowRight className="ml-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </Link>
+              </Button>
+            );
+          }}
           emptyTitle="No class sessions scheduled"
           emptyHint="Class sessions created for this batch will appear here."
           emptyState={
@@ -753,7 +819,11 @@ export default function BatchDetailView({ id }: { id: string }) {
               hint="Class sessions created for this batch will appear here."
               action={
                 canCreateAttendance ? (
-                  <Button asChild variant="outline" size="sm">
+                  <Button
+                    asChild
+                    size="sm"
+                    className="h-9 rounded-[6px] px-4 text-[13px] font-medium"
+                  >
                     <Link href="/trainer/attendance">
                       <span>Take attendance</span>
                       <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -803,6 +873,7 @@ export default function BatchDetailView({ id }: { id: string }) {
           path="/assessments"
           params={{ batchId: id }}
           columns={assessmentColumns}
+          rowHref={assessmentHref}
           rowHeight={46}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"
@@ -829,6 +900,7 @@ export default function BatchDetailView({ id }: { id: string }) {
           path="/materials"
           params={{ batchId: id }}
           columns={materialColumns}
+          rowHref={materialHref}
           rowHeight={52}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"
@@ -875,79 +947,108 @@ export default function BatchDetailView({ id }: { id: string }) {
   const visibleTabs = tabs.filter((tab) => !tab.permission || permissions.includes(tab.permission));
 
   return (
-    <div className="space-y-4">
+    <div className="flex w-full min-w-0 flex-col gap-3.5">
       {backNav}
 
-      {/* Compact Batch Entity Header */}
+      {/* Batch Overview Card */}
       <section
         aria-label="Batch overview"
         className="rounded-[8px] border border-[#E5E7EB] bg-white p-5"
       >
-        <div className="flex items-start gap-3.5">
-          <div
-            aria-hidden="true"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A] ring-1 ring-[#DE896A]/15"
-          >
-            <Layers className="h-5 w-5 stroke-[1.75]" />
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-start justify-between gap-2.5 sm:items-center">
-              <h1 className="min-w-0 flex-1 break-words text-[20px] font-semibold leading-[28px] tracking-tight text-[#141413] sm:text-[22px]">
-                {batchName}
-              </h1>
-              {batch.status != null && (
-                <StatusBadge status={batch.status} showDot className="shrink-0" />
-              )}
+        <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3.5">
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
+            >
+              <Layers className="h-5 w-5 stroke-[1.75]" />
             </div>
 
-            {(courseName || code) && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5">
-                {courseName && (
-                  <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-[#334155]">
-                    <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-                    <span className="break-words">{courseName}</span>
-                  </span>
-                )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="min-w-0 break-words text-[20px] font-semibold leading-7 tracking-tight text-[#142B49] sm:text-[22px]">
+                  {batchName}
+                </h1>
                 {code && (
-                  <span className="inline-flex items-center rounded-[5px] border border-[#E5E7EB] bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-medium leading-4 text-[#64748B] tabular-nums">
+                  <span
+                    className="inline-flex max-w-full items-center truncate rounded-[5px] border border-[#E5E7EB] bg-[#F8FAFC] px-2 py-0.5 text-[11.5px] font-medium leading-4 text-[#64748B] tabular-nums"
+                    title={`Batch code: ${code}`}
+                  >
                     {code}
                   </span>
                 )}
               </div>
-            )}
+
+              {(institutionName || courseName) && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] leading-5">
+                  {institutionName && (
+                    <span className="inline-flex min-w-0 items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-[12.5px] font-medium text-[#142B49]">
+                      <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
+                      <span className="min-w-0 break-words">{institutionName}</span>
+                    </span>
+                  )}
+                  {courseName && (
+                    <span className="inline-flex min-w-0 items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white px-2.5 py-1 text-[12.5px] font-medium text-[#475569]">
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span className="min-w-0 break-words">{courseName}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
+
+          {resolveBatchStatus(batch) !== "" && (
+            <div className="shrink-0 self-start">
+              <StatusBadge status={resolveBatchStatus(batch)} showDot />
+            </div>
+          )}
         </div>
 
-        {/* Compact Horizontal Metadata Strip */}
-        <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-[#F1F5F9] pt-4 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-[#F1F5F9]">
-          <div className="flex items-center gap-3 sm:pr-6">
-            <Calendar className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+        {/* Summary Metrics Strip */}
+        <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-[#F1F5F9] pt-4 sm:grid-cols-3">
+          <div className="flex items-center gap-3 rounded-[6px] border border-[#E5E7EB]/80 bg-[#F8FAFC]/70 px-3.5 py-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B]"
+            >
+              <Calendar className="h-4 w-4 stroke-[1.75]" />
+            </span>
             <div className="min-w-0">
               <dt className="text-[12px] font-medium leading-4 text-[#64748B]">Start date</dt>
-              <dd className="text-[14px] font-semibold leading-5 text-[#141413] tabular-nums">
+              <dd className="mt-0.5 text-[14px] font-semibold leading-5 text-[#142B49] tabular-nums">
                 {startDate}
               </dd>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:px-6">
-            <Calendar className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+          <div className="flex items-center gap-3 rounded-[6px] border border-[#E5E7EB]/80 bg-[#F8FAFC]/70 px-3.5 py-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B]"
+            >
+              <Calendar className="h-4 w-4 stroke-[1.75]" />
+            </span>
             <div className="min-w-0">
               <dt className="text-[12px] font-medium leading-4 text-[#64748B]">End date</dt>
-              <dd className="text-[14px] font-semibold leading-5 text-[#141413] tabular-nums">
+              <dd className="mt-0.5 text-[14px] font-semibold leading-5 text-[#142B49] tabular-nums">
                 {endDate}
               </dd>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:pl-6">
-            <Users className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+          <div className="flex items-center gap-3 rounded-[6px] border border-[#E5E7EB]/80 bg-[#F8FAFC]/70 px-3.5 py-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
+            >
+              <Users className="h-4 w-4 stroke-[1.75]" />
+            </span>
             <div className="min-w-0">
               <dt className="text-[12px] font-medium leading-4 text-[#64748B]">
                 Enrolled trainees
               </dt>
-              <dd className="text-[19px] font-semibold leading-6 text-[#141413] tabular-nums">
+              <dd className="mt-0.5 text-[14px] font-semibold leading-5 text-[#142B49] tabular-nums">
                 {enrolledCount ?? "—"}
               </dd>
             </div>
@@ -964,7 +1065,7 @@ export default function BatchDetailView({ id }: { id: string }) {
           <Tabs defaultValue={visibleTabs[0].id} className="w-full">
             <TabsList
               aria-label="Batch workspace sections"
-              className="gap-1 overflow-x-auto border-b border-[#E5E7EB] bg-white px-3 [scrollbar-width:none] sm:px-4 [&::-webkit-scrollbar]:hidden"
+              className="gap-1.5 overflow-x-auto border-b border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2 [scrollbar-width:none] sm:px-4 [&::-webkit-scrollbar]:hidden"
             >
               {visibleTabs.map((tab) => {
                 const TabIcon = tab.icon;
@@ -972,7 +1073,7 @@ export default function BatchDetailView({ id }: { id: string }) {
                   <TabsTrigger
                     key={tab.id}
                     value={tab.id}
-                    className="h-11 shrink-0 items-center gap-2 px-3.5 py-0 text-[13px] font-medium text-[#64748B] hover:text-[#141413] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] data-[state=active]:border-[#DE896A] data-[state=active]:font-semibold data-[state=active]:text-[#8C4438]"
+                    className="h-9 shrink-0 items-center gap-2 rounded-[6px] border-b-0 px-3.5 py-0 text-[13px] font-medium text-[#64748B] transition-colors hover:bg-white/80 hover:text-[#142B49] focus-visible:ring-2 focus-visible:ring-[#DE896A] data-[state=active]:border-transparent data-[state=active]:bg-white data-[state=active]:font-semibold data-[state=active]:text-[#142B49] data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-[#E5E7EB] [&>svg]:text-[#64748B] data-[state=active]:[&>svg]:text-[#DE896A]"
                   >
                     <TabIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{tab.label}</span>

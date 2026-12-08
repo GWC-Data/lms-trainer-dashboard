@@ -88,7 +88,9 @@ export default function AttendanceRegister({
     setSessionsError("");
     listAll("/attendance/sessions")
       .then((rows) => {
-        if (!cancelled) setSessionRows(rows);
+        if (!cancelled) {
+          setSessionRows(rows.filter((r) => String(r.status ?? "").toUpperCase() !== "CANCELLED"));
+        }
       })
       .catch((cause) => {
         if (!cancelled) setSessionsError(parseApiError(cause, "Unable to load sessions.").message);

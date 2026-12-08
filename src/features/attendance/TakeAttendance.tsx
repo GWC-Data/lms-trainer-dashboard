@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Info,
   RefreshCw,
   Replace,
   Trash2,
@@ -17,11 +18,22 @@ import { Button } from "@/components/ui/Button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
+import {
+  ATTENDANCE_STATUS_STYLES,
+  INVALID_TILE,
+  MUTED_NUMBER,
+  MUTED_TILE,
+  attendanceStatusStyle,
+  type AttendanceStatusKey,
+} from "./statusStyles";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SegmentedTimeInput } from "./SegmentedTimeInput";
+import { AttendanceTiles } from "./AttendanceTiles";
+import { InAppRegister } from "./InAppRegister";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
+import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { parseApiError, apiErrorMessage } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
@@ -31,6 +43,7 @@ import {
   downloadAttendanceTemplate,
   previewAttendanceUpload,
   submitAttendanceRegister,
+  submitInAppAttendance,
   type RegisterPreview,
   type RegisterPreviewRow,
   type RegisterStatus,
@@ -45,7 +58,11 @@ const EDITABLE_CODES = new Set(["BLANK_STATUS", "INVALID_STATUS", "REMARKS_TOO_L
 
 const STATUS_OPTIONS = [
   { value: "", label: "Select status" },
-  ...REGISTER_STATUSES.map((s) => ({ value: s, label: s.charAt(0) + s.slice(1).toLowerCase() })),
+  ...REGISTER_STATUSES.map((s) => ({
+    value: s,
+    label: s.charAt(0) + s.slice(1).toLowerCase(),
+    dot: ATTENDANCE_STATUS_STYLES[s as AttendanceStatusKey]?.dot,
+  })),
 ];
 
 interface EditableRow extends RegisterPreviewRow {
@@ -59,7 +76,13 @@ const minutes = (hhmm: string): number => {
 
 const labelClass = "mb-1.5 block text-[12.5px] font-medium text-[#142B49]";
 
-export default function TakeAttendance({ onViewHistory }: { onViewHistory: () => void }) {
+export interface HistoryFilter {
+  institutionId?: string;
+  batchId?: string;
+  date?: string;
+}
+
+export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filter?: HistoryFilter) => void }) {
   // ---- authorised batches (paginated fully by listAll) -------------------------------------------------
   const [batches, setBatches] = useState<Row[] | null>(null);
   const [batchesError, setBatchesError] = useState("");
@@ -84,7 +107,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   }, [loadTick]);
 
   const usableBatches = useMemo(
-    () => (batches ?? []).filter((b) => String(b.status ?? "").toUpperCase() !== "CANCELLED"),
+    () => (batches ?? []).filter(isBatchEligibleForNewContent),
     [batches]
   );
 
@@ -126,14 +149,41 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   const today = dateOnly(new Date());
   const batchStart = batch ? dateOnly(batch.startDate) : "";
   const batchEnd = batch ? dateOnly(batch.endDate) : "";
+  // Earliest day anyone was enrolled (a new field on the batch). A day before it has an empty roster, so it is not offered.
+  const firstEnrolledOn = batch?.firstEnrolledOn ? dateOnly(batch.firstEnrolledOn) : "";
+  const minDate = firstEnrolledOn && firstEnrolledOn > batchStart ? firstEnrolledOn : batchStart;
   const notStarted = Boolean(batchStart && batchStart > today);
   const maxDate = batchEnd && batchEnd < today ? batchEnd : today;
-  const dateValid = Boolean(sessionDate) && !notStarted && sessionDate >= batchStart && sessionDate <= maxDate;
+  const dateValid = Boolean(sessionDate) && !notStarted && sessionDate >= minDate && sessionDate <= maxDate;
+
+  /** ROSTER_EMPTY gets a message that says what to do; every other failure keeps its own message. */
+  const attendanceErrorMessage = (cause: unknown, fallback?: string): string => {
+    if (parseApiError(cause).code === "ROSTER_EMPTY") {
+      return (
+        `No trainees were enrolled in this batch on ${formatDateOnly(effectiveDate)}. ` +
+        (firstEnrolledOn ? `Trainees were enrolled from ${formatDateOnly(firstEnrolledOn)}. ` : "") +
+        "Pick a date on or after that, or ask your admin to correct the enrollment date."
+      );
+    }
+    return apiErrorMessage(cause, fallback);
+  };
   const effectiveDate = dateValid ? sessionDate : "";
 
   const timesFilled = Boolean(startTime && endTime);
   const timesValid = timesFilled && minutes(endTime) > minutes(startTime);
-  const formValid = Boolean(effectiveBatchId && effectiveDate && timesValid);
+  // Batch + date are enough to load the roster and download the template; the times are only needed to submit / upload.
+  const scopeValid = Boolean(effectiveBatchId && effectiveDate);
+  const formValid = Boolean(scopeValid && timesValid);
+  const [timesAttempted, setTimesAttempted] = useState(false);
+  const startError = timesAttempted && !startTime ? "Enter start time" : "";
+  const endError = timesAttempted && !endTime ? "Enter end time" : timesFilled && !timesValid ? "End time must be later than start time" : "";
+  /** Used by Submit / Choose file: shows the inline time errors, focuses the first bad field, and says whether the times are fine. */
+  const requireTimes = (): boolean => {
+    if (timesValid) return true;
+    setTimesAttempted(true);
+    window.setTimeout(() => document.getElementById(!startTime ? "att-start" : "att-end")?.focus(), 0);
+    return false;
+  };
 
   // ---- upload / preview / submit state -------------------------------------------------------------------
   const [file, setFile] = useState<File | null>(null);
@@ -145,8 +195,18 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [result, setResult] = useState<(RegisterSubmitResult & { reconciled?: boolean }) | null>(null);
+  // "Mark in app" (default) or the Excel register; both end in the same success / already-taken states.
+  const [mode, setMode] = useState<"app" | "excel">("app");
   const submitLock = useRef(false);
   const requestSeq = useRef(0);
+  // Attendance already recorded for the chosen batch + date, looked up from the existing sessions API
+  // (GET /attendance/sessions?batchId&date&limit=50) as soon as both are chosen, before any time is entered.
+  // A CLOSED session, or any non-cancelled session with marked records, counts as taken; a scheduled OPEN session
+  // with nothing marked does not. `date` is the IST calendar day the picker shows and the server filters on the
+  // date column, so the response is never compared client-side. The answer is keyed to the batch + date it was
+  // fetched for, and a failed lookup is its own state: it is shown, never treated as "not taken".
+  const [taken, setTaken] = useState<{ key: string; state: "taken" | "free" | "error" } | null>(null);
+  const [takenTick, setTakenTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const resetUpload = useCallback(() => {
@@ -171,6 +231,63 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
     }
   }, [selectionKey, resetUpload]);
 
+  const takenKey = effectiveBatchId && effectiveDate ? `${effectiveBatchId}|${effectiveDate}` : "";
+  // Times copied from the day's scheduled session, so a later batch/date change can clear them again.
+  const prefilled = useRef<{ start: string; end: string } | null>(null);
+  const prefilledKey = useRef("");
+  useEffect(() => {
+    const previous = prefilled.current;
+    // Only a different batch/date drops them (a refresh after submit must keep the times the result shows).
+    if (previous && prefilledKey.current !== takenKey) {
+      prefilled.current = null;
+      setStartTime((v) => (v === previous.start ? "" : v));
+      setEndTime((v) => (v === previous.end ? "" : v));
+    }
+    if (!takenKey) return;
+    let current = true;
+    apiClient
+      .get<{ data?: Array<Record<string, unknown>> }>("/attendance/sessions", {
+        params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50 },
+      })
+      .then((res) => {
+        if (!current) return;
+        const isTaken = (res.data?.data ?? []).some((s) => {
+          const status = String(s.status ?? "").toUpperCase();
+          return !s.cancelledAt && status !== "CANCELLED" && (status === "CLOSED" || Number(s.markedCount ?? 0) > 0);
+        });
+        setTaken({ key: takenKey, state: isTaken ? "taken" : "free" });
+        if (isTaken) return;
+        // A scheduled OPEN session for this batch + day: the register records into it, so start from its times
+        // (still editable; empty fields only, so nothing the trainer already typed is overwritten).
+        const scheduled = (res.data?.data ?? []).find(
+          (s) => !s.cancelledAt && String(s.status ?? "").toUpperCase() === "OPEN" && s.startTime && s.endTime
+        );
+        if (!scheduled) return;
+        const start = String(scheduled.startTime).slice(0, 5);
+        const end = String(scheduled.endTime).slice(0, 5);
+        prefilled.current = { start, end };
+        prefilledKey.current = takenKey;
+        setStartTime((v) => v || start);
+        setEndTime((v) => v || end);
+      })
+      .catch(() => {
+        if (current) setTaken({ key: takenKey, state: "error" });
+      });
+    return () => {
+      current = false;
+    };
+  }, [takenKey, effectiveBatchId, effectiveDate, takenTick]);
+
+  const takenState = takenKey && taken?.key === takenKey ? taken.state : takenKey ? "loading" : "idle";
+  const alreadyTaken = takenState === "taken";
+  // Nothing may be downloaded or uploaded until the lookup says the date is free.
+  const takenBlocked = takenState === "taken" || takenState === "loading" || takenState === "error";
+  const markTakenFrom = (cause: unknown): boolean => {
+    if (parseApiError(cause).code !== "ATTENDANCE_ALREADY_TAKEN" || !takenKey) return false;
+    setTaken({ key: takenKey, state: "taken" });
+    return true;
+  };
+
   const runPreview = async (selected: File) => {
     if (!formValid) return;
     const seq = ++requestSeq.current;
@@ -191,7 +308,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       setRows(data.rows.map((r, i) => ({ ...r, key: `${r.rowNumber}-${i}` })));
     } catch (cause) {
       if (seq !== requestSeq.current) return;
-      setPreviewError(apiErrorMessage(cause, "The file could not be validated."));
+      if (markTakenFrom(cause)) return;
+      setPreviewError(attendanceErrorMessage(cause, "The file could not be validated."));
     } finally {
       if (seq === requestSeq.current) setPreviewing(false);
     }
@@ -212,16 +330,17 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   };
 
   const download = async () => {
-    if (!formValid || downloading) return;
+    if (!scopeValid || downloading || takenBlocked) return;
     setDownloading(true);
     try {
       await downloadAttendanceTemplate(
         effectiveBatchId,
         effectiveDate,
-        attendanceTemplateFileName({ code: batch?.code, name: batch?.name }, effectiveDate, startTime)
+        attendanceTemplateFileName({ code: batch?.code, name: batch?.name }, effectiveDate)
       );
     } catch (cause) {
-      toast.error("Template could not be downloaded", { description: apiErrorMessage(cause) });
+      if (markTakenFrom(cause)) return;
+      toast.error("Template could not be downloaded", { description: attendanceErrorMessage(cause) });
     } finally {
       setDownloading(false);
     }
@@ -233,7 +352,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       rows.map((row) => {
         const fixed = row.errors.filter((e) => !EDITABLE_CODES.has(e.code));
         const live: Array<{ code: string; message: string }> = [];
-        if (!row.status) live.push({ code: "BLANK_STATUS", message: "Attendance status is required" });
+        if (!row.status) {
+          const serverInvalid = row.errors.find((e) => e.code === "INVALID_STATUS");
+          live.push(serverInvalid ?? { code: "BLANK_STATUS", message: "Attendance status is required" });
+        }
         if (row.remarks.length > REMARKS_MAX) {
           live.push({ code: "REMARKS_TOO_LONG", message: `Remarks cannot exceed ${REMARKS_MAX} characters` });
         }
@@ -261,6 +383,9 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
     rows.every((r) => r.enrollmentId) &&
     new Set(rows.map((r) => r.enrollmentId)).size === rows.length;
   const canSubmit = structuralOk && rowsWithErrors === 0 && !previewing && !submitting;
+  const errorCount = preview
+    ? rowsWithErrors + preview.fileErrors.length + preview.unresolvedTrainees.length + (preview.missingTrainees.length > 0 ? 1 : 0)
+    : 0;
 
   const updateRow = (key: string, patch: Partial<EditableRow>) =>
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -272,7 +397,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       const res = await apiClient.get<{ data?: Row[] }>("/attendance/sessions", {
         params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50, t: Date.now() },
       });
-      const found = (res.data?.data ?? []).find((s) => String(s.startTime ?? "").slice(0, 5) === startTime);
+      // One attendance session per batch per day: the day's live session is the one this submit created.
+      const found = (res.data?.data ?? []).find(
+        (s) => String(s.status ?? "").toUpperCase() !== "CANCELLED" && !s.cancelledAt
+      );
       if (found) {
         setResult({
           sessionId: String(found.id),
@@ -294,25 +422,16 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
     return false;
   };
 
-  const submit = async () => {
-    if (!canSubmit || !preview || submitLock.current) return;
+  /** Shared by both paths: one lock, one success state, one "connection dropped" recovery, one already-taken handler. */
+  const runSubmit = async (call: () => Promise<RegisterSubmitResult>) => {
+    if (submitLock.current) return;
     submitLock.current = true;
     setSubmitting(true);
     setSubmitError("");
     try {
-      const data = await submitAttendanceRegister({
-        batchId: effectiveBatchId,
-        sessionDate: effectiveDate,
-        startTime,
-        endTime,
-        rosterHash: preview.rosterHash,
-        rows: rows.map((r) => ({
-          enrollmentId: r.enrollmentId as string,
-          status: r.status as RegisterStatus,
-          remarks: r.remarks.trim() || undefined,
-        })),
-      });
+      const data = await call();
       setResult(data);
+      setTakenTick((n) => n + 1);
       toast.success(`Attendance submitted for ${data.marked} trainee${data.marked === 1 ? "" : "s"}`);
     } catch (cause) {
       const parsed = parseApiError(cause);
@@ -325,7 +444,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
             "We could not confirm whether the attendance was saved. Check Attendance history before submitting again."
           );
         }
-      } else {
+      } else if (!markTakenFrom(cause)) {
         setSubmitError(apiErrorMessage(cause, "Attendance could not be submitted."));
       }
     } finally {
@@ -334,7 +453,33 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
     }
   };
 
+  const submit = async () => {
+    if (!canSubmit || !preview) return;
+    await runSubmit(() =>
+      submitAttendanceRegister({
+        batchId: effectiveBatchId,
+        sessionDate: effectiveDate,
+        startTime,
+        endTime,
+        rosterHash: preview.rosterHash,
+        rows: rows.map((r) => ({
+          enrollmentId: r.enrollmentId as string,
+          status: r.status as RegisterStatus,
+          remarks: r.remarks.trim() || undefined,
+        })),
+      })
+    );
+  };
+
+  const submitInApp = async (entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>) => {
+    if (!formValid || alreadyTaken) return;
+    await runSubmit(() =>
+      submitInAppAttendance({ batchId: effectiveBatchId, sessionDate: effectiveDate, startTime, endTime, entries })
+    );
+  };
+
   const startNew = () => {
+    setTakenTick((n) => n + 1);
     resetUpload();
     setResult(null);
   };
@@ -363,8 +508,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
   if (usableBatches.length === 0) {
     return (
       <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-8 text-center">
-        <p className="text-[15px] font-semibold text-[#142B49]">No batches assigned</p>
-        <p className="mt-1 text-[13px] text-[#64748B]">Attendance can be taken once you are assigned to an active batch.</p>
+        <p className="text-[15px] font-semibold text-[#142B49]">No active or upcoming batches.</p>
+        <p className="mt-1 text-[13px] text-[#64748B]">Attendance can be taken once you are assigned to an active batch. Past attendance stays available in history.</p>
       </div>
     );
   }
@@ -389,7 +534,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
               The session is closed. Changes from now on are made as corrections with a reason in Attendance history.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button size="sm" onClick={onViewHistory} className="h-9 px-3.5 text-[13px]">
+              <Button size="sm" onClick={() => onViewHistory({ institutionId: effectiveInstitutionId, batchId: effectiveBatchId, date: effectiveDate })} className="h-9 px-3.5 text-[13px]">
                 View in history
               </Button>
               <Button size="sm" variant="outline" onClick={startNew} className="h-9 px-3.5 text-[13px]">
@@ -401,6 +546,15 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
       </section>
     );
   }
+
+  const rosterMissing = [
+    !effectiveInstitutionId ? "an institution" : "",
+    !effectiveBatchId ? "a batch" : "",
+    effectiveBatchId && notStarted ? "" : !effectiveDate ? "a date" : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  const rosterMissingText = notStarted ? "This batch has not started yet" : rosterMissing ? `Select ${rosterMissing}` : "";
 
   const disabledReason = !effectiveInstitutionId
     ? "Select an institution"
@@ -464,7 +618,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
               id="att-date"
               value={effectiveDate}
               onChange={setSessionDate}
-              min={batchStart || undefined}
+              min={minDate || undefined}
               max={maxDate}
               disabled={!effectiveBatchId || notStarted}
               placeholder="Select date"
@@ -474,7 +628,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
             <label htmlFor="att-start" className={labelClass}>
               Start time
             </label>
-            <SegmentedTimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} />
+            <SegmentedTimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} invalid={Boolean(startError)} />
+            {startError && (
+              <p id="att-start-error" role="alert" className="mt-1 text-[12px] text-destructive">
+                {startError}
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor="att-end" className={labelClass}>
@@ -485,8 +644,13 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
               label="End time"
               value={endTime}
               onChange={setEndTime}
-              invalid={timesFilled && !timesValid}
+              invalid={Boolean(endError)}
             />
+            {endError && (
+              <p id="att-end-error" role="alert" className="mt-1 text-[12px] text-destructive">
+                {endError}
+              </p>
+            )}
           </div>
         </div>
 
@@ -495,37 +659,109 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
             This batch has not started yet (starts {formatDateOnly(batchStart)}). Attendance can be taken from that date.
           </p>
         )}
-        {timesFilled && !timesValid && (
-          <p role="alert" className="mt-3 text-[12.5px] text-destructive">
-            End time must be later than start time. Overnight sessions are not supported.
-          </p>
-        )}
         {batch && !notStarted && (
           <p className="mt-3 text-[12px] text-[#64748B]">
-            Selectable dates: {formatDateOnly(batchStart)} – {formatDateOnly(maxDate)} (batch dates, no future days).
+            Selectable dates: {formatDateOnly(minDate)} – {formatDateOnly(maxDate)}
+            {minDate > batchStart
+              ? ` (from the first enrollment, ${formatDateOnly(firstEnrolledOn)}; no future days).`
+              : " (batch dates, no future days)."}
           </p>
         )}
       </section>
 
-      {/* 2. Template and upload */}
+      {takenState === "error" && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700">
+          <p className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>We could not check whether attendance was already taken for this date. Try again before continuing.</span>
+          </p>
+          <Button type="button" size="sm" variant="outline" onClick={() => setTakenTick((n) => n + 1)} className="h-8 bg-white px-3 text-[12.5px]">
+            Try again
+          </Button>
+        </div>
+      )}
+      {alreadyTaken && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-900">
+          <p className="flex items-start gap-2">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="font-semibold">
+                Attendance already taken for {formatDateOnly(effectiveDate)}.
+              </span>{" "}
+              Review or correct it in Attendance history.
+            </span>
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onViewHistory({ institutionId: effectiveInstitutionId, batchId: effectiveBatchId, date: effectiveDate })}
+            className="h-8 bg-white px-3 text-[12.5px]"
+          >
+            View in history
+          </Button>
+        </div>
+      )}
+
+      {/* 2. How to record it */}
+      <div role="radiogroup" aria-label="How to take attendance" className="inline-flex overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
+        {(
+          [
+            { value: "app", label: "Mark in app" },
+            { value: "excel", label: "Excel register" },
+          ] as const
+        ).map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={mode === o.value}
+            onClick={() => setMode(o.value)}
+            className={cn(
+              "h-9 border-r border-[#E5E7EB] px-4 text-[13px] font-medium last:border-r-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]",
+              mode === o.value ? "bg-[#FDF3F0] font-semibold text-[#8C4438]" : "text-[#64748B] hover:bg-[#F8FAFC]"
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "app" && (
+        <InAppRegister
+          batchId={effectiveBatchId}
+          sessionDate={effectiveDate}
+          missing={rosterMissingText}
+          taken={alreadyTaken}
+          onValidate={requireTimes}
+          submitting={submitting}
+          submitError={submitError}
+          errorMessage={attendanceErrorMessage}
+          onTaken={markTakenFrom}
+          onSubmit={(entries) => void submitInApp(entries)}
+        />
+      )}
+
+      {/* 2b. Template and upload */}
+      {mode === "excel" && (
       <section aria-label="Excel register" className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
         <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Excel register</h2>
         <p className="mt-0.5 text-[12.5px] text-[#64748B]">
-          Download the pre-filled template for this batch and date, fill in each trainee&apos;s status, then upload it to
-          preview before submitting.
+          Download the pre-filled template for this batch and date (everyone is marked Present), change the status of
+          anyone who was not present, then upload it to preview before submitting.
         </p>
 
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0]/40 p-3.5">
             <p className="text-[13px] font-semibold text-[#142B49]">1. Download template</p>
             <p className="mt-0.5 text-[12px] text-[#64748B]">
-              Lists the trainees eligible on the selected date. Statuses and remarks are blank.
+              Lists the trainees eligible on the selected date. Every status is prefilled with Present; change it for anyone who was not present.
             </p>
             <Button
               type="button"
               variant="outline"
               onClick={download}
-              disabled={!formValid || downloading}
+              disabled={!scopeValid || downloading || takenBlocked}
               isLoading={downloading}
               className="mt-3 h-9 px-3.5 text-[13px] font-medium"
             >
@@ -577,15 +813,17 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={!formValid || previewing}
+                onClick={() => {
+                  if (requireTimes()) fileInputRef.current?.click();
+                }}
+                disabled={!scopeValid || previewing || takenBlocked}
                 className="mt-3 h-9 px-3.5 text-[13px] font-medium"
               >
                 <UploadCloud className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Choose file
               </Button>
             )}
-            {!formValid && disabledReason && <p className="mt-2 text-[12px] text-[#64748B]">{disabledReason} to enable upload.</p>}
+            {!scopeValid && disabledReason && <p className="mt-2 text-[12px] text-[#64748B]">{disabledReason} to enable upload.</p>}
           </div>
         </div>
 
@@ -596,16 +834,17 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
           </p>
         )}
       </section>
+      )}
 
       {/* 3. Preview */}
-      {previewing && (
+      {mode === "excel" && previewing && (
         <div className="space-y-2" role="status" aria-label="Validating file">
           <Skeleton className="h-16 w-full rounded-[8px]" />
           <Skeleton className="h-48 w-full rounded-[8px]" />
         </div>
       )}
 
-      {preview && !previewing && (
+      {mode === "excel" && preview && !previewing && (
         <section aria-label="Attendance preview" className="rounded-[8px] border border-[#E5E7EB] bg-white">
           <div className="border-b border-[#E5E7EB] p-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -617,6 +856,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
                 <Badge tone="green" className="h-6 rounded-[6px] px-2 text-[12px] font-medium">
                   <CheckCircle2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Ready to submit
                 </Badge>
+              ) : errorCount > 0 ? (
+                <Badge tone="red" className="h-6 rounded-[6px] px-2 text-[12px] font-medium">
+                  <AlertCircle className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Fix {errorCount} {errorCount === 1 ? "error" : "errors"}
+                </Badge>
               ) : (
                 <Badge tone="amber" className="h-6 rounded-[6px] px-2 text-[12px] font-medium">
                   Needs attention
@@ -624,21 +867,14 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
               )}
             </div>
 
-            <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              {[
-                ["Total trainees", rows.length],
-                ["Present", counts.present],
-                ["Absent", counts.absent],
-                ["Late", counts.late],
-                ["Excused", counts.excused],
-                [preview.missingTrainees.length > 0 ? "Missing" : "Invalid / blank", preview.missingTrainees.length > 0 ? preview.missingTrainees.length : rowsWithErrors],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="rounded-[6px] bg-[#F8FAFC] px-3 py-2">
-                  <dt className="text-[11.5px] font-medium text-[#64748B]">{label}</dt>
-                  <dd className="text-[18px] font-semibold leading-6 tabular-nums text-[#142B49]">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            <AttendanceTiles
+              className="mt-3"
+              counts={{ total: rows.length, present: counts.present, absent: counts.absent, late: counts.late, excused: counts.excused }}
+              extra={{
+                label: preview.missingTrainees.length > 0 ? "Missing" : "Invalid / blank",
+                value: preview.missingTrainees.length > 0 ? preview.missingTrainees.length : rowsWithErrors,
+              }}
+            />
 
             {(preview.fileErrors.length > 0 ||
               preview.missingTrainees.length > 0 ||
@@ -690,9 +926,19 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
                 {evaluated.map(({ row, errors, editable }, index) => (
                   <tr
                     key={row.key}
-                    className={cn("border-t border-[#F1F5F9] align-middle", errors.length > 0 && "bg-red-50/40")}
+                    className={cn(
+                      "border-t border-[#F1F5F9] align-middle",
+                      errors.length > 0 ? "bg-rose-50" : attendanceStatusStyle(row.status)?.row
+                    )}
                   >
-                    <td className="px-3 py-2 tabular-nums text-[#64748B]">{index + 1}</td>
+                    <td
+                      className={cn(
+                        "px-3 py-2 tabular-nums text-[#64748B]",
+                        errors.length > 0 && "shadow-[inset_3px_0_0_#e11d48]"
+                      )}
+                    >
+                      {index + 1}
+                    </td>
                     <td className="px-3 py-2">
                       <p className="line-clamp-2 break-words font-medium text-[#142B49]">{row.traineeName || "—"}</p>
                     </td>
@@ -701,7 +947,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
                     </td>
                     <td className="px-3 py-2">
                       <DropdownSelect
-                        className="h-8 text-[12.5px]"
+                        className={cn("h-8 text-[12.5px]", attendanceStatusStyle(row.status)?.trigger)}
+                        invalid={errors.length > 0}
                         aria-label={`Status for ${row.traineeName}`}
                         disabled={!editable || submitting}
                         value={row.status}
@@ -725,9 +972,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: () =>
                           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Valid
                         </span>
                       ) : (
-                        <ul className="space-y-0.5 text-red-700">
+                        <ul className="space-y-0.5 font-medium text-rose-800">
                           {errors.map((e) => (
-                            <li key={e.code + e.message}>{e.message}</li>
+                            <li key={e.code + e.message} className="flex items-start gap-1">
+                              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>{e.message}</span>
+                            </li>
                           ))}
                         </ul>
                       )}

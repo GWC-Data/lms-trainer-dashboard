@@ -1,229 +1,66 @@
 "use client";
 
-import { useState, type ComponentType } from "react";
-import { BookOpen, Calendar, ChevronDown, Layers, Users } from "lucide-react";
+import type { ComponentType } from "react";
+import { useElementWidth } from "@/hooks/useElementWidth";
+import { BookOpen, Calendar, Layers, Users } from "lucide-react";
 import { StatusBadge } from "@/components/data/StatusBadge";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import type {
-  HierarchyBatch,
-  HierarchyBranch,
-  HierarchyCourse,
-} from "@/services/api/trainerHierarchyApi";
+import type { HierarchyBranch } from "@/services/api/trainerHierarchyApi";
 import styles from "./TeachingAssignments.module.css";
 
-/** Shared 4-column track definition so every course group aligns identically on laptop & desktop. */
-const TABLE_COLS =
-  "md:grid-cols-[minmax(0,2.2fr)_minmax(120px,0.85fr)_minmax(180px,1.25fr)_minmax(110px,0.75fr)] md:items-center md:gap-4";
-
-function BatchListRow({ batch, index }: { batch: HierarchyBatch; index: number }) {
-  const start = formatDateOnly(batch.startDate) || batch.startDate;
-  const end = formatDateOnly(batch.endDate) || batch.endDate;
-  const dateRange = start && end ? `${start} – ${end}` : start || end || "—";
-
-  return (
-    <li
-      style={{ animationDelay: `${Math.min(index, 8) * 25}ms` }}
-      className={cn(
-        styles.rowEnter,
-        "grid grid-cols-1 gap-2 px-4 py-3 transition-colors duration-150 hover:bg-[#FAFAFA] sm:px-5",
-        TABLE_COLS
-      )}
-    >
-      {/* Mobile top bar: batch details + status */}
-      <div className="flex items-start justify-between gap-3 md:contents">
-        {/* 1. Batch details */}
-        <div className="min-w-0">
-          <p
-            className="break-words text-[13.5px] font-medium leading-[1.45] text-[#142B49]"
-            title={batch.name}
-          >
-            {batch.name}
-          </p>
-          <p
-            className="mt-0.5 truncate text-[12px] font-normal leading-4 tabular-nums text-[#64748B]"
-            title={batch.code}
-          >
-            {batch.code}
-          </p>
-        </div>
-
-        {/* Mobile status */}
-        <div className="shrink-0 md:hidden">
-          <StatusBadge status={batch.status} showDot />
-        </div>
-      </div>
-
-      {/* Mobile secondary row / Desktop columns 2 & 3 */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] font-normal leading-4 text-[#64748B] md:contents">
-        {/* 2. Enrolled trainees */}
-        <div className="inline-flex items-center gap-1.5 tabular-nums md:text-[13px] md:text-[#142B49]">
-          <Users className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-          <span>
-            {batch.enrolled}
-            <span className="md:hidden"> enrolled</span>
-          </span>
-        </div>
-
-        {/* 3. Duration */}
-        <div className="inline-flex items-center gap-1.5 tabular-nums md:text-[12.5px] md:text-[#64748B]">
-          <Calendar className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-          <span>{dateRange}</span>
-        </div>
-      </div>
-
-      {/* 4. Desktop Status */}
-      <div className="hidden md:flex md:justify-start">
-        <StatusBadge status={batch.status} showDot />
-      </div>
-    </li>
-  );
-}
-
-function CourseGroup({ course, index }: { course: HierarchyCourse; index: number }) {
-  const [expanded, setExpanded] = useState(index === 0);
-  const batchCount = course.batches.length;
-  const panelId = `course-batches-${course.id}`;
-
-  return (
-    <section
-      aria-label={course.name}
-      className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white"
-    >
-      {/* Compact Course Header (always visible, toggles expand/collapse) */}
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-[#FCFCFD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] sm:px-5"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
-            <BookOpen className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h4
-              className="break-words text-[14px] font-semibold leading-5 text-[#142B49]"
-              title={course.name}
-            >
-              {course.name}
-            </h4>
-            {course.code && (
-              <span className="text-[12px] font-normal leading-4 tabular-nums text-[#64748B]">
-                {course.code}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2.5">
-          <span className="inline-flex h-6 items-center rounded-[6px] bg-[#FDF3F0] px-2.5 text-[12px] font-medium tabular-nums text-[#8C4438]">
-            {batchCount} {batchCount === 1 ? "batch" : "batches"}
-          </span>
-          <ChevronDown
-            className={cn(
-              "h-4 w-4 text-[#64748B] transition-transform duration-200 motion-reduce:transition-none",
-              expanded && "rotate-180"
-            )}
-            aria-hidden="true"
-          />
-        </div>
-      </button>
-
-      {/* Smooth expandable batch table */}
-      <div id={panelId} className={styles.accordionBody} data-expanded={expanded}>
-        <div className={styles.accordionInner}>
-          {batchCount > 0 ? (
-            <div className="border-t border-[#E5E7EB]">
-              {/* Column Headers (Desktop / Laptop) */}
-              <div
-                aria-hidden="true"
-                className={cn(
-                  "hidden border-b border-[#E5E7EB] bg-[#F8FAFC] px-4 py-2 text-[12px] font-medium leading-4 text-[#64748B] sm:px-5 md:grid",
-                  TABLE_COLS
-                )}
-              >
-                <span>Batch details</span>
-                <span>Enrolled trainees</span>
-                <span>Duration</span>
-                <span>Status</span>
-              </div>
-
-              <ul className="divide-y divide-[#F1F5F9]">
-                {course.batches.map((batch, batchIdx) => (
-                  <BatchListRow key={batch.id} batch={batch} index={batchIdx} />
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <p className="border-t border-[#E5E7EB] px-4 py-4 text-[12.5px] text-[#64748B] sm:px-5">
-              No batches assigned under this course.
-            </p>
-          )}
-        </div>
-      </div>
-    </section>
-  );
+interface SummaryMetric {
+  label: string;
+  value: number;
+  icon: ComponentType<{ className?: string }>;
+  hint?: string;
 }
 
 export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
-  const summary: Array<{
-    label: string;
-    value: number;
-    icon: ComponentType<{ className?: string }>;
-    hint?: string;
-  }> = [
+  const [rootRef, rootWidth] = useElementWidth<HTMLDivElement>();
+  /** Four-column table rows only when the panel itself is wide enough; otherwise structured stacked records. */
+  const tableRows = rootWidth >= 540;
+  const summary: SummaryMetric[] = [
     { label: "Assigned courses", value: branch.totals.courses, icon: BookOpen },
     { label: "Assigned batches", value: branch.totals.batches, icon: Layers },
     {
       label: "Batch enrolments",
       value: branch.totals.trainees,
       icon: Users,
-      hint: "Total enrolments across these batches. A trainee enrolled in two batches is counted in each; unique trainees are not available here.",
+      hint: "Total enrolments across these batches. A trainee enrolled in multiple batches is counted once per batch.",
     },
   ];
 
-  return (
-    <section
-      aria-labelledby="teaching-assignments-heading"
-      className={cn(styles.sectionFade, "min-w-0 space-y-3")}
-    >
-      {/* Section Header */}
-      <div className="min-w-0">
-        <h3
-          id="teaching-assignments-heading"
-          className="text-[16px] font-semibold leading-[22px] text-[#142B49]"
-        >
-          Teaching assignments
-        </h3>
-        <p className="mt-0.5 text-[12px] font-normal leading-4 text-[#64748B]">
-          {branch.institution.name}
-        </p>
-      </div>
+  const defaultOpenCourses = branch.courses[0]?.id ? [branch.courses[0].id] : [];
 
-      {/* Full-width compact academic summary strip */}
-      <dl className="grid w-full grid-cols-1 divide-y divide-[#E5E7EB] rounded-[8px] border border-[#E5E7EB] bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+  return (
+    <div ref={rootRef} className={cn(styles.sectionFade, "min-w-0 space-y-3")}>
+      {/* Compact horizontal statistics strip */}
+      <dl className="grid w-full grid-cols-3 divide-x divide-[#E5E7EB] rounded-[8px] border border-[#E5E7EB] bg-white">
         {summary.map((item) => {
           const Icon = item.icon;
           const cell = (
             <div
               key={item.label}
               tabIndex={item.hint ? 0 : undefined}
-              className="flex items-center gap-3 px-4 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] sm:px-5"
+              className="flex items-center justify-between gap-2 px-3 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </span>
               <div className="min-w-0">
-                <dd className="text-[19px] font-semibold leading-6 tabular-nums text-[#142B49]">
-                  {item.value}
-                </dd>
-                <dt className="text-[12px] font-normal leading-4 text-[#64748B]">
+                <dt className="text-[12px] font-medium leading-4 text-[#64748B] [overflow-wrap:anywhere]">
                   {item.label}
                 </dt>
+                <dd className="mt-0.5 text-[18px] font-semibold leading-6 tabular-nums text-[#142B49]">
+                  {item.value}
+                </dd>
               </div>
+              <Icon className="hidden h-4 w-4 shrink-0 text-[#94A3B8] min-[420px]:block" aria-hidden="true" />
             </div>
           );
 
@@ -238,18 +75,123 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
         })}
       </dl>
 
-      {/* Course-grouped batch lists */}
+      {/* Course accordion + batch tables */}
       {branch.courses.length > 0 ? (
-        <div className="space-y-3">
-          {branch.courses.map((course, idx) => (
-            <CourseGroup key={course.id} course={course} index={idx} />
-          ))}
-        </div>
+        <Accordion
+          type="multiple"
+          defaultValue={defaultOpenCourses}
+          className="space-y-2.5"
+        >
+          {branch.courses.map((course) => {
+            const batchCount = course.batches.length;
+            return (
+              <AccordionItem
+                key={course.id}
+                value={course.id}
+                className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white last:border-b"
+              >
+                <AccordionTrigger className="rounded-none px-4 py-3 hover:bg-[#F8FAFC] hover:text-[#142B49] max-sm:min-h-11">
+                  <span className="flex min-w-0 items-center justify-between gap-3 pr-2">
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <BookOpen className="h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />
+                      <span className="break-words text-[14px] font-semibold leading-5 text-[#142B49]">
+                        {course.name}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[12px] font-medium tabular-nums text-[#64748B]">
+                      {batchCount} {batchCount === 1 ? "batch" : "batches"}
+                    </span>
+                  </span>
+                </AccordionTrigger>
+
+                <AccordionContent className="border-t border-[#E5E7EB] pb-0 pt-0">
+                  {batchCount > 0 ? (
+                    <div role="table" aria-label={`Batches in ${course.name}`} className="min-w-0">
+                      {tableRows && (
+                        <div
+                          role="row"
+                          className="grid grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] gap-3 border-b border-[#F1F5F9] bg-[#F8FAFC] px-4 py-2 text-[12px] font-medium text-[#64748B]"
+                        >
+                          <span role="columnheader">Batch</span>
+                          <span role="columnheader">Enrolled</span>
+                          <span role="columnheader">Duration</span>
+                          <span role="columnheader">Status</span>
+                        </div>
+                      )}
+                      <div className="divide-y divide-[#F1F5F9]">
+                        {course.batches.map((batch) => {
+                          const start = formatDateOnly(batch.startDate) || batch.startDate;
+                          const end = formatDateOnly(batch.endDate) || batch.endDate;
+                          const dateRange = start && end ? `${start} – ${end}` : start || end || "—";
+                          const nameCell = (
+                            <span role="cell" className="min-w-0 break-words text-[14px] font-medium leading-5 text-[#142B49] [overflow-wrap:anywhere]">
+                              {batch.name}
+                            </span>
+                          );
+                          const enrolledCell = (
+                            <span role="cell" className="inline-flex items-center gap-1.5 text-[13px] tabular-nums text-[#142B49]">
+                              <Users className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                              <span>{batch.enrolled}</span>
+                              {!tableRows && <span className="text-[#64748B]">enrolled</span>}
+                            </span>
+                          );
+                          const durationCell = (
+                            <span role="cell" className="inline-flex min-w-0 items-start gap-1.5 text-[13px] tabular-nums text-[#64748B]">
+                              <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                              <span className="min-w-0 break-words">{dateRange}</span>
+                            </span>
+                          );
+                          const statusCell = (
+                            <span role="cell" className="shrink-0">
+                              <StatusBadge status={batch.status} showDot />
+                            </span>
+                          );
+
+                          return tableRows ? (
+                            <div
+                              key={batch.id}
+                              role="row"
+                              className="grid grid-cols-[minmax(0,38fr)_minmax(0,16fr)_minmax(0,28fr)_minmax(0,18fr)] items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none"
+                            >
+                              {nameCell}
+                              {enrolledCell}
+                              {durationCell}
+                              {statusCell}
+                            </div>
+                          ) : (
+                            <div
+                              key={batch.id}
+                              role="row"
+                              className="space-y-1.5 px-4 py-3 transition-colors duration-150 hover:bg-[#F8FAFC] motion-reduce:transition-none"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                {nameCell}
+                                {statusCell}
+                              </div>
+                              <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+                                {enrolledCell}
+                                {durationCell}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="px-4 py-4 text-[12.5px] text-[#64748B]">
+                      No batches assigned under this course.
+                    </p>
+                  )}
+                </AccordionContent>
+              </AccordionItem>
+            );
+          })}
+        </Accordion>
       ) : (
         <p className="rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-6 text-center text-[13px] text-[#64748B]">
           No teaching assignments recorded for this institution.
         </p>
       )}
-    </section>
+    </div>
   );
 }

@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Download, ExternalLink, Maximize2, Minimize2 } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { StatusBadge, humanize } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
   MaterialViewer,
@@ -15,13 +17,14 @@ import {
   kindOf,
   useMaterialAsset,
 } from "@/features/materials/MaterialViewer";
-import type { Envelope } from "@/features/workspace/api";
+import { mutate, type Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { deduplicatedGet } from "@/services/api/apiClient";
 import { getModule } from "@/services/api/moduleViewerApi";
+import { useAppSelector } from "@/store/hooks";
 import styles from "./MaterialViewer.module.css";
 
 /**
@@ -31,11 +34,17 @@ import styles from "./MaterialViewer.module.css";
  */
 export default function MaterialDetailPage({ materialId }: { materialId: string }) {
   const router = useRouter();
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const canDelete = (authUser?.permissions ?? []).includes("material:delete");
+
   const [material, setMaterial] = useState<Row | null>(null);
   const [moduleTitle, setModuleTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [tick, setTick] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const asset = useMaterialAsset(material);
   usePublishCrumbTitle(materialId, material?.title ? String(material.title) : undefined);
@@ -174,29 +183,32 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
   const canPreviewOpen = asset.previewable;
   const rawTitle = String(material.title ?? "Material");
   const description = material.description ? String(material.description).trim() : "";
+  const canDeleteMaterial = Boolean(
+    canDelete && material.batchId && String(material.uploadedBy ?? "") === currentUserId
+  );
 
   return (
-    <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-4 pb-2 lg:pb-0")}>
+    <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-2.5 pb-2 lg:pb-0")}>
       {/* Compact Page Header */}
-      <div className="flex shrink-0 flex-col gap-2">
+      <div className="flex shrink-0 flex-col gap-1.5">
         {back}
 
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]"
                 aria-hidden="true"
               >
                 <TypeIcon className="h-4 w-4" />
               </span>
-              <h1 className="min-w-0 break-words text-[22px] font-semibold leading-[28px] tracking-[-0.015em] text-[#142B49]">
+              <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">
                 {rawTitle}
               </h1>
               {material.status ? <StatusBadge status={material.status} showDot /> : null}
             </div>
             {description ? (
-              <p className="mt-1 max-w-3xl whitespace-pre-wrap break-words text-[13.5px] font-normal leading-[1.5] text-[#64748B]">
+              <p className="mt-0.5 max-w-3xl line-clamp-2 whitespace-pre-wrap break-words text-[12.5px] font-normal leading-[1.45] text-[#64748B]" title={description}>
                 {description}
               </p>
             ) : null}
@@ -262,13 +274,26 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
                 <span>Download</span>
               </Button>
             )}
+
+            {canDeleteMaterial && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteOpen(true)}
+                className="h-8 gap-1.5 rounded-[6px] border-red-200 px-3 text-[13px] text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Delete</span>
+              </Button>
+            )}
           </div>
         </header>
       </div>
 
       {/* Compact Structured Metadata Strip */}
       {info.length > 0 && (
-        <dl className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-2.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3.5 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-8 lg:gap-y-2">
+        <dl className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-1.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-8 lg:gap-y-1.5">
           {info.map(({ label, value, wide }) => (
             <div
               key={label}
@@ -277,9 +302,9 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
                 wide ? "lg:min-w-[140px] lg:flex-[1.25_1_0%]" : "lg:min-w-[84px] lg:flex-[0.65_0_auto]"
               )}
             >
-              <dt className="text-[12px] font-normal leading-4 text-[#64748B]">{label}</dt>
+              <dt className="text-[11.5px] font-normal leading-4 text-[#64748B]">{label}</dt>
               <dd
-                className="mt-0.5 break-words text-[13.5px] font-medium leading-5 text-[#142B49]"
+                className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]"
                 title={value}
               >
                 {value}
@@ -292,11 +317,37 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
       {/* Full-Remaining-Height Document Reading Workspace */}
       <section
         aria-label={rawTitle}
-        className="flex min-h-[460px] min-w-0 flex-1 flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white lg:min-h-0"
+        className="flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white"
         data-kind={kind}
       >
         <MaterialViewer material={material} asset={asset} hideTitle hideHeaderActions />
       </section>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={(next) => {
+          if (!next) setDeleteOpen(false);
+        }}
+        title="Delete material"
+        description={`Delete ${rawTitle}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={deleting}
+        onConfirm={async () => {
+          if (deleting) return;
+          setDeleting(true);
+          try {
+            await mutate("delete", `/materials/${encodeURIComponent(materialId)}`);
+            toast.success("Material deleted.");
+            setDeleteOpen(false);
+            router.replace("/trainer/content/documents");
+          } catch (cause) {
+            toast.error(apiErrorMessage(cause, "Could not delete material."));
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

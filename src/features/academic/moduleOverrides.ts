@@ -10,6 +10,9 @@ import type { Row } from "@/features/workspace/resources";
 export interface BatchRef {
   batchId: string;
   batchName: string;
+  /** Filled for batches the trainer can see (GET /batches); lets two same-named batches in different institutions be told apart. */
+  institutionId?: string;
+  institutionName?: string;
 }
 
 export const SHARED_TOOLTIP = "Shared curriculum — your changes apply only to the batches you choose";

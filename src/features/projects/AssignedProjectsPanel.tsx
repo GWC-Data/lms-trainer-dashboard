@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowRight, ClipboardList, Lock, LockOpen, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data/DataTable";
@@ -56,7 +58,8 @@ export function DeadlineCell({ deadline, status }: { deadline: string; status: A
 }
 
 /** "Assigned projects" tab: what the trainer asked batches to build, with progress. Create / edit / close / delete. */
-export function AssignedProjectsPanel() {
+export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
+  const router = useRouter();
   const scope = useBatchScope();
   const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
   const userId = useAppSelector((state) => state.auth.user?.id);
@@ -237,6 +240,32 @@ export function AssignedProjectsPanel() {
       ),
     },
     {
+      key: "evaluated",
+      header: "Evaluated",
+      align: "center",
+      headerClass: "[&_.ag-header-cell-label]:justify-center",
+      minWidth: 105,
+      maxWidth: 130,
+      flex: 0.65,
+      cell: (r) =>
+        r.maxMarks == null ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-[13px] text-[#64748B]">—</span>
+            </TooltipTrigger>
+            <TooltipContent>Not graded</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Link
+            href={`${assignmentHref(r.id)}#marks`}
+            onClick={(event) => event.stopPropagation()}
+            className="whitespace-nowrap text-[13px] tabular-nums text-[#142B49] hover:text-[#8C4438]"
+          >
+            {r.counts.evaluated ?? 0} / {r.counts.assignedTrainees}
+          </Link>
+        ),
+    },
+    {
       key: "status",
       header: "Status",
       minWidth: 100,
@@ -267,36 +296,39 @@ export function AssignedProjectsPanel() {
   );
 
   const toolbar = (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:items-center lg:gap-2.5">
-      <div className="col-span-3 min-w-0 sm:col-span-4 lg:w-[215px] lg:shrink-0 xl:w-[240px]">
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-3 xl:flex-nowrap">
+      <div className="col-span-3 min-w-0 sm:col-span-4 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="asg-search" className="sr-only">
           Search assigned projects
         </label>
-        <Input id="asg-search" type="search" placeholder="Search by title" className="h-9 rounded-[6px] text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+        <Input id="asg-search" type="search" placeholder="Search by title" className="h-11 rounded-[6px] text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
       </div>
 
       <ScopeFilters scope={scope} />
 
-      <div className="col-span-3 min-w-0 sm:col-span-2 lg:flex-[0.8]">
-        <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => setStatus(v as AssignmentStatus | "")} placeholder="All statuses" options={STATUS_OPTIONS} />
-      </div>
+      <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0 lg:gap-3">
+        <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
+          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => setStatus(v as AssignmentStatus | "")} placeholder="All statuses" options={STATUS_OPTIONS} />
+        </div>
 
-      <div className="justify-self-end lg:shrink-0">
+        <div className="shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button type="button" variant="outline" size="icon" className="h-9 w-9 shrink-0 rounded-[6px]" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assigned projects">
+            <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-[6px]" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assigned projects">
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Refresh</TooltipContent>
         </Tooltip>
+        </div>
       </div>
     </div>
   );
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex justify-end">
+      {actionsSlot
+        ? createPortal(
         <Button
           type="button"
           onClick={() => {
@@ -304,15 +336,24 @@ export function AssignedProjectsPanel() {
             setFormOpen(true);
           }}
           disabled={scopeReady && institutions.length === 0}
-          className="max-sm:w-full"
+          className="h-9 rounded-[6px] px-3.5 text-[13px]"
         >
           <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
           Assign project
         </Button>
-      </div>
+,
+        actionsSlot
+      )
+        : null}
 
       <DataTable<ProjectAssignment>
         caption="Assigned projects"
+        // Whole-row click opens the project's detail page; the edit / close / delete buttons do not navigate. Ctrl/Cmd+click: new tab.
+        onRowClick={(row, event) => {
+          const href = `/trainer/projects/assignments/${encodeURIComponent(row.id)}`;
+          if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+          else router.push(href);
+        }}
         columns={columns}
         rows={rows}
         rowKey={(r) => r.id}

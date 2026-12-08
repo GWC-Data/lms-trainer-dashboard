@@ -16,6 +16,7 @@ export interface Column<T = Row> {
   minWidth?: number;
   maxWidth?: number;
   flex?: number;
+  pinned?: "left" | "right";
   tooltipValue?: (row: T) => string | undefined;
 }
 
@@ -39,6 +40,7 @@ export interface DataTableProps<T = Row> {
   actionsMinWidth?: number;
   actionsMaxWidth?: number;
   actionsHeaderClass?: string;
+  actionsPinned?: boolean;
   rowHeight?: number;
   page: number;
   totalPages: number;
@@ -51,6 +53,8 @@ export interface DataTableProps<T = Row> {
   thClassName?: string;
   rowClassName?: string;
   footerClassName?: string;
+  /** Whole-row click (links, buttons and inputs inside the row keep their own behaviour). */
+  onRowClick?: (row: T, event?: MouseEvent | KeyboardEvent) => void;
 }
 
 const COMPACT_KEYS = new Set(["status", "type", "sequence", "attemptNumber", "marked", "present", "questions", "marks", "submissions", "percentage", "attendancePct", "overallProgressPct", "scorePct"]);
@@ -60,6 +64,10 @@ function withColumnDefaults<T>(col: Column<T>): SharedGridColumn<T> {
   const isRight = col.align === "right";
   const isCompact = isRight || COMPACT_KEYS.has(col.key);
   const isWide = WIDE_KEYS.has(col.key);
+
+  if (col.width !== undefined) {
+    return col;
+  }
 
   return {
     ...col,
@@ -92,6 +100,7 @@ export function DataTable<T = Row>({
   actionsMinWidth,
   actionsMaxWidth,
   actionsHeaderClass,
+  actionsPinned,
   rowHeight = 48,
   page,
   totalPages,
@@ -101,6 +110,7 @@ export function DataTable<T = Row>({
   onPageSize,
   containerClassName,
   footerClassName,
+  onRowClick,
 }: DataTableProps<T>) {
   const gridColumns = React.useMemo(
     () => columns.map((col) => withColumnDefaults(col)),
@@ -128,6 +138,7 @@ export function DataTable<T = Row>({
       actionsMinWidth={actionsMinWidth}
       actionsMaxWidth={actionsMaxWidth}
       actionsHeaderClass={actionsHeaderClass}
+      actionsPinned={actionsPinned}
       page={page}
       totalPages={totalPages}
       totalRecords={totalRecords}
@@ -136,6 +147,7 @@ export function DataTable<T = Row>({
       onPageSize={onPageSize}
       containerClassName={containerClassName}
       footerClassName={footerClassName}
+      onRowClick={onRowClick}
     />
   );
 }

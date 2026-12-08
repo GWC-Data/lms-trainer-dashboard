@@ -1,51 +1,32 @@
 "use client";
 
 import { MarkdownText } from "./MarkdownText";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Download, Lock, LockOpen, Pencil, SearchX, Users } from "lucide-react";
+import { ArrowLeft, Lock, LockOpen, Pencil } from "lucide-react";
 import { toast } from "sonner";
-import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
-import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { downloadAuthenticatedFile } from "@/features/workspace/api";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import {
-  assignmentSubmittedCount,
   ASSIGNMENTS_UNAVAILABLE_MESSAGE,
   getProjectAssignment,
-  marksLabel,
   isAssignmentsUnavailable,
-  projectFilePath,
   projectStatusCode,
   setProjectAssignmentStatus,
-  type AssignmentTrainee,
-  type AssignmentTraineeStatus,
   type ProjectAssignmentDetail,
 } from "@/services/api/projectsApi";
 import { AssignmentFormDialog } from "./AssignmentFormDialog";
-import { ProjectEvaluationDialog } from "./ProjectEvaluationDialog";
 import { DeadlineCell } from "./AssignedProjectsPanel";
-import { formatSubmittedAt } from "./format";
+import { ProjectMarksRegisterCard } from "./ProjectMarksRegister";
 
 const BACK = "/trainer/projects";
-const ALL = "";
-const STATUS_FILTER = [
-  { value: ALL, label: "All statuses" },
-  { value: "SUBMITTED", label: "Submitted" },
-  { value: "LATE", label: "Late" },
-  { value: "PENDING", label: "Pending" },
-];
 
 /**
- * /trainer/projects/assignments/[assignmentId]: the brief (plain text, line breaks kept), the batches and a per-trainee
- * table with Submitted / Late / Pending. Opening or downloading a submission reuses the existing project viewer and the
- * scoped file endpoint. Only the trainee list is refetched when its filters change.
+ * /trainer/projects/assignments/[assignmentId]: project brief, assigned batches, counts and the inline Marks register.
  */
 export default function ProjectAssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
   const [detail, setDetail] = useState<ProjectAssignmentDetail | null>(null);
@@ -53,16 +34,14 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
   const [error, setError] = useState<{ message: string; notFound: boolean; unavailable?: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
+  // ?edit=1 (the "Edit project to set max marks" links) opens the edit dialog once the page has loaded.
+  const editRequested = useRef(false);
+  useEffect(() => {
+    if (!detail || editRequested.current || typeof window === "undefined") return;
+    editRequested.current = true;
+    if (new URLSearchParams(window.location.search).get("edit") === "1") setEditOpen(true);
+  }, [detail]);
   const [statusBusy, setStatusBusy] = useState(false);
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [grading, setGrading] = useState<AssignmentTrainee | null>(null);
-
-  const [batchFilter, setBatchFilter] = useState(ALL);
-  const [statusFilter, setStatusFilter] = useState<AssignmentTraineeStatus | "">(ALL);
-  const [size, setSize] = useState(10);
-  const [pageState, setPageState] = useState({ key: "", page: 1 });
-  const filterKey = `${batchFilter}|${statusFilter}|${size}`;
-  const page = pageState.key === filterKey ? pageState.page : 1;
 
   usePublishCrumbTitle(assignmentId, detail?.title);
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
@@ -91,16 +70,6 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     return () => controller.abort();
   }, [assignmentId, tick]);
 
-  const trainees = useMemo(
-    () =>
-      (detail?.trainees ?? []).filter(
-        (t) => (!batchFilter || t.batchId === batchFilter) && (!statusFilter || t.status === statusFilter)
-      ),
-    [detail, batchFilter, statusFilter]
-  );
-  const totalPages = Math.max(Math.ceil(trainees.length / size), 1);
-  const pageRows = trainees.slice((Math.min(page, totalPages) - 1) * size, Math.min(page, totalPages) * size);
-
   const toggleStatus = useCallback(async () => {
     if (!detail || statusBusy) return;
     setStatusBusy(true);
@@ -115,18 +84,6 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
       setStatusBusy(false);
     }
   }, [detail, statusBusy]);
-
-  const download = async (t: AssignmentTrainee) => {
-    if (!t.submissionId || downloading) return;
-    setDownloading(t.submissionId);
-    try {
-      await downloadAuthenticatedFile(projectFilePath(t.submissionId, true), t.fileName ?? "project");
-    } catch (cause) {
-      toast.error(apiErrorMessage(cause, "The document could not be downloaded."));
-    } finally {
-      setDownloading(null);
-    }
-  };
 
   const backLink = (
     <Link
@@ -173,71 +130,8 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     { label: "Assigned", value: counts.assignedTrainees, tone: "text-[#142B49]" },
     { label: "Submitted", value: counts.submitted, tone: "text-emerald-700" },
     { label: "Late", value: counts.late, tone: "text-amber-700" },
-    { label: "Pending", value: counts.pending, tone: "text-[#64748B]" },
-    ...(detail.maxMarks ? [{ label: "Marked", value: counts.evaluated ?? 0, tone: "text-[#142B49]" }] : []),
-  ];
-
-  const columns: Column<AssignmentTrainee>[] = [
-    {
-      key: "traineeName",
-      header: "Trainee",
-      minWidth: 170,
-      flex: 1.3,
-      tooltipValue: (r) => [r.traineeName, r.registrationNumber].filter(Boolean).join(" · "),
-      cell: (r) => (
-        <div className="min-w-0 leading-tight">
-          <p className="truncate text-[13px] font-medium text-[#142B49]">{r.traineeName || "—"}</p>
-          {r.registrationNumber && <p className="mt-[3px] truncate text-[12px] tabular-nums text-[#64748B]">{r.registrationNumber}</p>}
-        </div>
-      ),
-    },
-    {
-      key: "batchName",
-      header: "Batch",
-      minWidth: 130,
-      flex: 1,
-      tooltipValue: (r) => r.batchName,
-      cell: (r) => <span className="block truncate text-[13px] text-[#142B49]">{r.batchName}</span>,
-    },
-    {
-      key: "status",
-      header: "Status",
-      minWidth: 100,
-      flex: 0.7,
-      cell: (r) => <StatusBadge status={r.status} />,
-    },
-    ...(detail.maxMarks
-      ? [
-          {
-            key: "marks",
-            header: `Marks (max ${detail.maxMarks})`,
-            minWidth: 130,
-            flex: 0.9,
-            cell: (r: AssignmentTrainee) =>
-              r.submissionId ? (
-                <button
-                  type="button"
-                  onClick={() => setGrading(r)}
-                  aria-label={`${r.marks === null || r.marks === undefined ? "Add marks for" : "Edit marks for"} ${r.traineeName ?? "trainee"}`}
-                  className={`min-h-8 rounded-[6px] px-2 text-left text-[13px] tabular-nums underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] ${
-                    r.marks === null || r.marks === undefined ? "text-[#8C4438]" : "font-medium text-[#142B49]"
-                  }`}
-                >
-                  {marksLabel(r.marks, detail.maxMarks)}
-                </button>
-              ) : (
-                <span className="text-[13px] text-[#64748B]">—</span>
-              ),
-          } satisfies Column<AssignmentTrainee>,
-        ]
-      : []),
-    {
-      key: "submittedAt",
-      header: "Submitted on",
-      minWidth: 150,
-      flex: 1,
-      cell: (r) => <span className="whitespace-nowrap text-[13px] tabular-nums text-[#64748B]">{r.submittedAt ? formatSubmittedAt(r.submittedAt) : "—"}</span>,
-    },
+    { label: "Not submitted", value: counts.pending, tone: "text-[#64748B]" },
+    { label: "Evaluated", value: counts.evaluated ?? 0, tone: "text-[#142B49]" },
   ];
 
   const metaItems: Array<{ label: string; value: React.ReactNode }> = [
@@ -287,7 +181,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
         </div>
       </section>
 
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Submission summary">
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5" aria-label="Submission summary">
         {stats.map((s) => (
           <div key={s.label} className="rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
             <dt className="text-[12px] leading-4 text-[#64748B]">{s.label}</dt>
@@ -296,95 +190,8 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
         ))}
       </dl>
 
-      <DataTable<AssignmentTrainee>
-        caption="Trainee submissions"
-        columns={columns}
-        rows={pageRows}
-        rowKey={(r) => r.enrollmentId}
-        rowHeight={56}
-        toolbar={
-          <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:gap-2.5">
-            <div className="min-w-0 sm:w-[220px]">
-              <DropdownSelect
-                aria-label="Batch filter"
-                className="h-9 rounded-[6px] text-[13px]"
-                value={batchFilter}
-                onValueChange={setBatchFilter}
-                placeholder="All batches"
-                options={[{ value: ALL, label: "All batches" }, ...detail.batches.map((b) => ({ value: b.id, label: b.name }))]}
-              />
-            </div>
-            <div className="min-w-0 sm:w-[180px]">
-              <DropdownSelect aria-label="Status filter" className="h-9 rounded-[6px] text-[13px]" value={statusFilter} onValueChange={(v) => setStatusFilter(v as AssignmentTraineeStatus | "")} placeholder="All statuses" options={STATUS_FILTER} />
-            </div>
-            <p className="col-span-2 text-[12.5px] text-[#64748B] sm:ml-auto">
-              <Users className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" />
-              {assignmentSubmittedCount(counts)} of {counts.assignedTrainees} submitted
-            </p>
-          </div>
-        }
-        loading={false}
-        emptyTitle={batchFilter || statusFilter ? "No matching trainees" : "No trainees in these batches"}
-        emptyHint={batchFilter || statusFilter ? "Try clearing the filters." : "Trainees appear here once they are enrolled in the assigned batches."}
-        emptyIcon={SearchX}
-        emptyAction={
-          batchFilter || statusFilter ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => { setBatchFilter(ALL); setStatusFilter(ALL); }}>
-              Clear filters
-            </Button>
-          ) : undefined
-        }
-        actionsWidth={170}
-        actionsMinWidth={150}
-        actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
-        actions={(r) =>
-          r.submissionId ? (
-            <div className="flex items-center justify-end gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 rounded-[6px] text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#142B49]"
-                    aria-label={`Download ${r.fileName ?? "submission"}`}
-                    disabled={downloading === r.submissionId}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void download(r);
-                    }}
-                  >
-                    <Download className="h-4 w-4" aria-hidden="true" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Download</TooltipContent>
-              </Tooltip>
-              <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
-                <Link href={`/trainer/projects/${encodeURIComponent(r.submissionId)}`} aria-label={`View submission by ${r.traineeName ?? "trainee"}`}>
-                  <span>View</span>
-                  <ArrowRight className="ml-1 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
-                </Link>
-              </Button>
-            </div>
-          ) : null
-        }
-        page={Math.min(page, totalPages)}
-        totalPages={totalPages}
-        totalRecords={trainees.length}
-        onPage={(next) => setPageState({ key: filterKey, page: next })}
-        pageSize={size}
-        onPageSize={setSize}
-      />
+      <ProjectMarksRegisterCard assignmentId={detail.id} onChanged={() => setTick((n) => n + 1)} />
 
-      {detail.maxMarks ? (
-        <ProjectEvaluationDialog
-          open={Boolean(grading)}
-          onOpenChange={(next) => { if (!next) setGrading(null); }}
-          assignmentId={detail.id}
-          maxMarks={detail.maxMarks}
-          trainee={grading}
-          onSaved={() => setTick((n) => n + 1)}
-        />
-      ) : null}
       <AssignmentFormDialog open={editOpen} onOpenChange={setEditOpen} assignment={detail} onSaved={() => setTick((n) => n + 1)} />
     </div>
   );

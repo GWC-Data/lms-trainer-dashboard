@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useAppSelector } from "@/store/hooks";
 import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
 import { TrainerPortalBackground } from "@/components/layouts/TrainerPortalBackground";
 import { PageLoader } from "@/components/ui/PageLoader";
+import { SessionLoader } from "@/components/ui/SessionLoader";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UnauthorizedState } from "@/components/common/UnauthorizedState";
 
@@ -15,8 +15,7 @@ export default function TrainerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const router = useRouter();
-  const { user, status, isBootstrapping } = useAppSelector((state) => state.auth);
+  const { user, status, isBootstrapping, isLoggingOut } = useAppSelector((state) => state.auth);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -24,18 +23,22 @@ export default function TrainerLayout({
   }, []);
 
   useEffect(() => {
-    if (!isBootstrapping && status === "UNAUTHENTICATED") {
-      router.replace("/login");
+    if (!isBootstrapping && !isLoggingOut && status === "UNAUTHENTICATED") {
+      window.location.replace("/login");
     }
-  }, [status, isBootstrapping, router]);
+  }, [status, isBootstrapping, isLoggingOut]);
 
 
 
   if (!mounted || isBootstrapping) {
-    return <PageLoader label="Preparing your workspace..." />;
+    return <SessionLoader label="Preparing your workspace..." />;
   }
 
-  if (status === "UNAUTHENTICATED" || !user) {
+  if (!user) {
+    return isLoggingOut ? null : <PageLoader label="Redirecting to secure login..." />;
+  }
+
+  if (!isLoggingOut && status === "UNAUTHENTICATED") {
     return <PageLoader label="Redirecting to secure login..." />;
   }
 

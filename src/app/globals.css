@@ -182,6 +182,34 @@ html {
   line-height: 1.4;
 }
 
+/* Suppress AG Grid cell focus boxes on mouse click; keyboard navigation highlights the whole row instead. */
+.ag-trainer-grid .ag-ltr .ag-cell-focus:not(.ag-cell-range-selected):focus-within,
+.ag-trainer-grid .ag-rtl .ag-cell-focus:not(.ag-cell-range-selected):focus-within,
+.ag-trainer-grid .ag-cell-focus,
+.ag-trainer-grid .ag-cell:focus,
+.ag-trainer-grid .ag-cell:focus-within,
+.ag-trainer-grid .ag-cell-range-single-cell {
+  border-color: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.ag-trainer-grid .ag-row:has(.ag-cell:focus-visible) {
+  background-color: #fdf3f0 !important;
+  box-shadow:
+    inset 3px 0 0 #de896a,
+    inset 0 1px 0 rgba(222, 137, 106, 0.35),
+    inset 0 -1px 0 rgba(222, 137, 106, 0.35);
+}
+
+/* Frozen columns: a single hairline separator instead of a cast shadow. */
+.ag-trainer-grid .ag-pinned-left-header,
+.ag-trainer-grid .ag-pinned-left-cols-container,
+.ag-trainer-grid .ag-pinned-right-header,
+.ag-trainer-grid .ag-pinned-right-cols-container {
+  box-shadow: none !important;
+}
+
 .ag-trainer-grid .ag-cell-wrapper {
   width: 100%;
 }
@@ -197,6 +225,34 @@ html {
 
 .ag-trainer-grid .ag-layout-auto-height .ag-grid-scrolling-rows {
   min-height: 0;
+}
+
+/* Hide visible horizontal scrollbar track while keeping touch, trackpad, Shift+wheel & header sync active */
+.ag-trainer-grid .ag-grid-viewport {
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.ag-trainer-grid .ag-grid-viewport::-webkit-scrollbar {
+  display: none !important;
+}
+
+.ag-trainer-grid .ag-body-horizontal-scroll,
+.ag-trainer-grid .ag-body-horizontal-scroll-viewport {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.ag-trainer-grid .ag-body-horizontal-scroll::-webkit-scrollbar,
+.ag-trainer-grid .ag-body-horizontal-scroll-viewport::-webkit-scrollbar {
+  display: none !important;
 }
 
 @keyframes nf-fade-up {
@@ -299,5 +355,308 @@ html {
 
   .loader-bar-slide {
     transform: translateX(68%);
+  }
+}
+
+/* Form motion: short, ease-out, transform/opacity only. */
+@keyframes form-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes form-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes form-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes form-menu {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.form-enter {
+  animation: form-rise 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.form-reveal {
+  animation: form-fade 180ms ease-out backwards;
+}
+
+.form-pop {
+  animation: form-pop 120ms ease-out backwards;
+}
+
+.form-menu {
+  animation: form-menu 140ms ease-out backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-enter,
+  .form-reveal,
+  .form-pop,
+  .form-menu {
+    animation: none;
+  }
+}
+
+
+/* Calendar navigation: short directional slide / crossfade on the calendar body only. */
+@keyframes cal-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes cal-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.cal-next {
+  animation: cal-slide-next 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.cal-prev {
+  animation: cal-slide-prev 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.cal-fade {
+  animation: form-fade 180ms ease-out backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cal-next,
+  .cal-prev,
+  .cal-fade {
+    animation: none;
+  }
+}
+
+
+/* Academic record tabs: short crossfade of the panel content (no layout movement). */
+.tab-fade {
+  animation: form-fade 180ms ease-out backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-fade {
+    animation: none;
+  }
+}
+
+/* Orbital PageLoader: defined in globals.css so layout does not depend on per-route CSS modules. */
+@keyframes pl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pl-spin-rev {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes pl-float {
+  0%,
+  100% {
+    transform: translate3d(0, -2px, 0);
+  }
+  50% {
+    transform: translate3d(0, 3px, 0);
+  }
+}
+
+@keyframes pl-breathe {
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes pl-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes pl-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pl-bg-drift {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.pl-ring-inner {
+  animation: pl-spin-rev 6s linear infinite;
+}
+
+.pl-ring-inner::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 9999px;
+  background: #de896a;
+  opacity: 0.8;
+}
+
+.pl-particle {
+  animation: pl-spin 3s linear infinite;
+  background: conic-gradient(from 0deg, rgba(222, 137, 106, 0) 0deg 285deg, rgba(222, 137, 106, 0.55) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+}
+
+.pl-particle-dot {
+  animation: pl-spin 3s linear infinite;
+}
+
+.pl-particle-dot::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 9999px;
+  background: #de896a;
+  box-shadow: 0 0 8px 2px rgba(222, 137, 106, 0.45);
+}
+
+.pl-outer-spin {
+  animation: pl-spin 10s linear infinite;
+}
+
+.pl-upright {
+  animation: pl-spin-rev 10s linear infinite;
+}
+
+.pl-float {
+  animation: pl-float 4s ease-in-out infinite;
+}
+
+.pl-delay-0 {
+  animation-delay: 0s;
+}
+
+.pl-delay-1 {
+  animation-delay: -1s;
+}
+
+.pl-delay-2 {
+  animation-delay: -2s;
+}
+
+.pl-delay-3 {
+  animation-delay: -3s;
+}
+
+.pl-glow {
+  background: radial-gradient(circle, rgba(222, 137, 106, 0.38) 0%, rgba(222, 137, 106, 0) 70%);
+  animation: pl-breathe 2.5s ease-in-out infinite;
+}
+
+.pl-ripple {
+  opacity: 0;
+  animation: pl-ripple 3s ease-out infinite;
+}
+
+.pl-ripple-delay {
+  animation-delay: 1.5s;
+}
+
+.pl-enter {
+  animation: pl-enter 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pl-bg-drift {
+  animation: pl-bg-drift 10s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-ring-inner,
+  .pl-particle,
+  .pl-particle-dot,
+  .pl-outer-spin,
+  .pl-upright,
+  .pl-float,
+  .pl-glow,
+  .pl-ripple,
+  .pl-enter,
+  .pl-bg-drift {
+    animation: none;
+  }
+
+  .pl-ripple,
+  .pl-particle,
+  .pl-particle-dot {
+    display: none;
   }
 }

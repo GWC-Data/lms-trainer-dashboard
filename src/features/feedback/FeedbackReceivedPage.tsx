@@ -1,23 +1,23 @@
 "use client";
 
-import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
+  Building2,
   MessageSquareHeart,
   MessageSquareText,
   RefreshCw,
-  ShieldCheck,
   Star,
+  Users,
   X,
 } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Pagination } from "@/components/ui/Pagination";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { listAll } from "@/features/workspace/api";
 import { parseApiError } from "@/lib/apiErrors";
+import { isBatchCompleted } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
 import {
   FEEDBACK_CATEGORIES,
@@ -78,7 +78,8 @@ const RATING_WORD: Record<number, string> = {
 
 interface FilterOptions {
   courses: [string, string][];
-  batches: { id: string; name: string; courseId: string }[];
+  batches: { id: string; name: string; courseId: string; institutionId?: string }[];
+  institutions: [string, string][];
 }
 
 type State =
@@ -94,7 +95,7 @@ type SummaryState =
       available: boolean;
       summary: TrainerFeedbackSummary | null;
       completedCourses: [string, string][];
-      completedBatches: { id: string; name: string; courseId: string }[];
+      completedBatches: { id: string; name: string; courseId: string; institutionId?: string }[];
     };
 
 export default function FeedbackReceivedPage() {
@@ -103,7 +104,11 @@ export default function FeedbackReceivedPage() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: "loading" });
   const [tick, setTick] = useState(0);
-  const [options, setOptions] = useState<FilterOptions>({ courses: [], batches: [] });
+  const [options, setOptions] = useState<FilterOptions>({ courses: [], batches: [], institutions: [] });
+  // The first (page-wide) summary request reads the current institution without depending on it, so changing the
+  // institution refreshes only the rating summary (below) and never blanks the page.
+  const institutionRef = useRef<string | undefined>(undefined);
+  institutionRef.current = filters.institutionId;
   const [fallbackTotal, setFallbackTotal] = useState<number | null>(null);
 
   const filtered = Object.values(filters).some(Boolean);
@@ -112,22 +117,25 @@ export default function FeedbackReceivedPage() {
     const controller = new AbortController();
     setSummaryState({ status: "loading" });
     Promise.all([
-      getTrainerFeedbackSummary(controller.signal),
+      getTrainerFeedbackSummary(controller.signal, institutionRef.current),
       listAll("/batches").catch(() => []),
     ])
       .then(([summaryResult, batchRows]) => {
         if (controller.signal.aborted) return;
         const coursesMap = new Map<string, string>();
-        const batchesMap = new Map<string, { id: string; name: string; courseId: string }>();
+        const batchesMap = new Map<string, { id: string; name: string; courseId: string; institutionId?: string }>();
+        const institutionsMap = new Map<string, string>();
 
         batchRows.forEach((row) => {
-          if (String(row.status ?? "").toUpperCase() !== "COMPLETED") return;
+          if (!isBatchCompleted(row)) return;
           const batchId = row.id ? String(row.id) : "";
           const courseId = row.courseId ? String(row.courseId) : "";
           const courseName = row.courseName ? String(row.courseName) : "Course";
           const batchName = row.name ? String(row.name) : "Batch";
           if (courseId) coursesMap.set(courseId, courseName);
-          if (batchId) batchesMap.set(batchId, { id: batchId, name: batchName, courseId });
+          const institutionId = row.institutionId ? String(row.institutionId) : undefined;
+          if (institutionId) institutionsMap.set(institutionId, row.institutionName ? String(row.institutionName) : "Institution");
+          if (batchId) batchesMap.set(batchId, { id: batchId, name: batchName, courseId, institutionId });
         });
 
         const completedCourses = [...coursesMap.entries()].sort((a, b) => a[1].localeCompare(b[1]));
@@ -137,9 +145,11 @@ export default function FeedbackReceivedPage() {
           const mergedCourses = new Map([...prev.courses, ...completedCourses]);
           const mergedBatches = new Map(prev.batches.map((b) => [b.id, b]));
           completedBatches.forEach((b) => mergedBatches.set(b.id, b));
+          const mergedInstitutions = new Map([...prev.institutions, ...institutionsMap]);
           return {
             courses: [...mergedCourses.entries()].sort((a, b) => a[1].localeCompare(b[1])),
             batches: [...mergedBatches.values()].sort((a, b) => a.name.localeCompare(b.name)),
+            institutions: [...mergedInstitutions.entries()].sort((a, b) => a[1].localeCompare(b[1])),
           };
         });
 
@@ -182,14 +192,17 @@ export default function FeedbackReceivedPage() {
           setFallbackTotal(result.totalRecords);
 
           const coursesMap = new Map<string, string>();
-          const batchesMap = new Map<string, { id: string; name: string; courseId: string }>();
+          const batchesMap = new Map<string, { id: string; name: string; courseId: string; institutionId?: string }>();
+          const institutionsMap = new Map<string, string>();
           result.items.forEach((item) => {
             if (item.courseId) coursesMap.set(item.courseId, item.courseName ?? "Course");
+            if (item.institutionId) institutionsMap.set(item.institutionId, item.institutionName ?? "Institution");
             if (item.batchId) {
               batchesMap.set(item.batchId, {
                 id: item.batchId,
                 name: item.batchName ?? "Batch",
                 courseId: item.courseId ?? "",
+                institutionId: item.institutionId ?? undefined,
               });
             }
           });
@@ -197,9 +210,11 @@ export default function FeedbackReceivedPage() {
             const mergedCourses = new Map([...prev.courses, ...coursesMap]);
             const mergedBatches = new Map(prev.batches.map((b) => [b.id, b]));
             batchesMap.forEach((v, k) => mergedBatches.set(k, v));
+            const mergedInstitutions = new Map([...prev.institutions, ...institutionsMap]);
             return {
               courses: [...mergedCourses.entries()].sort((a, b) => a[1].localeCompare(b[1])),
               batches: [...mergedBatches.values()].sort((a, b) => a.name.localeCompare(b.name)),
+              institutions: [...mergedInstitutions.entries()].sort((a, b) => a[1].localeCompare(b[1])),
             };
           });
         }
@@ -214,15 +229,48 @@ export default function FeedbackReceivedPage() {
     return () => controller.abort();
   }, [filters, page, tick]);
 
+  // Course and batch choices narrow to the chosen institution (all of them when "All institutions").
+  const institutionBatches = useMemo(
+    () => (filters.institutionId ? options.batches.filter((b) => b.institutionId === filters.institutionId) : options.batches),
+    [options.batches, filters.institutionId]
+  );
+  const visibleCourses = useMemo(() => {
+    if (!filters.institutionId) return options.courses;
+    const ids = new Set(institutionBatches.map((b) => b.courseId));
+    return options.courses.filter(([id]) => ids.has(id));
+  }, [options.courses, institutionBatches, filters.institutionId]);
   const visibleBatches = useMemo(() => {
-    if (!filters.courseId) return options.batches;
-    return options.batches.filter((b) => b.courseId === filters.courseId);
-  }, [options.batches, filters.courseId]);
+    if (!filters.courseId) return institutionBatches;
+    return institutionBatches.filter((b) => b.courseId === filters.courseId);
+  }, [institutionBatches, filters.courseId]);
+
+  // Ratings follow the institution filter. Skipped on the first run: the page-wide request above already used it.
+  const summaryFirstRun = useRef(true);
+  useEffect(() => {
+    if (summaryFirstRun.current) {
+      summaryFirstRun.current = false;
+      return;
+    }
+    const controller = new AbortController();
+    getTrainerFeedbackSummary(controller.signal, filters.institutionId)
+      .then((summaryResult) => {
+        if (controller.signal.aborted || !summaryResult?.available) return;
+        setSummaryState((prev) => (prev.status === "ready" ? { ...prev, summary: summaryResult.summary } : prev));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [filters.institutionId]);
 
   const setFilter = (key: keyof ReceivedFeedbackFilters, value: string) => {
     setPage(1);
     setFilters((prev) => {
       const next: ReceivedFeedbackFilters = { ...prev, [key]: value || undefined };
+      if (key === "institutionId") {
+        // A course / batch of another institution no longer applies.
+        const keep = (batch: FilterOptions["batches"][number]) => !value || batch.institutionId === value;
+        if (prev.batchId && !options.batches.some((b) => b.id === prev.batchId && keep(b))) next.batchId = undefined;
+        if (prev.courseId && !options.batches.some((b) => b.courseId === prev.courseId && keep(b))) next.courseId = undefined;
+      }
       if (
         key === "courseId" &&
         prev.batchId &&
@@ -265,48 +313,78 @@ export default function FeedbackReceivedPage() {
     (result && !result.available) ||
     (summaryState.status === "ready" && !summaryState.available);
 
+  const activeFilterCount = [filters.institutionId, filters.courseId, filters.batchId, filters.category, filters.rating].filter(Boolean).length;
+  const multiInstitution = options.institutions.length > 1;
+  const selectCls = "h-11 w-full rounded-[6px] text-[14px]";
+  const slot = (w: string) => `w-full sm:shrink-0 xl:shrink xl:min-w-[130px] ${w}`;
+
   return (
-    <div className="flex flex-col gap-3.5 lg:min-h-0 lg:flex-1">
+    <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
       {initialLoading ? (
-        <div role="status" aria-label="Loading feedback" className="space-y-4">
-          <Skeleton className="h-40 w-full rounded-[8px]" />
-          <Skeleton className="h-14 w-full rounded-[8px]" />
-          <Skeleton className="h-28 w-full rounded-[8px]" />
+        <div role="status" aria-label="Loading feedback" className="space-y-3">
+          <Skeleton className="h-[60px] w-full rounded-[8px]" />
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="space-y-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
+              <div className="flex items-center gap-2.5">
+                <Skeleton className="h-8 w-8 rounded-[6px]" />
+                <Skeleton className="h-5 w-40 rounded-[6px]" />
+              </div>
+              <Skeleton className="h-4 w-28 rounded-[6px]" />
+              <Skeleton className="h-4 w-full rounded-[6px]" />
+              <Skeleton className="h-4 w-4/5 rounded-[6px]" />
+            </div>
+          ))}
         </div>
       ) : pageError ? (
         <div
           role="alert"
-          className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-8 text-center"
+          className="form-reveal flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-8 text-center"
         >
-          <p className="text-[15px] font-semibold text-[#141413]">Feedback could not be loaded</p>
+          <p className="text-[16px] font-semibold text-[#141413]">Feedback could not be loaded</p>
           <p className="max-w-md text-[13px] text-[#64748B]">{pageError}</p>
-          <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
+          <Button variant="outline" onClick={() => setTick((v) => v + 1)} className="max-sm:min-h-11">
             <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Try again
           </Button>
         </div>
       ) : featureUnavailable ? (
-        <div className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-10 text-center">
-          <MessageSquareHeart className="h-7 w-7 text-[#DE896A] stroke-[1.75]" aria-hidden="true" />
-          <p className="text-[16px] font-medium text-[#141413]">
-            Trainee feedback is not available yet
-          </p>
+        <div className="form-reveal flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-8 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-[#FFF2ED]">
+            <MessageSquareHeart className="h-5 w-5 stroke-[1.75] text-[#DE896A]" aria-hidden="true" />
+          </span>
+          <p className="text-[16px] font-semibold text-[#141413]">Trainee feedback is not available yet</p>
           <p className="max-w-md text-[13px] text-[#64748B]">
             Feedback has not been switched on for the platform. When it is, responses from your
             trainees will appear here.
           </p>
-          <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
+          <Button variant="outline" onClick={() => setTick((v) => v + 1)} className="max-sm:min-h-11">
             <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Check again
           </Button>
         </div>
       ) : result?.available ? (
         <>
-          {/* Compact Filter Toolbar */}
+          {/* Filters: four selects directly under the header, no outer card */}
           {(totalUnfiltered > 0 || filtered) && (
-            <div className="shrink-0 rounded-[8px] border border-[#E5E7EB] bg-white p-2.5">
-              <ResponsiveFilters activeCount={[filters.courseId, filters.batchId, filters.category, filters.rating].filter(Boolean).length}>
-              <div className="w-full sm:w-[190px]">
+            <div className="form-enter flex min-w-0 flex-col gap-2">
+              <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+                {multiInstitution && (
+                  <div className={slot("sm:w-[220px]")}>
+                  <DropdownSelect
+                    className={selectCls}
+                    id="fb-institution"
+                    aria-label="Filter by institution"
+                    value={filters.institutionId ?? ""}
+                    onValueChange={(val) => setFilter("institutionId", val)}
+                    placeholder="All institutions"
+                    options={[
+                      { value: "", label: "All institutions" },
+                      ...options.institutions.map(([id, name]) => ({ value: id, label: name })),
+                    ]}
+                  />
+                  </div>
+                )}
+                <div className={slot("sm:w-[170px]")}>
                 <DropdownSelect
-                  className="h-[34px]"
+                  className={selectCls}
                   id="fb-course"
                   aria-label="Filter by course"
                   value={filters.courseId ?? ""}
@@ -314,14 +392,13 @@ export default function FeedbackReceivedPage() {
                   placeholder="All courses"
                   options={[
                     { value: "", label: "All courses" },
-                    ...options.courses.map(([id, name]) => ({ value: id, label: name })),
+                    ...visibleCourses.map(([id, name]) => ({ value: id, label: name })),
                   ]}
                 />
-              </div>
-
-              <div className="w-full sm:w-[190px]">
+                </div>
+                <div className={slot("sm:w-[170px]")}>
                 <DropdownSelect
-                  className="h-[34px]"
+                  className={selectCls}
                   id="fb-batch"
                   aria-label="Filter by batch"
                   value={filters.batchId ?? ""}
@@ -332,11 +409,10 @@ export default function FeedbackReceivedPage() {
                     ...visibleBatches.map((b) => ({ value: b.id, label: b.name })),
                   ]}
                 />
-              </div>
-
-              <div className="w-full sm:w-[175px]">
+                </div>
+                <div className={slot("sm:w-[170px]")}>
                 <DropdownSelect
-                  className="h-[34px]"
+                  className={selectCls}
                   id="fb-topic"
                   aria-label="Filter by topic"
                   value={filters.category ?? ""}
@@ -350,11 +426,10 @@ export default function FeedbackReceivedPage() {
                     })),
                   ]}
                 />
-              </div>
-
-              <div className="w-full sm:w-[175px]">
+                </div>
+                <div className={slot("sm:w-[160px]")}>
                 <DropdownSelect
-                  className="h-[34px]"
+                  className={selectCls}
                   id="fb-rating"
                   aria-label="Filter by rating"
                   value={filters.rating ?? ""}
@@ -368,14 +443,13 @@ export default function FeedbackReceivedPage() {
                     })),
                   ]}
                 />
+                </div>
               </div>
-
               {filtered && (
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
-                  className="h-[34px] rounded-[6px] px-3 text-[13px] font-medium text-[#64748B] hover:text-[#141413]"
+                  className="form-reveal h-8 self-start rounded-[6px] px-2.5 text-[13px] font-medium text-[#64748B] hover:text-[#142B49] max-sm:min-h-11"
                   onClick={() => {
                     setPage(1);
                     setFilters({});
@@ -385,107 +459,118 @@ export default function FeedbackReceivedPage() {
                   Clear filters
                 </Button>
               )}
-              </ResponsiveFilters>
             </div>
           )}
 
-          {/* Understated anonymity notice (only when feedback is shown) */}
-          {hasCompletedDelivery && totalUnfiltered > 0 && (
-            <p className="flex shrink-0 items-center gap-1.5 text-[12px] text-[#64748B]">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
-              Feedback is anonymous. Learner names and details are never shared.
-            </p>
-          )}
+          <section aria-labelledby="feedback-list" aria-busy={state.status === "loading" || undefined} className="min-w-0">
+            {hasCompletedDelivery && totalUnfiltered > 0 && !(filtered && result.totalRecords === 0) && (
+              <div className="mb-3 flex items-baseline justify-between gap-3">
+                <h2 id="feedback-list" className="text-[14px] font-semibold leading-5 text-[#142B49]">
+                  Learner feedback
+                </h2>
+                <span className="text-[12px] tabular-nums text-[#64748B]">
+                  {result.totalRecords} {result.totalRecords === 1 ? "response" : "responses"}
+                </span>
+              </div>
+            )}
+            {!(hasCompletedDelivery && totalUnfiltered > 0 && !(filtered && result.totalRecords === 0)) && (
+              <h2 id="feedback-list" className="sr-only">
+                Feedback responses
+              </h2>
+            )}
 
-          {/* Feedback Entries */}
-          <section
-            aria-labelledby="feedback-list"
-            aria-busy={state.status === "loading" || undefined}
-            className="flex flex-col lg:min-h-0 lg:flex-1"
-          >
-            <h2 id="feedback-list" className="sr-only">
-              Feedback responses
-            </h2>
-
-            <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]">
             {filtered && result.totalRecords === 0 ? (
-              <div className="flex min-h-[160px] flex-1 flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white p-8 text-center">
-                <p className="text-[15px] font-medium text-[#141413]">
-                  No feedback matches these filters
-                </p>
-                <p className="mt-1 text-[13px] text-[#64748B]">
-                  Try selecting another course, batch, topic, or rating.
-                </p>
+              <div className="form-reveal flex flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-7 text-center">
+                <p className="text-[15px] font-semibold text-[#141413]">No feedback matches these filters</p>
+                <p className="mt-1 text-[13px] text-[#64748B]">Try selecting another course, batch, topic, or rating.</p>
               </div>
             ) : !hasCompletedDelivery ? (
-              <div className="flex min-h-[210px] flex-1 flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-10 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#fae1d9] bg-[#fdf3f0]">
-                  <MessageSquareHeart className="h-5 w-5 text-[#DE896A] stroke-[1.75]" aria-hidden="true" />
-                </div>
-                <h3 className="mt-3.5 text-[15px] font-semibold text-[#141413]">
-                  Feedback not available yet
-                </h3>
-                <p className="mt-1.5 max-w-md text-[13px] leading-[20px] text-[#64748B]">
+              <div className="form-reveal flex flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-[#FFF2ED]">
+                  <MessageSquareHeart className="h-5 w-5 stroke-[1.75] text-[#DE896A]" aria-hidden="true" />
+                </span>
+                <h3 className="mt-3 text-[15px] font-semibold text-[#141413]">Feedback not available yet</h3>
+                <p className="mt-1 max-w-md text-[13px] leading-5 text-[#64748B]">
                   Learner ratings and feedback will be available once the course is completed.
                 </p>
               </div>
             ) : totalUnfiltered === 0 ? (
-              <div className="flex min-h-[200px] flex-1 flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-10 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[#fae1d9] bg-[#fdf3f0]">
-                  <MessageSquareText className="h-5 w-5 text-[#DE896A] stroke-[1.75]" aria-hidden="true" />
-                </div>
-                <h3 className="mt-3.5 text-[15px] font-semibold text-[#141413]">
-                  No feedback received yet
-                </h3>
-                <p className="mt-1.5 max-w-md text-[13px] leading-[20px] text-[#64748B]">
+              <div className="form-reveal flex flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-8 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-[6px] bg-[#FFF2ED]">
+                  <MessageSquareText className="h-5 w-5 stroke-[1.75] text-[#DE896A]" aria-hidden="true" />
+                </span>
+                <h3 className="mt-3 text-[15px] font-semibold text-[#141413]">No feedback received yet</h3>
+                <p className="mt-1 max-w-md text-[13px] leading-5 text-[#64748B]">
                   Learners from your completed courses haven&apos;t submitted any feedback yet.
                 </p>
               </div>
             ) : (
-              <ul className={cn("space-y-3", state.status === "loading" && "opacity-60")}>
-                {items.map((item: ReceivedFeedback) => (
+              <ul
+                className={cn(
+                  "space-y-3 transition-opacity duration-150 motion-reduce:transition-none",
+                  state.status === "loading" && "opacity-60"
+                )}
+              >
+                {items.map((item: ReceivedFeedback, index) => (
                   <li
                     key={item.id}
-                    className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 transition-colors duration-150 hover:border-[#CBD5E1] motion-reduce:transition-none"
+                    style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
+                    className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-4 transition-colors duration-150 hover:border-[#CBD5E1] motion-reduce:transition-none"
                   >
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                      <Stars value={item.rating} size="sm" />
-                      <h3 className="text-[14px] font-semibold leading-5 text-[#141413]">
-                        {RATING_WORD[item.rating]}
-                      </h3>
-                      <Badge
-                        tone="orange"
-                        className="inline-flex h-5 w-fit items-center rounded-[6px] px-2 text-[11.5px] font-medium leading-4"
-                      >
-                        {categoryLabel(item.category)}
-                      </Badge>
-                      <time
-                        dateTime={item.createdAt}
-                        className="ml-auto text-[12px] font-normal text-[#64748B] tabular-nums"
-                      >
-                        {when(item.createdAt)}
-                      </time>
+                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                      <div className="flex min-w-0 flex-1 basis-56 items-start gap-3">
+                        <span
+                          aria-hidden="true"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#FFF2ED] text-[#DE896A]"
+                        >
+                          <MessageSquareText className="h-[18px] w-[18px] stroke-[1.75]" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="break-words text-[15px] font-semibold leading-5 text-[#142B49] [overflow-wrap:anywhere]">
+                            {categoryLabel(item.category)}
+                          </h3>
+                          <time dateTime={item.createdAt} className="mt-0.5 block text-[12px] leading-4 tabular-nums text-[#64748B]">
+                            {when(item.createdAt)}
+                          </time>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-start gap-3 max-[519px]:pl-12">
+                        <Stars value={item.rating} size="sm" />
+                        <div className="text-right leading-none">
+                          <p className="text-[14px] font-semibold tabular-nums text-[#142B49]">{item.rating}/5</p>
+                          <p className="mt-1 text-[11.5px] text-[#64748B]">{RATING_WORD[item.rating]}</p>
+                        </div>
+                      </div>
                     </div>
 
-                    <p className="mt-2 whitespace-pre-line break-words text-[13px] font-normal leading-[20px] text-[#141413]">
+                    <p className="mt-3 whitespace-pre-line break-words text-[14px] leading-6 text-[#142B49] [overflow-wrap:anywhere]">
                       {item.comment}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#F1F5F9] pt-3 text-[12px] font-normal text-[#64748B]">
-                      <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>{item.courseName ?? "Course not available"}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.batchName ?? "Batch not available"}</span>
+                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-[#F1F5F9] pt-3 text-[12px] text-[#64748B]">
+                      <span className="inline-flex min-w-0 items-start gap-1.5">
+                        <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 break-words">{item.courseName ?? "Course not available"}</span>
+                      </span>
+                      <span className="inline-flex min-w-0 items-start gap-1.5">
+                        <Users className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 break-words">{item.batchName ?? "Batch not available"}</span>
+                      </span>
+                      {item.institutionName && (
+                        <span className="inline-flex min-w-0 items-start gap-1.5">
+                          <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-words">{item.institutionName}</span>
+                        </span>
+                      )}
                     </div>
                   </li>
                 ))}
               </ul>
             )}
-            </div>
 
             {result.totalPages > 1 && (
               <Pagination
-                className="mt-3 shrink-0"
+                className="mt-3"
                 page={result.page}
                 totalPages={result.totalPages}
                 total={result.totalRecords}

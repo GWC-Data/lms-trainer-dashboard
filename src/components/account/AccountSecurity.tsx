@@ -3,18 +3,28 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Circle, Clock, Eye, EyeOff, LogIn, LogOut, Monitor, RefreshCw, ShieldCheck, Smartphone, Tablet } from "lucide-react";
-import { apiClient } from "@/services/api/apiClient";
+import { LogOut, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
+import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
 import { useAppDispatch } from "@/store/hooks";
 import { clearSession } from "@/store/slices/authSlice";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Input } from "@/components/ui/Input";
+import { DialogFooter } from "@/components/ui/Dialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getApiErrorMessage } from "@/features/workspace/errors";
+import { useElementWidth } from "@/hooks/useElementWidth";
+import { parseApiError } from "@/lib/apiErrors";
+import { confirmDestructiveAction } from "@/lib/confirmDiscard";
+import {
+  DIFFERENT_FROM_CURRENT_RULE,
+  PASSWORD_RULES,
+  PasswordInput,
+  PasswordMatchStatus,
+  PasswordRequirements,
+  evaluatePasswordRules,
+  validatePassword,
+} from "./PasswordChecklist";
 import { cn } from "@/lib/utils";
 
 export interface DeviceSession {
@@ -108,73 +118,26 @@ const formatSessionTime = (iso: string | null | undefined): string => {
   return Number.isNaN(ms) ? "unknown" : tsFormat.format(ms);
 };
 
-/** Display-only mirror of the rules enforced in `validatePassword` below. */
-const PASSWORD_RULES: { label: string; test: (value: string) => boolean }[] = [
-  { label: "At least 8 characters", test: (v) => v.length >= 8 },
-  { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v) },
-  { label: "One lowercase letter", test: (v) => /[a-z]/.test(v) },
-  { label: "One numeric digit", test: (v) => /\d/.test(v) },
-];
+/** The checklist for the change-password dialog: the server rules plus "different from the current password". */
+const CHANGE_PASSWORD_RULES = [...PASSWORD_RULES, DIFFERENT_FROM_CURRENT_RULE];
 
-const validatePassword = (password: string): string | null => {
-  if (password.length < 8) return "Password must be at least 8 characters long.";
-  if (!/[A-Z]/.test(password)) return "Password must include at least one uppercase letter.";
-  if (!/[a-z]/.test(password)) return "Password must include at least one lowercase letter.";
-  if (!/\d/.test(password)) return "Password must include at least one numeric digit.";
-  return null;
-};
-
-function PasswordInput({
-  id,
-  value,
-  onChange,
-  autoComplete,
-  placeholder,
-  invalid,
-  describedBy,
+/**
+ * Change password form (`POST /auth/change-password`), laid out for a dialog: a scrollable body and a footer that stays
+ * reachable (also with the on-screen keyboard open). Closing the dialog unmounts it, which clears every sensitive field.
+ */
+export function ChangePasswordForm({
+  onPasswordUpdated,
+  onSuccess,
+  onCancel,
+  onStateChange,
 }: {
-  id: string;
-  value: string;
-  onChange: (val: string) => void;
-  autoComplete: string;
-  placeholder: string;
-  invalid?: boolean;
-  describedBy?: string;
+  onPasswordUpdated?: () => void;
+  /** Called with the server message after a successful update (the dialog closes here). */
+  onSuccess?: (message: string) => void;
+  onCancel?: () => void;
+  /** Reports whether the form holds typed values and whether a submission is in flight. */
+  onStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <div className="relative flex items-center">
-      <Input
-        id={id}
-        type={visible ? "text" : "password"}
-        autoComplete={autoComplete}
-        required
-        placeholder={placeholder}
-        invalid={invalid}
-        describedBy={describedBy}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="pr-10"
-      />
-      <button
-        type="button"
-        onClick={() => setVisible((v) => !v)}
-        aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-1.5 flex h-7 w-7 items-center justify-center rounded-[5px] text-[#64748B] transition-colors hover:bg-[#F8FAFC] hover:text-[#102747] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] cursor-pointer"
-      >
-        {visible ? (
-          <EyeOff className="h-4 w-4" aria-hidden="true" />
-        ) : (
-          <Eye className="h-4 w-4" aria-hidden="true" />
-        )}
-      </button>
-    </div>
-  );
-}
-
-/** Change password form (`POST /auth/change-password`). Unmounting resets sensitive fields cleanly. */
-export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: () => void }) {
   const mountedRef = useRef(true);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -185,10 +148,6 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
     next?: string;
     confirm?: string;
   }>({});
-  const [statusMessage, setStatusMessage] = useState<{
-    tone: "ok" | "error";
-    text: string;
-  } | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -196,6 +155,16 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
       mountedRef.current = false;
     };
   }, []);
+
+  const dirty = Boolean(currentPassword || newPassword || confirm);
+  useEffect(() => {
+    onStateChange?.({ dirty, saving });
+  }, [dirty, saving, onStateChange]);
+
+  const { allMet } = evaluatePasswordRules(CHANGE_PASSWORD_RULES, newPassword, currentPassword);
+  const matches = confirm.length > 0 && confirm === newPassword;
+  // Everything is derived from the three typed fields (never from a server response).
+  const canSubmit = !saving && Boolean(currentPassword) && allMet && matches;
 
   const changePassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -205,10 +174,10 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
     if (!currentPassword) errors.current = "Enter your current password.";
     const complexityError = validatePassword(newPassword);
     if (complexityError) errors.next = complexityError;
-    if (newPassword !== confirm) errors.confirm = "The new passwords do not match.";
+    else if (newPassword === currentPassword) errors.next = "The new password must be different from the current one.";
+    if (newPassword !== confirm) errors.confirm = "Passwords do not match";
 
     setFieldErrors(errors);
-    setStatusMessage(null);
     if (Object.keys(errors).length > 0) return;
 
     setSaving(true);
@@ -218,45 +187,46 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
         newPassword,
       });
       if (!mountedRef.current) return;
-      setStatusMessage({
-        tone: "ok",
-        text: res.data?.message || "Password updated successfully.",
-      });
+      const message = res.data?.message || "Password updated";
       setCurrentPassword("");
       setNewPassword("");
       setConfirm("");
       setFieldErrors({});
       onPasswordUpdated?.();
+      onSuccess?.(message);
     } catch (cause) {
       if (mountedRef.current) {
-        setStatusMessage({
-          tone: "error",
-          text: getApiErrorMessage(cause, "Unable to change the password."),
-        });
+        // Server field errors go under their field; anything else is a toast.
+        const parsed = parseApiError(cause, "Unable to change the password.");
+        const message = getApiErrorMessage(cause, "Unable to change the password.");
+        if (parsed.fieldErrors.currentPassword) {
+          setFieldErrors({ current: parsed.fieldErrors.currentPassword });
+        } else if (parsed.fieldErrors.newPassword) {
+          setFieldErrors({ next: parsed.fieldErrors.newPassword });
+        } else if (/different from the current/i.test(message)) {
+          setFieldErrors({ next: message });
+        } else {
+          toast.error(message);
+        }
       }
     } finally {
       if (mountedRef.current) setSaving(false);
     }
   };
 
-  return (
-    <div>
-      <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Change password</h2>
-      <p className="mt-0.5 text-[12.5px] font-normal text-[#64748B]">
-        Choose a strong password that you do not use anywhere else.
-      </p>
+  const labelCls = "block text-[13px] font-semibold leading-4 text-[#142B49]";
+  const errCls = "form-reveal text-[12px] font-medium leading-4 text-destructive";
 
-      <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,58fr)_minmax(0,42fr)] lg:gap-8">
-      <form onSubmit={changePassword} noValidate className="max-w-[520px] space-y-3.5">
+  return (
+    <form onSubmit={changePassword} noValidate className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-2">
         <div className="space-y-1.5">
-          <label
-            htmlFor="current-password"
-            className="block text-[12px] font-medium text-[#142B49]"
-          >
+          <label htmlFor="current-password" className={labelCls}>
             Current password
           </label>
           <PasswordInput
             id="current-password"
+            autoFocus
             autoComplete="current-password"
             placeholder="Enter current password"
             invalid={Boolean(fieldErrors.current)}
@@ -264,18 +234,20 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
             value={currentPassword}
             onChange={(val) => {
               setCurrentPassword(val);
-              if (fieldErrors.current) setFieldErrors((p) => ({ ...p, current: undefined }));
+              setFieldErrors({});
             }}
           />
           {fieldErrors.current && (
-            <p id="current-password-error" role="alert" className="text-[12px] font-medium text-destructive">
+            <p id="current-password-error" role="alert" className={errCls}>
               {fieldErrors.current}
             </p>
           )}
         </div>
 
+        <div className="my-4 border-t border-[#E5E7EB]" />
+
         <div className="space-y-1.5">
-          <label htmlFor="new-password" className="block text-[12px] font-medium text-[#142B49]">
+          <label htmlFor="new-password" className={labelCls}>
             New password
           </label>
           <PasswordInput
@@ -283,98 +255,69 @@ export function ChangePasswordForm({ onPasswordUpdated }: { onPasswordUpdated?: 
             autoComplete="new-password"
             placeholder="Enter new password"
             invalid={Boolean(fieldErrors.next)}
-            describedBy={fieldErrors.next ? "new-password-error" : undefined}
+            describedBy={fieldErrors.next ? "new-password-error new-password-rules" : "new-password-rules"}
             value={newPassword}
             onChange={(val) => {
               setNewPassword(val);
-              if (fieldErrors.next) setFieldErrors((p) => ({ ...p, next: undefined }));
+              setFieldErrors((p) => ({ current: p.current }));
             }}
           />
           {fieldErrors.next && (
-            <p id="new-password-error" role="alert" className="text-[12px] font-medium text-destructive">
+            <p id="new-password-error" role="alert" className={errCls}>
               {fieldErrors.next}
             </p>
           )}
         </div>
 
-        <div className="space-y-1.5">
-          <label
-            htmlFor="confirm-password"
-            className="block text-[12px] font-medium text-[#142B49]"
-          >
+        {/* Live requirements, mirrored from the server rules */}
+        <PasswordRequirements id="new-password" rules={CHANGE_PASSWORD_RULES} password={newPassword} current={currentPassword} className="mt-4" />
+
+        <div className="mt-4 space-y-1.5">
+          <label htmlFor="confirm-password" className={labelCls}>
             Confirm new password
           </label>
           <PasswordInput
             id="confirm-password"
             autoComplete="new-password"
             placeholder="Re-enter new password"
-            invalid={Boolean(fieldErrors.confirm)}
-            describedBy={fieldErrors.confirm ? "confirm-password-error" : undefined}
+            invalid={Boolean(fieldErrors.confirm) || (confirm.length > 0 && !matches)}
+            describedBy="confirm-password-status"
             value={confirm}
             onChange={(val) => {
               setConfirm(val);
-              if (fieldErrors.confirm) setFieldErrors((p) => ({ ...p, confirm: undefined }));
+              setFieldErrors((p) => ({ current: p.current }));
             }}
           />
-          {fieldErrors.confirm && (
-            <p id="confirm-password-error" role="alert" className="text-[12px] font-medium text-destructive">
-              {fieldErrors.confirm}
-            </p>
-          )}
+          <PasswordMatchStatus id="confirm-password-status" password={newPassword} confirm={confirm} />
         </div>
-
-        {statusMessage && (
-          <p
-            role={statusMessage.tone === "error" ? "alert" : "status"}
-            className={`rounded-[6px] border px-3 py-2 text-[13px] font-medium ${
-              statusMessage.tone === "error"
-                ? "border-red-200 bg-red-50 text-red-700"
-                : "border-emerald-200 bg-emerald-50 text-emerald-700"
-            }`}
-          >
-            {statusMessage.text}
-          </p>
-        )}
-
-        <div className="pt-1">
-          <Button type="submit" isLoading={saving} disabled={saving} className="h-9 px-4 text-[13px] font-medium">
-            {saving ? "Updating..." : "Update password"}
-          </Button>
-        </div>
-      </form>
-
-      <aside
-        aria-label="Password requirements"
-        className="h-fit rounded-[8px] border border-[#E5E7EB] bg-[#FDF3F0]/60 p-4"
-      >
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />
-          <h3 className="text-[13px] font-semibold text-[#142B49]">Password requirements</h3>
-        </div>
-        <ul className="mt-3 space-y-2">
-          {PASSWORD_RULES.map((rule) => {
-            const met = rule.test(newPassword);
-            return (
-              <li
-                key={rule.label}
-                className={`flex items-center gap-2 text-[12.5px] transition-colors duration-150 motion-reduce:transition-none ${
-                  met ? "text-emerald-700" : "text-[#64748B]"
-                }`}
-              >
-                {met ? (
-                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <Circle className="h-3.5 w-3.5 shrink-0 text-[#CBD5E1]" aria-hidden="true" />
-                )}
-                <span>{rule.label}</span>
-                <span className="sr-only">{met ? "(met)" : "(not met)"}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
       </div>
-    </div>
+
+      <DialogFooter className="gap-2.5 px-5 py-4 sm:justify-end sm:px-5 sm:py-4">
+        {onCancel && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onCancel}
+            disabled={saving}
+            className="h-10 rounded-[6px] px-4 text-[14px] font-semibold max-sm:min-h-11"
+          >
+            Cancel
+          </Button>
+        )}
+        <Button
+          type="submit"
+          isLoading={saving}
+          disabled={saving || !canSubmit}
+          className={cn(
+            "h-10 rounded-[6px] px-5 text-[14px] font-semibold transition-[background-color,transform] duration-150 active:translate-y-px motion-reduce:active:translate-y-0 max-sm:min-h-11",
+            !saving && !canSubmit && "disabled:border-transparent disabled:bg-[#FBD5C5] disabled:text-white/90 disabled:opacity-100",
+            saving && "disabled:opacity-100"
+          )}
+        >
+          {saving ? "Updating…" : "Update password"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -394,12 +337,12 @@ export function ActiveSessionsPanel({
 }) {
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const [panelRef, panelWidth] = useElementWidth<HTMLDivElement>();
+  const wide = panelWidth >= 640;
   const mountedRef = useRef(true);
   const wasLoadingRef = useRef(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
-  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
-  const [revokeTarget, setRevokeTarget] = useState<DeviceSession | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [refreshCycle, setRefreshCycle] = useState(0);
 
@@ -417,17 +360,26 @@ export function ActiveSessionsPanel({
     wasLoadingRef.current = loading;
   }, [loading]);
 
-  const sessionSummary = (): string => {
-    if (sessions === null) return error ? "Unable to load sessions." : "Loading active sessions…";
-    const count = limit?.active ?? sessions.length;
-    if (!limit || limit.unlimited) {
-      return `${count} active ${count === 1 ? "session" : "sessions"}`;
-    }
-    return `${count} of ${limit.max} active ${limit.max === 1 ? "session" : "sessions"}`;
+  /** `limit.active` is the backend's count of distinct signed-in devices; a device can hold several session rows. */
+  const summaryParts = (): string[] => {
+    if (sessions === null) return [error ? "Unable to load sessions." : "Loading active sessions…"];
+    const devices = limit?.active ?? new Set(sessions.map((row) => row.deviceId ?? row.id)).size;
+    const rows = sessions.length;
+    const deviceText =
+      !limit || limit.unlimited
+        ? `${devices} signed-in ${devices === 1 ? "device" : "devices"}`
+        : `${devices} of ${limit.max} allowed ${limit.max === 1 ? "device" : "devices"} in use`;
+    return [deviceText, `${rows} ${rows === 1 ? "session" : "sessions"}`];
   };
 
   const signOutEverywhere = async () => {
     if (signingOut) return;
+    const confirmed = await confirmDestructiveAction({
+      title: "Sign out of all devices?",
+      text: "This will end every active session for your account, including this one. You will need to sign in again.",
+      confirmLabel: "Sign out all",
+    });
+    if (!confirmed) return;
     setSigningOut(true);
     setSignOutError("");
     try {
@@ -436,19 +388,24 @@ export function ActiveSessionsPanel({
       if (mountedRef.current) {
         setSignOutError(getApiErrorMessage(cause, "Unable to sign out of all devices."));
         setSigningOut(false);
-        setConfirmSignOutAll(false);
       }
       return;
     }
-    setConfirmSignOutAll(false);
     dispatch(clearSession());
     router.replace("/login");
   };
 
   /** Signs out one session via DELETE /auth/sessions/:id (the server only revokes sessions of the caller's own account). */
-  const revokeOne = async () => {
-    const target = revokeTarget;
-    if (!target || revokingId) return;
+  const revokeOne = async (target: DeviceSession) => {
+    if (revokingId) return;
+    const confirmed = await confirmDestructiveAction({
+      title: target.current ? "Sign out this device?" : "Sign out this session?",
+      text: target.current
+        ? "This is your current session. You will be signed out of this device immediately and taken to the login page."
+        : "Are you sure you want to sign out this session? That device will need to sign in again.",
+      confirmLabel: "Sign out",
+    });
+    if (!confirmed) return;
     setRevokingId(target.id);
     try {
       await apiClient.delete(`/auth/sessions/${encodeURIComponent(target.id)}`);
@@ -456,16 +413,12 @@ export function ActiveSessionsPanel({
       toast.error("Unable to sign out session", {
         description: getApiErrorMessage(cause, "Please try again."),
       });
-      if (mountedRef.current) {
-        setRevokingId(null);
-        setRevokeTarget(null);
-      }
+      if (mountedRef.current) setRevokingId(null);
       return;
     }
     if (target.current) {
       // Our own session is gone: clear local auth state and leave immediately.
       toast.success("Current session signed out");
-      setRevokeTarget(null);
       dispatch(clearSession());
       router.replace("/login");
       return;
@@ -473,35 +426,129 @@ export function ActiveSessionsPanel({
     toast.success("Session signed out successfully");
     if (mountedRef.current) {
       setRevokingId(null);
-      setRevokeTarget(null);
       onRefresh();
     }
   };
 
   const displayError = signOutError || error;
   const isRefreshing = loading && sessions !== null;
+  const currentRows = (sessions ?? []).filter((row) => row.current);
+  const otherRows = (sessions ?? []).filter((row) => !row.current);
+  const ROW_COLS = "[grid-template-columns:minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]";
+
+  const renderRow = (s: DeviceSession, index: number) => {
+    const deviceCategory = getDeviceCategory(s.userAgent);
+    const deviceName = describeDevice(s.userAgent);
+    const lastActive = s.current ? "In use now" : formatSessionTime(s.lastActiveAt);
+    const signedIn = formatSessionTime(s.createdAt);
+
+    const meta = (label: string, value: string, strong?: boolean) => (
+      <div className="min-w-0">
+        {!wide && <p className="text-[12px] leading-4 text-[#64748B]">{label}</p>}
+        <p
+          className={cn(
+            "text-[13px] leading-5 tabular-nums",
+            strong ? "font-medium text-emerald-700" : "text-[#334155]",
+            !wide && "mt-0.5"
+          )}
+        >
+          {value}
+        </p>
+      </div>
+    );
+
+    return (
+      <li
+        key={`${s.id}-${refreshCycle}`}
+        style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}
+        className="session-card-enter"
+      >
+        <div
+          className={cn(
+            "group grid gap-x-4 gap-y-3 px-4 py-3 transition-colors duration-150 motion-reduce:transition-none sm:px-5",
+            wide ? cn("items-center", ROW_COLS) : "grid-cols-1",
+            s.current ? "bg-emerald-50/60 hover:bg-emerald-50" : "hover:bg-[#F8FAFC]"
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div
+              className={cn(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150 motion-reduce:transition-none",
+                s.current ? "border-emerald-200 bg-white" : "border-[#E5E7EB] bg-[#F8FAFC]"
+              )}
+            >
+              <DeviceIcon userAgent={s.userAgent} current={s.current} />
+            </div>
+            <div className="min-w-0">
+              <p className="break-words text-[14px] font-medium leading-5 text-[#142B49]">{deviceName}</p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                <Badge tone="neutral" className="h-5 rounded-[6px] bg-[#F1F5F9] px-2 text-[11.5px] font-medium text-[#475569]">
+                  {deviceCategory}
+                </Badge>
+                {s.current && (
+                  <Badge tone="green" className="h-5 gap-1.5 rounded-[6px] px-2 text-[11.5px] font-medium">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                    Current session
+                  </Badge>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {wide ? (
+            <>
+              {meta("Last active", lastActive, s.current)}
+              {meta("Signed in", signedIn)}
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 min-[420px]:grid-cols-[repeat(2,minmax(0,1fr))]">
+              {meta("Last active", lastActive, s.current)}
+              {meta("Signed in", signedIn)}
+            </div>
+          )}
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void revokeOne(s)}
+            disabled={revokingId !== null || signingOut}
+            aria-label={"Sign out " + deviceName + (s.current ? " (this device)" : "")}
+            className={cn(
+              "shrink-0 gap-1.5 rounded-[6px] bg-white px-3 text-[13px] font-medium text-[#475569] transition-colors duration-150 hover:border-red-200 hover:bg-red-50 hover:text-red-700",
+              wide ? "h-8 w-[108px] justify-self-end" : "h-11 w-full"
+            )}
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            {revokingId === s.id ? "Signing out..." : "Sign out"}
+          </Button>
+        </div>
+      </li>
+    );
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
+    <div ref={panelRef} className="flex min-w-0 flex-col">
+      {/* Header: title, authoritative counts, refresh */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">
-              Active sessions
-            </h2>
+            <h2 className="text-[16px] font-semibold leading-6 text-[#142B49]">Devices &amp; sessions</h2>
             {isRefreshing && (
-              <span
-                role="status"
-                className="loader-fade-in inline-flex items-center gap-1 rounded-[5px] bg-[#FDF3F0] px-2 py-0.5 text-[11px] font-medium text-[#8C4438]"
-              >
+              <span role="status" className="loader-fade-in text-[12px] font-medium text-[#8C4438]">
                 Refreshing…
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[12px] font-normal text-[#64748B] tabular-nums">
-            {sessionSummary()}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {summaryParts().map((part) => (
+              <span
+                key={part}
+                className="inline-flex h-5 items-center rounded-[6px] bg-[#F1F5F9] px-2 text-[12px] font-medium tabular-nums text-[#475569]"
+              >
+                {part}
+              </span>
+            ))}
+          </div>
         </div>
 
         <Tooltip>
@@ -513,13 +560,10 @@ export function ActiveSessionsPanel({
               onClick={onRefresh}
               disabled={loading}
               aria-label="Refresh active sessions"
-              className="h-8 w-8 shrink-0"
+              className="h-9 w-9 shrink-0 rounded-[6px] max-sm:h-11 max-sm:w-11"
             >
               <RefreshCw
-                className={cn(
-                  "h-4 w-4 transition-transform duration-200",
-                  loading && "animate-spin text-[#DE896A] motion-reduce:animate-none"
-                )}
+                className={cn("h-4 w-4", loading && "animate-spin text-[#DE896A] motion-reduce:animate-none")}
                 aria-hidden="true"
               />
             </Button>
@@ -528,14 +572,10 @@ export function ActiveSessionsPanel({
         </Tooltip>
       </div>
 
-      {/* Body: independently scrollable on all viewport sizes */}
-      <div className="relative min-h-0 max-h-[55dvh] flex-1 overflow-y-auto overflow-x-hidden bg-[#FDF3F0]/35 sm:max-h-[460px] lg:max-h-none [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]">
+      <div className="relative">
         {isRefreshing && (
-          <div
-            aria-hidden="true"
-            className="sticky top-0 z-10 h-[2px] w-full overflow-hidden bg-[#FDF3F0]"
-          >
-            <div className="session-refresh-bar h-full w-1/3 rounded-full bg-gradient-to-r from-[#DE896A]/30 via-[#DE896A] to-[#DE896A]/30" />
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden bg-[#FDF3F0]">
+            <div className="session-refresh-bar h-full w-1/3 rounded-full bg-[#DE896A]" />
           </div>
         )}
 
@@ -545,235 +585,97 @@ export function ActiveSessionsPanel({
             className="flex flex-wrap items-center gap-2 border-b border-[#E5E7EB] bg-red-50 px-4 py-2.5 text-[13px] text-red-700 sm:px-5"
           >
             <span>{displayError}</span>
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="font-medium underline hover:text-[#8C4438]"
-            >
+            <button type="button" onClick={onRefresh} className="min-h-8 font-medium underline hover:text-[#8C4438] max-sm:min-h-11">
               Retry
             </button>
           </p>
         )}
 
         {sessions === null && !error ? (
-          <div
-            className="space-y-2.5 p-3.5 sm:p-4 lg:px-5 lg:py-4"
-            role="status"
-            aria-label="Loading sessions"
-          >
+          <div className="divide-y divide-[#F1F5F9]" role="status" aria-label="Loading sessions">
             {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className="rounded-[8px] border border-[#E5E7EB] bg-white p-3.5 sm:px-4"
-              >
-                <div className="flex items-start gap-3">
-                  <Skeleton className="h-9 w-9 shrink-0 rounded-[8px]" />
-                  <div className="min-w-0 flex-1 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Skeleton className="h-4 w-40" />
-                      <Skeleton className="h-5 w-24 rounded-[5px]" />
-                    </div>
-                    <div className="flex flex-wrap gap-3 border-t border-[#F1F5F9] pt-2">
-                      <Skeleton className="h-3.5 w-28" />
-                      <Skeleton className="h-3.5 w-36" />
-                      <Skeleton className="h-3.5 w-36" />
-                    </div>
-                  </div>
+              <div key={idx} className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+                <Skeleton className="h-9 w-9 shrink-0 rounded-[6px]" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3.5 w-56 max-w-full" />
                 </div>
               </div>
             ))}
           </div>
         ) : sessions && sessions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-5 py-10 text-center">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F5F7] text-[#64748B]">
-              <Monitor className="h-5 w-5" aria-hidden="true" />
+          <div className="flex items-center gap-3 px-4 py-5 sm:px-5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#F1F5F9] text-[#64748B]">
+              <Monitor className="h-[18px] w-[18px]" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-[14px] font-semibold text-[#142B49]">No active sessions</p>
+              <p className="text-[13px] text-[#64748B]">Signed-in devices will appear here.</p>
             </div>
-            <p className="mt-2.5 text-[13px] font-medium text-[#142B49]">No active sessions</p>
-            <p className="mt-0.5 text-[12px] text-[#64748B]">
-              Signed-in devices will appear here.
-            </p>
           </div>
         ) : sessions && sessions.length > 0 ? (
-          <ul
-            aria-label="Active sessions list"
+          <div
             className={cn(
-              "space-y-2.5 p-3.5 transition-opacity duration-200 motion-reduce:transition-none sm:p-4 lg:px-5 lg:py-4",
+              "transition-opacity duration-150 motion-reduce:transition-none",
               isRefreshing && "pointer-events-none opacity-60"
             )}
           >
-            {sessions.map((s, index) => {
-              const deviceCategory = getDeviceCategory(s.userAgent);
-              const lastActiveLabel = s.current
-                ? "In use now"
-                : formatSessionTime(s.lastActiveAt);
-              const signedInLabel = formatSessionTime(s.createdAt);
+            {wide && (
+              <div
+                aria-hidden="true"
+                className={cn(
+                  "grid gap-x-4 border-b border-[#F1F5F9] bg-[#F8FAFC] px-4 py-2 text-[12px] font-medium text-[#64748B] sm:px-5",
+                  ROW_COLS
+                )}
+              >
+                <span>Device</span>
+                <span>Last active</span>
+                <span>Signed in</span>
+                <span className="w-[108px]" />
+              </div>
+            )}
 
-              return (
-                <li
-                  key={`${s.id}-${refreshCycle}`}
-                  style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
-                  className="session-card-enter"
-                >
-                  <Card
-                    className={cn(
-                      "group relative overflow-hidden rounded-[8px] px-3.5 py-3 transition-[transform,box-shadow,border-color,background-color] duration-200 ease-out motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:px-4",
-                      s.current
-                        ? "border-emerald-200/90 bg-gradient-to-r from-emerald-50/55 via-white to-white shadow-[0_1px_3px_rgba(16,185,129,0.08)] hover:-translate-y-[1px] hover:border-emerald-300 hover:shadow-[0_4px_12px_rgba(16,185,129,0.12)]"
-                        : "border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,39,71,0.03)] hover:-translate-y-[1px] hover:border-[#CBD5E1] hover:bg-[#FDF3F0]/45 hover:shadow-[0_4px_12px_rgba(16,39,71,0.06)]"
-                    )}
-                  >
-                    {s.current && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 left-0 w-[3px] bg-emerald-500"
-                      />
-                    )}
+            {currentRows.length > 0 && (
+              <ul aria-label="Current session" className="divide-y divide-emerald-100">
+                {currentRows.map(renderRow)}
+              </ul>
+            )}
 
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={cn(
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] transition-colors duration-200 motion-reduce:transition-none",
-                          s.current
-                            ? "bg-emerald-100/80 ring-1 ring-emerald-200/80"
-                            : "bg-[#F4F5F7] ring-1 ring-[#E5E7EB]/70 group-hover:bg-[#EEF2F6]"
-                        )}
-                      >
-                        <DeviceIcon userAgent={s.userAgent} current={s.current} />
-                      </div>
+            {currentRows.length > 0 && (
+              <p className="border-y border-[#F1F5F9] bg-[#F8FAFC] px-4 py-2 text-[12px] font-medium text-[#64748B] sm:px-5">
+                Other sessions{otherRows.length > 0 ? ` · ${otherRows.length}` : ""}
+              </p>
+            )}
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5">
-                          <p className="min-w-0 break-words text-[13.5px] font-semibold leading-[19px] text-[#142B49]">
-                            {describeDevice(s.userAgent)}
-                          </p>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge
-                              tone="neutral"
-                              className="h-5 rounded-[5px] bg-[#F8FAFC] px-2 text-[11px] font-medium text-[#475569]"
-                            >
-                              {deviceCategory}
-                            </Badge>
-                            {s.current && (
-                              <Badge
-                                tone="green"
-                                className="h-5 gap-1.5 rounded-[5px] px-2 text-[11px] font-medium"
-                              >
-                                <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
-                                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75 motion-reduce:animate-none" />
-                                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                                </span>
-                                Current session
-                              </Badge>
-                            )}
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setRevokeTarget(s)}
-                              disabled={revokingId !== null || signingOut}
-                              aria-label={`Sign out ${describeDevice(s.userAgent)}${s.current ? " (this device)" : ""}`}
-                              className="h-7 gap-1 rounded-[6px] px-2.5 text-[12px] font-medium text-[#475569] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <LogOut className="h-3 w-3" aria-hidden="true" />
-                              {revokingId === s.id ? "Signing out..." : "Sign out"}
-                            </Button>
-                          </div>
-                        </div>
-
-                        <div
-                          className={cn(
-                            "mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t pt-2",
-                            s.current ? "border-emerald-100/80" : "border-[#F1F5F9]"
-                          )}
-                        >
-                          <div className="inline-flex min-w-0 items-center gap-1.5 text-[12px] leading-4">
-                            <Clock
-                              className={cn(
-                                "h-3.5 w-3.5 shrink-0",
-                                s.current ? "text-emerald-600" : "text-[#94A3B8]"
-                              )}
-                              aria-hidden="true"
-                            />
-                            <span className="shrink-0 text-[#64748B]">Last active</span>
-                            <span
-                              className={cn(
-                                "font-medium tabular-nums",
-                                s.current ? "text-emerald-700" : "text-[#334155]"
-                              )}
-                              title={
-                                s.current && s.lastActiveAt
-                                  ? `Updated ${formatSessionTime(s.lastActiveAt)}`
-                                  : undefined
-                              }
-                            >
-                              {lastActiveLabel}
-                            </span>
-                          </div>
-
-                          <div className="inline-flex min-w-0 items-center gap-1.5 text-[12px] leading-4">
-                            <LogIn className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-                            <span className="shrink-0 text-[#64748B]">Signed in</span>
-                            <span className="font-medium text-[#334155] tabular-nums">
-                              {signedInLabel}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </Card>
-                </li>
-              );
-            })}
-          </ul>
+            {otherRows.length > 0 ? (
+              <ul aria-label="Other sessions" className="divide-y divide-[#F1F5F9]">
+                {otherRows.map((row, index) => renderRow(row, index + currentRows.length))}
+              </ul>
+            ) : (
+              currentRows.length > 0 && (
+                <p className="px-4 py-3 text-[13px] text-[#64748B] sm:px-5">No other active sessions.</p>
+              )
+            )}
+          </div>
         ) : null}
       </div>
 
-      {/* Security Footer */}
-      <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#E5E7EB] bg-[#FDF3F0]/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <p className="text-[12px] font-normal leading-4 text-[#64748B]">
+      {/* Security footer */}
+      <div className="flex flex-col gap-3 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
+        <p className="min-w-0 text-[13px] leading-5 text-[#64748B]">
           Every sign-in lasts 12 hours, after which you sign in again with your password.
         </p>
         <Button
           type="button"
           variant="outline"
-          size="sm"
-          onClick={() => setConfirmSignOutAll(true)}
+          onClick={() => void signOutEverywhere()}
           disabled={signingOut}
-          className="w-full shrink-0 border-red-200 bg-white text-red-700 hover:border-red-300 hover:bg-red-50 hover:text-red-800 sm:w-fit"
+          className="h-9 w-full shrink-0 rounded-[6px] border-red-200 bg-white text-[13px] text-red-700 transition-colors duration-150 hover:border-red-300 hover:bg-red-50 hover:text-red-800 max-sm:min-h-11 sm:w-fit"
         >
           <LogOut className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
           {signingOut ? "Signing out..." : "Sign out of all devices"}
         </Button>
       </div>
-
-      <ConfirmDialog
-        open={confirmSignOutAll}
-        onOpenChange={setConfirmSignOutAll}
-        title="Sign out of all devices?"
-        description="This will end every active session for your account, including this one. You will need to sign in again."
-        confirmLabel="Sign out all"
-        variant="destructive"
-        busy={signingOut}
-        onConfirm={signOutEverywhere}
-      />
-
-      <ConfirmDialog
-        open={revokeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !revokingId) setRevokeTarget(null);
-        }}
-        title={revokeTarget?.current ? "Sign out this device?" : "Sign out this session?"}
-        description={
-          revokeTarget?.current
-            ? "This is your current session. You will be signed out of this device immediately and taken to the login page."
-            : "Are you sure you want to sign out this session? That device will need to sign in again."
-        }
-        confirmLabel="Sign out"
-        variant="destructive"
-        busy={revokingId !== null}
-        onConfirm={revokeOne}
-      />
     </div>
   );
 }
@@ -796,12 +698,13 @@ export function useAccountSessions() {
   const loadSessions = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient.get<{ data?: SessionsPayload | DeviceSession[] }>(
-        "/auth/sessions",
-        { params: { t: Date.now() } }
-      );
+      const body = await deduplicatedGet<
+        { data?: SessionsPayload | DeviceSession[] } | SessionsPayload | DeviceSession[]
+      >("/auth/sessions");
       if (!mountedRef.current) return;
-      const payload = (res.data?.data ?? res.data) as SessionsPayload | DeviceSession[] | undefined;
+      const payload = (
+        body && !Array.isArray(body) && "data" in body ? body.data ?? body : body
+      ) as SessionsPayload | DeviceSession[] | undefined;
       const rows = Array.isArray(payload)
         ? payload
         : Array.isArray(payload?.devices)
@@ -833,24 +736,4 @@ export function useAccountSessions() {
   }, [loadSessions]);
 
   return { sessions, limit, loading, error, reload: loadSessions };
-}
-
-export default function AccountSecurity() {
-  const { sessions, limit, loading, error, reload } = useAccountSessions();
-  return (
-    <div className="space-y-4">
-      <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-5 sm:p-6">
-        <ChangePasswordForm onPasswordUpdated={() => void reload()} />
-      </div>
-      <div className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-        <ActiveSessionsPanel
-          sessions={sessions}
-          limit={limit}
-          loading={loading}
-          error={error}
-          onRefresh={() => void reload()}
-        />
-      </div>
-    </div>
-  );
 }

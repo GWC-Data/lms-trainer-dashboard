@@ -26,6 +26,7 @@ import { apiErrorMessage } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
 import { fetchMaterialBlob, materialFilePath } from "@/services/api/moduleViewerApi";
 import styles from "./MaterialViewer.module.css";
+import { PdfPagesViewer } from "./PdfPagesViewer";
 
 export type MaterialKind = "pdf" | "image" | "text" | "office" | "link" | "missing" | "other";
 
@@ -116,7 +117,7 @@ export function useMaterialAsset(
   material: Row | null,
   options?: {
     enabled?: boolean;
-    /** Optional custom loader for non-material attachments (e.g. assignments, projects). */
+    /** Optional custom loader for non-material attachments (e.g. assignments). */
     customFetchBlob?: (signal: AbortSignal) => Promise<{ blob: Blob; contentType: string }>;
     /** Optional custom download API path for non-material attachments. */
     customDownloadPath?: string;
@@ -126,6 +127,7 @@ export function useMaterialAsset(
   const customFetchRef = useRef(options?.customFetchBlob);
   customFetchRef.current = options?.customFetchBlob;
   const customDownloadPath = options?.customDownloadPath;
+
   const id = material?.id ? String(material.id) : "";
   const kind: MaterialKind = material ? kindOf(material) : "missing";
   const previewable = Boolean(material && (kind === "pdf" || kind === "image" || kind === "text"));
@@ -274,12 +276,6 @@ export function MaterialViewer({
       ? String(material.fileName)
       : link || String(material.title ?? "Document");
 
-  // Request the browser PDF viewer to collapse thumbnail/navigation panes and default to fit-to-width.
-  const pdfViewerSrc =
-    kind === "pdf" && state.url
-      ? `${state.url}#navpanes=0&pagemode=none&view=FitH`
-      : state.url;
-
   const stepImageZoom = (direction: -1 | 1) => {
     setImageZoom((current) => {
       const baseline = current ?? 1;
@@ -308,7 +304,7 @@ export function MaterialViewer({
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="flex min-w-0 flex-col">
       {/* Compact viewer bar: 40–44px height when acting as a workspace strip, or full module-pane header */}
       {hideHeaderActions ? (
         <div className="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white px-4 py-1.5">
@@ -369,7 +365,7 @@ export function MaterialViewer({
               </>
             ) : kind === "pdf" && !state.loading && !state.error ? (
               <span className="hidden text-[12px] font-normal text-[#64748B] sm:inline">
-                Fit width · Continuous scroll
+                Continuous scroll
               </span>
             ) : kind === "text" && !state.loading && !state.error ? (
               <span className="text-[12px] font-normal text-[#64748B]">Plain text</span>
@@ -453,12 +449,21 @@ export function MaterialViewer({
       <div
         ref={stageRef}
         className={cn(
-          "relative min-h-0 min-w-0 flex-1 overflow-hidden",
-          isFullscreen ? "bg-[#F1F5F9]" : "bg-[#F8FAFC]"
+          "relative flex min-w-0 flex-col",
+          kind === "pdf"
+            ? isFullscreen
+              ? "h-screen w-screen overflow-y-auto bg-[#F1F5F9]"
+              : "bg-[#F1F5F9]"
+            : cn(
+                "overflow-hidden",
+                isFullscreen
+                  ? "h-screen w-screen bg-[#F1F5F9]"
+                  : "h-[calc(100dvh-16rem)] min-h-[420px] bg-[#F8FAFC]"
+              )
         )}
       >
         {isFullscreen && (
-          <div className="pointer-events-none absolute right-4 top-3 z-20 flex justify-end">
+          <div className="pointer-events-none absolute bottom-4 right-6 z-20 flex justify-end">
             <Button
               type="button"
               variant="outline"
@@ -506,14 +511,11 @@ export function MaterialViewer({
               </Button>
             </div>
           </div>
-        ) : kind === "pdf" && pdfViewerSrc ? (
-          <iframe
-            src={pdfViewerSrc}
+        ) : kind === "pdf" && state.url ? (
+          <PdfPagesViewer
+            key={state.url}
+            url={state.url}
             title={String(material.title ?? "Document")}
-            className={cn(
-              styles.viewerFade,
-              "block h-full min-h-[420px] w-full border-0 bg-white lg:min-h-0"
-            )}
           />
         ) : kind === "image" && state.url ? (
           <div className={cn(styles.viewerFade, "h-full w-full overflow-auto bg-[#F8FAFC] p-4 sm:p-6")}>

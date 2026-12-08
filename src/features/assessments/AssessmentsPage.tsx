@@ -1,6 +1,7 @@
 "use client";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   ClipboardList,
@@ -9,11 +10,13 @@ import {
   FileEdit,
   FileText,
   ListChecks,
+  Eye,
   Pencil,
   PencilLine,
   Plus,
   RefreshCw,
   SearchX,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
@@ -49,7 +52,7 @@ import reviewStyles from "@/features/workspace/SubmissionReview.module.css";
 import assessmentsStyles from "./Assessments.module.css";
 import type { Row } from "@/features/workspace/resources";
 import { formatDateOnly } from "@/lib/dateOnly";
-import { parseApiError } from "@/lib/apiErrors";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { deduplicatedGet } from "@/services/api/apiClient";
 import AssessmentForm, { type AssessmentKind } from "./AssessmentForm";
@@ -112,16 +115,30 @@ const windowTooltip = (row: Row, kind: AssessmentKind) => {
   return "Always open once published";
 };
 
-export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
+export default function AssessmentsPage({
+  kind,
+  embedded = false,
+  onViewSubmissions,
+}: {
+  kind: AssessmentKind;
+  /** The page header (title, Create button) is rendered by the parent, which also provides the tabs. */
+  embedded?: boolean;
+  /** Quizzes: a row click or "View submissions" hands the quiz to the parent's Submissions tab instead of an inline panel. */
+  onViewSubmissions?: (row: Row) => void;
+}) {
   const copy = COPY[kind];
+  const router = useRouter();
   const isQuiz = kind === "QUIZ";
   const isAssignment = kind === "ASSIGNMENT";
-  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
+  const authUser = useAppSelector((state) => state.auth.user);
+  const currentUserId = String(authUser?.id ?? "");
+  const permissions = authUser?.permissions ?? [];
   const canRead = permissions.includes("assessment:read");
   const canReadCourses = permissions.includes("course:read");
   const canReadBatches = permissions.includes("batch:read");
   const canCreate = permissions.includes("assessment:create");
   const canUpdate = permissions.includes("assessment:update");
+  const canDelete = permissions.includes("assessment:delete");
   const canEvaluate = permissions.includes("assessment:evaluate");
 
   const [page, setPage] = useState(1);
@@ -134,6 +151,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [statusFilter, setStatusFilter] = useState("");
 
   const [batches, setBatches] = useState<Row[]>([]);
+  // Filters are derived from the batches, so the list must wait until they are known (see `list` below).
+  const [batchesSettled, setBatchesSettled] = useState(false);
   const [counts, setCounts] = useState<SummaryCounts | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
   const [countsFailed, setCountsFailed] = useState(false);
@@ -145,8 +164,35 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   const [submissionsFor, setSubmissionsFor] = useState<Row | null>(null);
   const [submissionsPage, setSubmissionsPage] = useState(1);
   const [submissionsPageSize, setSubmissionsPageSize] = useState(10);
+  // Quiz rows toggle the Submissions panel: the same row again hides it.
+  const toggleSubmissions = (row: Row) => {
+    if (onViewSubmissions) return onViewSubmissions(row);
+    if (submissionsFor && String(submissionsFor.id) === String(row.id)) setSubmissionsFor(null);
+    else openSubmissions(row);
+  };
+  const openQuiz = (row: Row, event?: MouseEvent | KeyboardEvent) => {
+    const href = `/trainer/quizzes/${encodeURIComponent(String(row.id))}`;
+    if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+    else router.push(href);
+  };
+  const viewAttempt = (sub: Row, event?: MouseEvent | KeyboardEvent) => {
+    if (sub.status === "IN_PROGRESS") return;
+    if (isQuiz) {
+      // Quiz attempts open the dedicated attempt review page (question, chosen answer, correct answer, score).
+      const href = `/trainer/quizzes/submissions/${encodeURIComponent(String(sub.id))}`;
+      if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
+      else router.push(href);
+    } else setReviewing(sub);
+  };
+  const openSubmissions = (row: Row) => {
+    if (onViewSubmissions) return onViewSubmissions(row);
+    setQuestionsFor(null);
+    setSubmissionsPage(1);
+    setSubmissionsFor(row);
+  };
   const [reviewing, setReviewing] = useState<Row | null>(null);
   const [publishTarget, setPublishTarget] = useState<Row | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
   const [busyId, setBusyId] = useState("");
 
   useEffect(() => {
@@ -169,6 +215,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
       })
       .catch(() => {
         if (!cancelled) setBatches([]);
+      })
+      .finally(() => {
+        if (!cancelled) setBatchesSettled(true);
       });
     return () => {
       cancelled = true;
@@ -177,45 +226,6 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
   useEffect(() => onDataChanged(() => setCountsTick((n) => n + 1), "/assessments"), []);
 
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      const [allRes, publishedRes, draftRes] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/assessments", {
-          params: { assessmentType: kind, page: 1, limit: 1 },
-        }),
-        deduplicatedGet<Envelope<Row[]>>("/assessments", {
-          params: { assessmentType: kind, assessmentStatus: "PUBLISHED", page: 1, limit: 1 },
-        }),
-        deduplicatedGet<Envelope<Row[]>>("/assessments", {
-          params: { assessmentType: kind, assessmentStatus: "DRAFT", page: 1, limit: 1 },
-        }),
-      ]);
-      const total = allRes?.pagination?.totalRecords;
-      const published = publishedRes?.pagination?.totalRecords;
-      const draft = draftRes?.pagination?.totalRecords;
-      if (typeof total !== "number" || typeof published !== "number" || typeof draft !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-      } else {
-        setCounts({ total, published, draft });
-      }
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, kind]);
-
-  useEffect(() => {
-    void loadCounts();
-  }, [loadCounts, countsTick]);
 
   // Institution -> Course -> Batch, derived from the signed-in trainer's own authorised batches (GET /batches is
   // scoped to their assignments and loaded in full), so nothing unauthorised is offered and stale picks fall away.
@@ -237,6 +247,40 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     : institutions.length === 1
     ? institutions[0].id
     : "";
+
+  // The KPI cards follow the institution filter (the table already does).
+  const loadCounts = useCallback(async () => {
+    if (!canRead) {
+      setCountsLoading(false);
+      return;
+    }
+    setCountsLoading(true);
+    setCountsFailed(false);
+    try {
+      // One aggregate request: the list endpoint returns collection-wide counts in `meta.summary` on request.
+      const res = await deduplicatedGet<Envelope<Row[]>>("/assessments", {
+        params: { assessmentType: kind, includeSummary: "true", page: 1, limit: 1, institutionId: institutionFilter || undefined },
+      });
+      const summary = (res?.meta?.summary ?? {}) as Partial<SummaryCounts>;
+      if (typeof summary.total !== "number" || typeof summary.published !== "number" || typeof summary.draft !== "number") {
+        setCountsFailed(true);
+        setCounts(null);
+      } else {
+        setCounts({ total: summary.total, published: summary.published, draft: summary.draft });
+      }
+    } catch {
+      setCountsFailed(true);
+      setCounts(null);
+    } finally {
+      setCountsLoading(false);
+    }
+  }, [canRead, kind, institutionFilter]);
+
+  useEffect(() => {
+    if (canReadBatches && !batchesSettled) return; // wait for the institution list so the first request is already scoped
+    void loadCounts();
+  }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
+
   const institutionBatches = useMemo(
     () => (institutionFilter ? batches.filter((b) => String(b.institutionId ?? "") === institutionFilter) : batches),
     [batches, institutionFilter]
@@ -276,7 +320,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     },
     page,
     pageSize,
-    canRead
+    canRead && (!canReadBatches || batchesSettled)
   );
 
   const submissionsPath = submissionsFor
@@ -287,8 +331,13 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     {},
     submissionsPage,
     submissionsPageSize,
-    canRead && isAssignment && Boolean(submissionsFor)
+    canRead && Boolean(submissionsFor)
   );
+
+  // Opening the submissions list from the Submissions count or the menu brings it into view below the table.
+  useEffect(() => {
+    if (submissionsFor) document.getElementById("submissions-section")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [submissionsFor]);
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || batchFilter || statusFilter);
 
@@ -319,10 +368,31 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
     setBusyId(targetId);
     try {
       await mutate("put", `/assessments/${encodeURIComponent(targetId)}`, { status: "PUBLISHED" });
+      // The open question paper holds a copy of the row: flip it so it turns read-only without a refresh.
+      setQuestionsFor((current) => (current && String(current.id) === targetId ? { ...current, status: "PUBLISHED" } : current));
+      list.reload();
       toast.success(`${copy.title.slice(0, -1)} published.`);
       setPublishTarget(null);
     } catch (cause) {
       toast.error(parseApiError(cause, "Unable to publish.").message);
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const targetId = String(deleteTarget.id);
+    setBusyId(targetId);
+    try {
+      await mutate("delete", `/assessments/${encodeURIComponent(targetId)}`);
+      if (questionsFor && String(questionsFor.id) === targetId) setQuestionsFor(null);
+      if (submissionsFor && String(submissionsFor.id) === targetId) setSubmissionsFor(null);
+      list.reload();
+      toast.success(`${copy.noun === "quiz" ? "Quiz" : "Assignment"} deleted.`);
+      setDeleteTarget(null);
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, `Unable to delete ${copy.noun}.`));
     } finally {
       setBusyId("");
     }
@@ -449,8 +519,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
   ];
 
   const filterControls = (
-    <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0 lg:w-[220px] lg:shrink-0">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
         <label htmlFor="assess-search" className="sr-only">
           Search {copy.title.toLowerCase()}
         </label>
@@ -458,14 +528,13 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           id="assess-search"
           type="search"
           placeholder={`Search ${copy.title.toLowerCase()}...`}
-          className="h-9 text-[13px]"
+          className="h-11 text-[13px]"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
       </div>
 
       <ResponsiveFilters
-        className="lg:flex-1 lg:justify-end"
         activeCount={[institutionPick, courseFilter, batchFilter, statusFilter].filter(Boolean).length}
         trailing={
           <Tooltip>
@@ -474,7 +543,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
                 type="button"
                 variant="outline"
                 size="icon"
-                className="h-9 w-9 shrink-0"
+                className="h-11 w-11 shrink-0"
                 onClick={handleRefresh}
                 disabled={list.loading}
                 aria-label={`Refresh ${copy.title.toLowerCase()}`}
@@ -490,9 +559,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         }
       >
         {institutions.length > 0 && (
-          <div className="w-full sm:w-[210px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
+          <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionFilter)?.name}>
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Institution filter"
               value={institutionFilter}
               onValueChange={(val) => {
@@ -510,9 +579,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         )}
 
         {courseOptions.length > 0 && (
-          <div className="w-full sm:w-[190px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
+          <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]" title={courseOptions.find((c) => c.id === courseFilter)?.name}>
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Course filter"
               value={courseFilter}
               onValueChange={(val) => {
@@ -527,11 +596,11 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
         {batchOptions.length > 0 && (
           <div
-            className="w-full sm:w-[210px]"
+            className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
             title={String(batchOptions.find((b) => String(b.id) === batchFilter)?.name ?? "") || undefined}
           >
             <DropdownSelect
-              className="h-9 text-[13px]"
+              className="h-11 text-[13px]"
               aria-label="Batch filter"
               value={batchFilter}
               onValueChange={setBatchPick}
@@ -544,9 +613,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           </div>
         )}
 
-        <div className="w-full sm:w-[140px]">
+        <div className="w-full sm:w-[160px] sm:shrink-0">
           <DropdownSelect
-            className="h-9 text-[13px]"
+            className="h-11 text-[13px]"
             aria-label="Status filter"
             value={statusFilter}
             onValueChange={setStatusFilter}
@@ -601,34 +670,40 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
   return (
     <div className="space-y-3.5">
-      <PageHeader
-        title={copy.title}
-        subtitle={
-          isAssignment ? (
-            <span className="block text-[13px] font-normal leading-[18px] text-[#64748B]">
-              {copy.subtitle}
-            </span>
-          ) : (
-            copy.subtitle
-          )
-        }
-        action={
-          canCreate ? (
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
-              }}
-              className="h-[34px] shrink-0 px-3.5 text-[13px] font-medium"
-            >
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Create {copy.noun}
-            </Button>
-          ) : (
-            <p className="text-helper text-[#64748B]">Your role cannot create {copy.noun}s.</p>
-          )
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          title={copy.title}
+          subtitle={
+            isAssignment ? (
+              <span className="block text-[13px] font-normal leading-[18px] text-[#64748B]">
+                {copy.subtitle}
+              </span>
+            ) : (
+              copy.subtitle
+            )
+          }
+          action={
+            canCreate ? (
+              <Button
+                onClick={() => {
+                  if (isQuiz) {
+                    router.push("/trainer/quizzes/create");
+                    return;
+                  }
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+                className="h-[34px] shrink-0 px-3.5 text-[13px] font-medium"
+              >
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Create {copy.noun}
+              </Button>
+            ) : (
+              <p className="text-helper text-[#64748B]">Your role cannot create {copy.noun}s.</p>
+            )
+          }
+        />
+      )}
 
       {!countsFailed && (countsLoading || counts) && (
         <div className={`grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-3 [&>:last-child:nth-child(odd)]:min-[480px]:max-lg:col-span-2`}>
@@ -718,6 +793,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
 
       <DataTable
         caption={copy.title}
+        // Quizzes: a row opens the quiz detail page (Ctrl/Cmd+click: new tab). The "..." menu keeps the quick actions.
+        onRowClick={isQuiz ? (row, event) => openQuiz(row, event) : undefined}
         columns={columns}
         rows={list.rows}
         rowKey={(row) => String(row.id)}
@@ -741,6 +818,10 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             <Button
               size="sm"
               onClick={() => {
+                if (isQuiz) {
+                  router.push("/trainer/quizzes/create");
+                  return;
+                }
                 setEditing(null);
                 setFormOpen(true);
               }}
@@ -764,8 +845,13 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           const id = String(row.id);
           const title = String(row.title ?? copy.noun);
           const canPublishDraft = canUpdate && row.status === "DRAFT";
+          const canDeleteRow =
+            canDelete &&
+            Boolean(row.batchId) &&
+            String(row.createdBy ?? "") === currentUserId &&
+            row.hasActivity === false;
           const hasQuestions = num(row.questionCount) > 0;
-          const showSubmissions = isAssignment && (row.status !== "DRAFT" || num(row.submissionCount) > 0);
+          const showSubmissions = row.status !== "DRAFT" || num(row.submissionCount) > 0;
           const isBusy = busyId === id;
 
           return (
@@ -802,31 +888,48 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
                   <span>Manage questions</span>
                 </DropdownMenuItem>
 
-                {showSubmissions && (
+                {!isQuiz && showSubmissions && (
                   <DropdownMenuItem
                     className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
-                    onSelect={() => {
-                      setQuestionsFor(null);
-                      setSubmissionsPage(1);
-                      setSubmissionsFor(row);
-                    }}
+                    onSelect={() => openSubmissions(row)}
                   >
                     <FileCheck2 className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
                     <span>Submissions ({num(row.submissionCount)})</span>
                   </DropdownMenuItem>
                 )}
 
-                {canUpdate && (
+                {isQuiz ? (
                   <DropdownMenuItem
                     className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
                     onSelect={() => {
-                      setEditing(row);
-                      setFormOpen(true);
+                      router.push(`/trainer/quizzes/${encodeURIComponent(id)}/edit`);
                     }}
                   >
-                    <Pencil className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
-                    <span>Edit {copy.noun}</span>
+                    {canUpdate && row.status === "DRAFT" ? (
+                      <>
+                        <Pencil className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                        <span>Edit {copy.noun}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                        <span>View {copy.noun}</span>
+                      </>
+                    )}
                   </DropdownMenuItem>
+                ) : (
+                  canUpdate && (
+                    <DropdownMenuItem
+                      className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-[#102747] hover:bg-[#FDF3F0] hover:text-[#102747] focus:bg-[#FDF3F0] focus:text-[#102747] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]/35"
+                      onSelect={() => {
+                        setEditing(row);
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Pencil className="h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+                      <span>Edit {copy.noun}</span>
+                    </DropdownMenuItem>
+                  )
                 )}
 
                 {canPublishDraft && (
@@ -851,6 +954,20 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
                     </DropdownMenuItem>
                   </>
                 )}
+
+                {canDeleteRow && (
+                  <>
+                    <DropdownMenuSeparator className="my-1 bg-[#F1F5F9]" />
+                    <DropdownMenuItem
+                      disabled={isBusy}
+                      className="min-h-[34px] gap-2.5 rounded-[5px] px-2.5 py-1.5 text-[13px] font-medium text-red-600 hover:bg-red-50 hover:text-red-600 focus:bg-red-50 focus:text-red-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-red-300"
+                      onSelect={() => setDeleteTarget(row)}
+                    >
+                      <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Delete {copy.noun}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           );
@@ -870,6 +987,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             lockSection
             parentId={String(questionsFor.id)}
             assessmentTitle={String(questionsFor.title ?? "")}
+            questionsReadOnly={String(questionsFor.status ?? "") !== "DRAFT"}
+            assessmentNoun={isAssignment ? "Assignment" : "Quiz"}
             title="Question paper"
             subtitle={isAssignment ? "Each question carries its own marks" : "Marks add up to the total"}
             createLabel="Add question"
@@ -879,8 +998,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         </section>
       )}
 
-      {isAssignment && submissionsFor && (
-        <section aria-label={`Submissions for ${String(submissionsFor.title)}`} className="space-y-3">
+      {submissionsFor && (
+        <section id="submissions-section" aria-label={`Submissions for ${String(submissionsFor.title)}`} className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="section-heading">Submissions · {String(submissionsFor.title)}</h2>
             <Button variant="ghost" size="sm" onClick={() => setSubmissionsFor(null)}>
@@ -889,6 +1008,7 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
           </div>
           <DataTable
             caption={`Submissions for ${String(submissionsFor.title)}`}
+            onRowClick={(sub, event) => viewAttempt(sub, event)}
             rowHeight={54}
             actionsWidth={112}
             columns={[
@@ -989,8 +1109,8 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
             }}
             actions={(sub) =>
               sub.status === "IN_PROGRESS" ? null : (
-                <Button variant="outline" size="sm" onClick={() => setReviewing(sub)}>
-                  {canEvaluate && sub.status === "SUBMITTED" ? "Evaluate" : "Review"}
+                <Button variant="outline" size="sm" onClick={() => viewAttempt(sub)}>
+                  {isQuiz ? "View attempt" : canEvaluate && sub.status === "SUBMITTED" ? "Evaluate" : "Review"}
                 </Button>
               )
             }
@@ -998,7 +1118,9 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         </section>
       )}
 
-      <AssessmentForm kind={kind} row={editing} open={formOpen} onClose={() => setFormOpen(false)} />
+      {isAssignment && (
+        <AssessmentForm kind={kind} row={editing} open={formOpen} onClose={() => setFormOpen(false)} />
+      )}
 
       <Dialog
         open={Boolean(reviewing)}
@@ -1058,6 +1180,19 @@ export default function AssessmentsPage({ kind }: { kind: AssessmentKind }) {
         confirmLabel="Publish"
         busy={Boolean(publishTarget && busyId === String(publishTarget.id))}
         onConfirm={confirmPublish}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+        title={`Delete ${copy.noun}`}
+        description={`Delete ${String(deleteTarget?.title ?? copy.noun)}? This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={Boolean(deleteTarget && busyId === String(deleteTarget.id))}
+        onConfirm={confirmDelete}
       />
     </div>
   );

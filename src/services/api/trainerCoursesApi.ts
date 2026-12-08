@@ -1,4 +1,6 @@
 import { apiClient, getApiClientSession } from "./apiClient";
+import { listAll } from "@/features/workspace/api";
+import { resolveBatchStatus } from "@/lib/batchStatus";
 import { cleanDisplayString } from "@/lib/utils";
 import type {
   TrainerFiltersData,
@@ -50,15 +52,10 @@ export async function getTrainerFiltersApi(
     return trainerFiltersInFlight;
   }
 
-  trainerFiltersInFlight = Promise.all([
-    apiClient.get<{ success: boolean; data?: any[] }>("/courses", { params: { limit: 100 } }),
-    apiClient.get<{ success: boolean; data?: any[] }>("/batches", { params: { limit: 100 } }),
-  ])
-    .then(([coursesRes, batchesRes]) => {
-      const rawData = {
-        courses: Array.isArray(coursesRes.data?.data) ? coursesRes.data.data : [],
-        batches: Array.isArray(batchesRes.data?.data) ? batchesRes.data.data : [],
-      };
+  // listAll pages through every result (no 100-row cap) and shares a 60s cache with the other trainer pages.
+  trainerFiltersInFlight = Promise.all([listAll("/courses"), listAll("/batches")])
+    .then(([courseRows, batchRows]) => {
+      const rawData = { courses: courseRows as any[], batches: batchRows as any[] };
       const normalizedCourses: CourseFilterItem[] = (rawData.courses || []).map(
         (c: any) => ({
           id: c.id,
@@ -76,6 +73,10 @@ export async function getTrainerFiltersApi(
           courseId: b.courseId || null,
           courseName: b.courseName ? cleanDisplayString(b.courseName) : null,
           startDate: b.startDate || null,
+          endDate: b.endDate || null,
+          institutionId: b.institutionId || null,
+          institutionName: b.institutionName ? cleanDisplayString(b.institutionName) : null,
+          status: resolveBatchStatus(b) || null,
         })
       );
       const data: TrainerFiltersData = {

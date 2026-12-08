@@ -1,4 +1,6 @@
 import { apiClient } from "./apiClient";
+import { emitDataChanged } from "@/lib/dataEvents";
+import type { MarksPreview } from "./assignmentsApi";
 
 /** A project submission as returned by GET /projects (staff view, scoped on the server to the trainer's batches). */
 export interface ProjectRecord {
@@ -136,6 +138,9 @@ export interface AssignmentCounts {
 export interface AssignmentBatch {
   id: string;
   name: string;
+  /** Which institution the batch belongs to (a project can span batches of two institutions). */
+  institutionId?: string | null;
+  institutionName?: string | null;
 }
 
 export interface ProjectAssignment {
@@ -375,3 +380,134 @@ export async function getProjectReport(
 
 export const projectReportExportPath = (batchId: string, assignmentId?: string) =>
   `/reports/batches/${encodeURIComponent(batchId)}/projects/export${assignmentId ? `?assignmentId=${encodeURIComponent(assignmentId)}` : ""}`;
+
+// ---------------------------------------------------------------------------
+// Project marks (GET/PUT /project-assignments/:id/marks, template, preview; GET /project-marks)
+// ---------------------------------------------------------------------------
+
+export type ProjectMarkStatus = "EVALUATED" | "PENDING" | "NOT_SUBMITTED";
+
+export interface ProjectRegisterRow {
+  enrollmentId: string;
+  traineeId: string;
+  registrationNumber: string | null;
+  name: string;
+  batchId: string;
+  batchName: string;
+  submissionId: string | null;
+  fileName: string | null;
+  submittedAt: string | null;
+  isLate: boolean;
+  status: ProjectMarkStatus;
+  maxMarks: number | null;
+  obtainedMarks: number | null;
+  percentage: number | null;
+  remarks: string | null;
+  evaluatedAt: string | null;
+  evaluatedBy: string | null;
+  version: number;
+}
+
+export interface ProjectMarksRegister {
+  assignment: { id: string; title: string; status: string; deadline: string; courseId: string; courseName: string | null; maxMarks: number | null };
+  rows: ProjectRegisterRow[];
+  summary: { eligible: number; submitted: number; evaluated: number; pending: number; notSubmitted: number };
+}
+
+export async function getProjectMarksRegister(id: string, signal?: AbortSignal): Promise<ProjectMarksRegister> {
+  const response = await apiClient.get<{ data: ProjectMarksRegister }>(`/project-assignments/${encodeURIComponent(id)}/marks`, { signal });
+  return response.data.data;
+}
+
+export async function saveProjectMarks(
+  id: string,
+  entries: Array<{ enrollmentId: string; obtainedMarks: number; remarks: string | null; expectedVersion: number }>,
+  source: "MANUAL" | "EXCEL" = "MANUAL"
+) {
+  const response = await apiClient.put<{ data: { saved: number; created: number; corrected: number; unchanged: number } }>(
+    `/project-assignments/${encodeURIComponent(id)}/marks`,
+    { entries, source }
+  );
+  emitDataChanged("/project-assignments");
+  emitDataChanged("/projects");
+  return response.data.data;
+}
+
+export const projectMarksTemplatePath = (id: string) => `/project-assignments/${encodeURIComponent(id)}/marks/template`;
+
+export async function previewProjectMarks(id: string, file: File): Promise<MarksPreview> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await apiClient.post<{ data: MarksPreview }>(`/project-assignments/${encodeURIComponent(id)}/marks/preview`, form, {
+    headers: { "Content-Type": undefined },
+  });
+  return response.data.data;
+}
+
+/** One trainee's mark on one graded project (GET /project-marks). */
+export interface ProjectMarkRow {
+  projectAssignmentId: string;
+  projectTitle: string;
+  projectStatus: string;
+  enrollmentId: string;
+  traineeId: string;
+  registrationNumber: string | null;
+  traineeName: string | null;
+  courseName: string;
+  batchId: string;
+  batchName: string;
+  institutionId: string;
+  institutionName: string;
+  submissionId: string | null;
+  fileName: string | null;
+  submittedAt: string | null;
+  isLate: boolean;
+  maxMarks: number;
+  marks: number | null;
+  percentage: number | null;
+  remarks: string | null;
+  evaluatedAt: string | null;
+  status: ProjectMarkStatus;
+  /** The evaluation version to send back as expectedVersion when saving (0 = not evaluated yet). */
+  version?: number;
+}
+
+export interface ProjectMarksSummary {
+  evaluated: number;
+  pending: number;
+  notSubmitted: number;
+  avgMarks: number | null;
+  avgPercentage: number | null;
+}
+
+export interface ProjectMarksQuery {
+  institutionId?: string;
+  courseId?: string;
+  batchId?: string;
+  projectAssignmentId?: string;
+  markStatus?: string;
+  search?: string;
+  page: number;
+  limit: number;
+}
+
+export async function listProjectMarks(query: ProjectMarksQuery, signal?: AbortSignal) {
+  const response = await apiClient.get<{
+    data: ProjectMarkRow[];
+    pagination: { page: number; totalPages: number; totalRecords: number };
+    meta?: { summary?: ProjectMarksSummary };
+  }>("/project-marks", {
+    params: {
+      institutionId: query.institutionId || undefined,
+      courseId: query.courseId || undefined,
+      batchId: query.batchId || undefined,
+      projectAssignmentId: query.projectAssignmentId || undefined,
+      markStatus: query.markStatus || undefined,
+      search: query.search || undefined,
+      page: query.page,
+      limit: query.limit,
+    },
+    signal,
+  });
+  return { rows: response.data.data, pagination: response.data.pagination, summary: response.data.meta?.summary ?? null };
+}

@@ -15,7 +15,12 @@ export interface BatchFilterItem {
   batchId?: string;
   courseId?: string | null;
   courseName?: string | null;
+  institutionId?: string | null;
+  institutionName?: string | null;
+  /** Effective lifecycle status (PLANNED | ACTIVE | ENDED | COMPLETED | CANCELLED). */
+  status?: string | null;
   startDate?: string | null;
+  endDate?: string | null;
 }
 
 export interface TrainerFiltersData {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
-import { Toaster } from "sonner";
+import { AppToaster } from "@/components/ui/AppToaster";
 import StoreProvider from "@/store/StoreProvider";
 import "./globals.css";
 
@@ -34,7 +34,7 @@ export default function RootLayout({
       <body suppressHydrationWarning className="font-sans min-h-screen bg-[#FDF1EE] text-[#141413] antialiased selection:bg-brand-100 selection:text-brand-900">
         <StoreProvider>
           {children}
-          <Toaster position="top-right" richColors closeButton />
+          <AppToaster />
         </StoreProvider>
       </body>
     </html>

@@ -2,9 +2,6 @@ import { PORTAL, apiClient, refreshSessionData, setApiClientSession } from "./ap
 import {
   LoginPayload,
   LoginResponseData,
-  VerifyOtpPayload,
-  VerifyOtpResponseData,
-  ResendOtpPayload,
   SessionRestoreResponseData,
   ResetPasswordPayload,
   SetPasswordPayload,
@@ -12,62 +9,57 @@ import {
 } from "../types/auth.types";
 import { ApiResponse } from "../types/common.types";
 
+const LOGOUT_TIMEOUT_MS = 2000;
+
+async function postLogoutWithTimeout(endpoint: "/auth/logout" | "/auth/logout-all"): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS);
+  try {
+    await apiClient.post(endpoint, {}, { signal: controller.signal, timeout: LOGOUT_TIMEOUT_MS });
+  } finally {
+    clearTimeout(timer);
+    // The API clears both cookies in its response; this clears what the
+    // client keeps — the recorded identity and its cached reads.
+    setApiClientSession(null);
+  }
+}
+
 /**
  * Authentication against the API.
  *
  * No function here returns or stores a token: the API delivers both the
  * access token and the refresh token as httpOnly cookies, so the browser
  * holds them and this code never sees them. What these calls hand back is the
- * `user` profile and the expiry hints the client uses to schedule its next
- * refresh.
+ * `user` profile.
  *
  * `setApiClientSession` records *who* is signed in, for cache partitioning
  * only. It is not a credential.
  */
 export const authApi = {
   /**
-   * Submits credentials and device ID to backend: POST /auth/login
-   * If 2FA/OTP is required, returns verificationId and requiresOtp flag.
+   * Signs in with email, password and device ID: POST /auth/login.
+   *
+   * A successful response is the session itself — the API has already set the
+   * cookies — so the `user` it returns is all there is to keep. A response with
+   * no `user` is not a session and is treated as a failure, the same as
+   * `restoreSession`, rather than leaving the sign-in form waiting.
    */
   async login(payload: LoginPayload): Promise<LoginResponseData> {
     // `portal` is what stops an account that is not a Trainer from opening a
     // session here. The server refuses it outright rather than issuing a token
     // the browser then declines to render — so there is nothing to route around.
-    const response = await apiClient.post<LoginResponseData | ApiResponse<LoginResponseData>>(
+    const response = await apiClient.post<ApiResponse<LoginResponseData>>(
       "/auth/login",
       { ...payload, portal: PORTAL }
     );
 
-    const data = (response.data as any)?.data || response.data;
-    if (data?.user?.id) setApiClientSession(data.user.id);
+    const data = response.data?.data;
+    if (!data?.user) {
+      throw new Error("Sign-in did not complete. Please try again.");
+    }
 
+    setApiClientSession(data.user.id);
     return data;
-  },
-
-  /**
-   * Submits OTP code for 2FA verification: POST /auth/verify-otp
-   */
-  async verifyOtp(payload: VerifyOtpPayload): Promise<VerifyOtpResponseData> {
-    const response = await apiClient.post<VerifyOtpResponseData | ApiResponse<VerifyOtpResponseData>>(
-      "/auth/verify-otp",
-      { ...payload, portal: PORTAL }
-    );
-
-    const data = (response.data as any)?.data || response.data;
-    if (data?.user?.id) setApiClientSession(data.user.id);
-
-    return data;
-  },
-
-  /**
-   * Resends OTP code for pending verification: POST /auth/resend-otp
-   */
-  async resendOtp(payload: ResendOtpPayload): Promise<{ message: string; success?: boolean }> {
-    const response = await apiClient.post<{ message: string; success?: boolean }>(
-      "/auth/resend-otp",
-      { verificationId: payload.verificationId }
-    );
-    return response.data;
   },
 
   /**
@@ -90,16 +82,17 @@ export const authApi = {
   },
 
   /**
-   * Logs out from server: POST /auth/logout
+   * Logs out from server: POST /auth/logout (bounded by a hard 2000 ms timeout)
    */
   async logout(): Promise<void> {
-    try {
-      await apiClient.post("/auth/logout", {});
-    } finally {
-      // The API clears both cookies in its response; this clears what the
-      // client keeps — the recorded identity and its cached reads.
-      setApiClientSession(null);
-    }
+    await postLogoutWithTimeout("/auth/logout");
+  },
+
+  /**
+   * Logs out from all devices on server: POST /auth/logout-all (bounded by a hard 2000 ms timeout)
+   */
+  async logoutAll(): Promise<void> {
+    await postLogoutWithTimeout("/auth/logout-all");
   },
 
   /**
