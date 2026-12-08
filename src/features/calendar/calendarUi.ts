@@ -2,7 +2,7 @@ import { formatTime12 } from "@/components/ui/time-input";
 import { isBatchEligibleForNewContent, nowMinutesInBatchZone, resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import type { BatchFilterItem } from "@/services/types/trainerCourses.types";
-import type { CalendarSession, SessionPhase } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession, Holiday, SessionPhase } from "@/services/types/trainerCalendar.types";
 
 export const CALENDAR_PATH = "/trainer/calendar";
 export const createPath = (date?: string, time?: string) => {
@@ -60,6 +60,50 @@ export const timeRange = (s: Pick<CalendarSession, "startTime" | "endTime">): st
 /** Short start label for compact calendar chips. */
 export const startLabel = (s: Pick<CalendarSession, "startTime">): string => (s.startTime ? formatTime12(s.startTime) : "No time");
 
+/**
+ * Sessions an administrator scheduled look different from the trainer's own: violet instead of the phase colours
+ * (cancelled ones stay red so they still read as cancelled).
+ */
+export const ADMIN_STYLES = {
+  event: "border-l-[#7C3AED] bg-[#F5F3FF] text-[#4C1D95] hover:bg-[#EDE9FE]",
+  bar: "bg-[#7C3AED]",
+  badge: "border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]",
+  card: "border-[#DDD6FE] bg-[#FBFAFF]",
+};
+export const isAdminSession = (s: Pick<CalendarSession, "source" | "phase">): boolean => s.source === "ADMIN" && s.phase !== "CANCELLED";
+export const eventClass = (s: Pick<CalendarSession, "source" | "phase">): string =>
+  isAdminSession(s) ? ADMIN_STYLES.event : PHASE_STYLES[s.phase].event;
+export const barClass = (s: Pick<CalendarSession, "source" | "phase">): string =>
+  isAdminSession(s) ? ADMIN_STYLES.bar : PHASE_STYLES[s.phase].bar;
+
+/** All the holidays set together (one title, one day), shown once however many batches they cover. */
+export interface HolidayGroup {
+  key: string;
+  date: string;
+  title: string;
+  items: Holiday[];
+  /** Set by someone else (an administrator), not by the signed-in trainer. */
+  byOthers: boolean;
+  canDelete: boolean;
+}
+
+export const groupHolidays = (items: Holiday[]): Map<string, HolidayGroup[]> => {
+  const groups = new Map<string, HolidayGroup>();
+  for (const h of items) {
+    const key = `${h.holidayDate}|${h.groupId}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(h);
+      existing.canDelete = existing.canDelete || h.canDelete;
+    } else {
+      groups.set(key, { key, date: h.holidayDate, title: h.title, items: [h], byOthers: !h.mine, canDelete: h.canDelete });
+    }
+  }
+  const byDate = new Map<string, HolidayGroup[]>();
+  for (const g of groups.values()) byDate.set(g.date, [...(byDate.get(g.date) ?? []), g]);
+  return byDate;
+};
+
 export const sourceLabel = (s: Pick<CalendarSession, "source" | "createdByName">): string => {
   if (s.source === "SELF") return "Created by you";
   if (s.source === "ADMIN") return "Scheduled by administrator";
@@ -72,6 +116,9 @@ export const byTime = (a: CalendarSession, b: CalendarSession) =>
 /** Today's calendar date in Asia/Kolkata, the zone every session date is expressed in. */
 export const todayYmd = todayInBatchZone;
 export const nowMinutes = nowMinutesInBatchZone;
+
+/** A session dated before today: view-only (today's sessions can still be edited). */
+export const isPastSession = (s: Pick<CalendarSession, "sessionDate">): boolean => dateOnly(s.sessionDate) < todayYmd();
 
 export interface Eligibility {
   ok: boolean;

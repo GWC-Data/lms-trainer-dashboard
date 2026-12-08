@@ -32,7 +32,7 @@ import type {
 } from "@/services/types/trainerCalendar.types";
 import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
 import { useSessionConflict } from "./useSessionConflict";
-import { CALENDAR_PATH, batchEligibility, nowMinutes, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
+import { CALENDAR_PATH, batchEligibility, isPastSession, nowMinutes, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
 import { SessionScopePicker, defaultScope, institutionKey, type ScopeValue } from "./SessionScopePicker";
 
 const FORM_ID = "calendar-session-form";
@@ -302,7 +302,7 @@ function MainSessionCard({
               />
             )}
           </FormField>
-          <FormField id="s-start" label="Start time" optional error={errors.startTime}>
+          <FormField id="s-start" label="Start time" required error={errors.startTime}>
             {(p) => (
               <TimeInput
                 id={p.id}
@@ -312,12 +312,11 @@ function MainSessionCard({
                 disabled={scheduleLocked}
                 value={values.startTime}
                 onChange={set("startTime")}
-                clearable
                 className={pickerCls}
               />
             )}
           </FormField>
-          <FormField id="s-end" label="End time" optional error={errors.endTime}>
+          <FormField id="s-end" label="End time" required error={errors.endTime}>
             {(p) => (
               <TimeInput
                 id={p.id}
@@ -327,7 +326,6 @@ function MainSessionCard({
                 disabled={scheduleLocked}
                 value={values.endTime}
                 onChange={set("endTime")}
-                clearable
                 className={pickerCls}
               />
             )}
@@ -544,8 +542,9 @@ function validate(values: Values, checkSchedule: boolean, today: string, origina
   if (checkSchedule) {
     if (!YMD.test(values.sessionDate)) errors.sessionDate = "Choose the session date.";
     else if (values.sessionDate < today) errors.sessionDate = "Sessions cannot be scheduled in the past.";
-    // Both times are optional; an end time only makes sense after a start time.
-    if (values.endTime && !values.startTime) errors.startTime = "Add a start time, or clear the end time.";
+    // A session always has a start and an end time.
+    if (!values.startTime) errors.startTime = "Select a start time.";
+    if (!values.endTime) errors.endTime = "Select an end time.";
     const s = toMinutes(values.startTime);
     const e = toMinutes(values.endTime);
     if (s !== null && e !== null && e <= s) errors.endTime = "The end time must be after the start time.";
@@ -566,8 +565,8 @@ const toPayload = (v: Values): SessionFormPayload => ({
   venue: v.venue.trim() || undefined,
   meetingLink: v.meetingLink.trim() || undefined,
   sessionDate: v.sessionDate,
-  startTime: v.startTime || undefined,
-  endTime: v.endTime || undefined,
+  startTime: v.startTime,
+  endTime: v.endTime,
 });
 
 /** /trainer/calendar/create */
@@ -980,7 +979,8 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submittingRef.current || !session) return;
-    const found = validate(values, scheduleChanged || scopeChanged, today, originalSchedule);
+    // A session saved without a time (older data) must be given one before it can be saved again.
+    const found = validate(values, scheduleChanged || scopeChanged || !values.startTime || !values.endTime, today, originalSchedule);
     if (!attendanceTaken) {
       if (!scope.courseId) found.courseId = "Choose a course.";
       if (scope.batchIds.length === 0) found.batchIds = "Select at least one batch.";
@@ -1074,7 +1074,9 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
           <p className="max-w-md text-[13px] text-[#64748B]">
             {session.status === "CANCELLED"
               ? "Cancelled sessions can’t be edited."
-              : `${sourceLabel(session)}. You can view it on the calendar, but only whoever scheduled it can change it.`}
+              : isPastSession(session)
+                ? "This session is in the past. You can view it on the calendar, but only today’s and upcoming sessions can be edited."
+                : `${sourceLabel(session)}. You can view it on the calendar, but only whoever scheduled it can change it.`}
           </p>
           <Button type="button" variant="outline" size="sm" onClick={() => void leave()}>
             Back to calendar

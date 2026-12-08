@@ -5,10 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  CalendarOff,
   ChevronLeft,
   ChevronRight,
   Plus,
+  ShieldCheck,
+  Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   addDays,
   addMonths,
@@ -25,23 +29,30 @@ import { Button } from "@/components/ui/Button";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
-import { onDataChanged } from "@/lib/dataEvents";
+import { fireThemeAlert, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
+import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
 import { cn } from "@/lib/utils";
-import { getCalendarSessionsApi } from "@/services/api/trainerCalendarApi";
+import { deleteHolidayApi, getCalendarSessionsApi, getHolidaysApi } from "@/services/api/trainerCalendarApi";
 import { getTrainerFiltersApi } from "@/services/api/trainerCoursesApi";
-import type { CalendarSession } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession, Holiday } from "@/services/types/trainerCalendar.types";
 import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
 import { cleanDisplayString } from "@/lib/utils";
 import {
+  ADMIN_STYLES,
   PHASE_STYLES,
+  barClass,
   byTime,
   createPath,
   editPath,
+  eventClass,
+  groupHolidays,
+  isAdminSession,
   startLabel,
   timeRange,
   todayYmd,
+  type HolidayGroup,
 } from "./calendarUi";
+import { HolidayDialog } from "./HolidayDialog";
 import { SessionDetailDialog } from "./SessionDetailDialog";
 import { cancelSessionFlow, deleteSessionFlow, type SessionActionOutcome } from "./sessionActions";
 import { WeekGrid } from "./WeekGrid";
@@ -58,6 +69,7 @@ interface Loaded {
   start: string;
   end: string;
   items: CalendarSession[];
+  holidays: Holiday[];
 }
 
 /** Trainer scheduling workspace: filters, month/week calendar (70%) and the selected day's agenda (30%). */
@@ -83,6 +95,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [holidayOpen, setHolidayOpen] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   // Direction of the last navigation, used only to pick a short CSS transition for the calendar body.
   const [motion, setMotion] = useState<"" | "next" | "prev" | "fade">("");
@@ -123,10 +136,14 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     const id = ++requestId.current;
     setLoading(true);
     setError(null);
-    getCalendarSessionsApi({ startDate: range.start, endDate: range.end })
-      .then((items) => {
+    // Holidays are secondary: if they cannot be loaded the sessions still show.
+    Promise.all([
+      getCalendarSessionsApi({ startDate: range.start, endDate: range.end }),
+      getHolidaysApi({ startDate: range.start, endDate: range.end }).catch((): Holiday[] => []),
+    ])
+      .then(([items, holidays]) => {
         if (id !== requestId.current) return;
-        const entry = { start: range.start, end: range.end, items };
+        const entry = { start: range.start, end: range.end, items, holidays };
         cache.current = [...cache.current.filter((c) => !(c.start >= entry.start && c.end <= entry.end)), entry];
         setLoaded(entry);
       })
@@ -213,6 +230,45 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     return map;
   }, [visibleSessions]);
 
+  const batchCourse = useMemo(() => new Map(batches.map((b) => [b.id, String(b.courseId ?? "")])), [batches]);
+  const holidaysByDate = useMemo(() => {
+    const visible = (loaded?.holidays ?? []).filter(
+      (h) =>
+        h.holidayDate >= range.start &&
+        h.holidayDate <= range.end &&
+        (institutionId === ALL || h.institutionId === institutionId) &&
+        (batchId === ALL || h.batchId === batchId) &&
+        (courseId === ALL || batchCourse.get(h.batchId) === courseId)
+    );
+    return groupHolidays(visible);
+  }, [loaded, range.start, range.end, institutionId, batchId, courseId, batchCourse]);
+  const dayHolidays = holidaysByDate.get(selected) ?? [];
+
+  const removeHoliday = async (g: HolidayGroup) => {
+    const target = g.items.find((i) => i.canDelete);
+    if (!target) return;
+    const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+    const manageable = g.items.filter((i) => i.canDelete).length;
+    const result = await fireThemeAlert({
+      title: "Remove this holiday?",
+      html: `<div style="text-align:left"><p style="margin:0 0 8px">Sessions and attendance will be allowed again on that day.</p><p style="margin:0"><strong style="color:#142B49">${esc(g.title)}</strong><br/>${manageable} ${manageable === 1 ? "batch" : "batches"}</p></div>`,
+      showCancelButton: true,
+      confirmButtonText: "Remove holiday",
+      cancelButtonText: "Keep it",
+      reverseButtons: true,
+      focusCancel: true,
+      width: 440,
+    });
+    if (!result.isConfirmed) return;
+    try {
+      await deleteHolidayApi(target.id, "GROUP");
+      emitDataChanged("/attendance/calendar");
+      toast.success("Holiday removed.");
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "Unable to remove this holiday."));
+    }
+  };
+
   const daySessions = byDate.get(selected) ?? [];
   const dayTotal = inRange.filter((s) => s.sessionDate === selected).length;
   const detail = detailId ? (loaded?.items.find((s) => s.id === detailId) ?? null) : null;
@@ -288,11 +344,21 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         title="Calendar"
         subtitle="Manage your teaching schedule and batch sessions."
         action={
-          <Button asChild className="gap-1.5 px-4 active:translate-y-px motion-reduce:active:translate-y-0">
-            <Link href={createPath(canCreateOnSelected ? selected : undefined)}>
-              <Plus className="h-4 w-4" aria-hidden="true" /> Create session
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHolidayOpen(true)}
+              className="gap-1.5 px-4 active:translate-y-px motion-reduce:active:translate-y-0"
+            >
+              <CalendarOff className="h-4 w-4" aria-hidden="true" /> Holiday
+            </Button>
+            <Button asChild className="gap-1.5 px-4 active:translate-y-px motion-reduce:active:translate-y-0">
+              <Link href={createPath(canCreateOnSelected ? selected : undefined)}>
+                <Plus className="h-4 w-4" aria-hidden="true" /> Create session
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -334,6 +400,17 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 options={[{ value: ALL, label: "All batches" }, ...batchOptions]}
               />
             </div>
+            <ul aria-label="Legend" className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#64748B] max-lg:hidden">
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px] bg-[#3B82F6]" /> Your sessions
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className={cn("h-2.5 w-2.5 rounded-[3px]", ADMIN_STYLES.bar)} /> Scheduled by admin
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px] bg-[#F59E0B]" /> Holiday
+              </li>
+            </ul>
             {hasFilters && (
               <button
                 type="button"
@@ -473,6 +550,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                             key={toYmd(day)}
                             day={day}
                             sessions={byDate.get(toYmd(day)) ?? []}
+                            holidays={holidaysByDate.get(toYmd(day)) ?? []}
                             inMonth={day.getMonth() === anchor.getMonth()}
                             isToday={toYmd(day) === today}
                             isSelected={toYmd(day) === selected}
@@ -492,6 +570,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                     <WeekGrid
                       days={range.days}
                       byDate={byDate}
+                      holidaysByDate={holidaysByDate}
                       today={today}
                       selected={selected}
                       onSelect={(ymd) => selectDay(ymd, true)}
@@ -523,7 +602,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
               <p className="mt-0.5 text-[13px] text-[#64748B]" aria-live="polite">
                 {loading
                   ? "Loading…"
-                  : `${daySessions.length} scheduled ${daySessions.length === 1 ? "session" : "sessions"}`}
+                  : `${daySessions.length} scheduled ${daySessions.length === 1 ? "session" : "sessions"}${dayHolidays.length > 0 ? " · Holiday" : ""}`}
               </p>
             </div>
 
@@ -536,7 +615,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 </div>
               ) : error ? (
                 <p className="py-6 text-center text-[13px] text-[#64748B]">The schedule couldn’t be loaded.</p>
-              ) : daySessions.length === 0 ? (
+              ) : daySessions.length === 0 && dayHolidays.length === 0 ? (
                 <div className="py-4">
                   <p className="text-[13px] text-[#64748B]">
                     {dayTotal > 0 ? "No matching sessions" : "No sessions"}
@@ -551,6 +630,17 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                   )}
                 </div>
               ) : (
+                <>
+                {dayHolidays.length > 0 && (
+                  <ul className="mb-4 space-y-3" aria-label="Holidays">
+                    {dayHolidays.map((g) => (
+                      <HolidayCard key={g.key} g={g} onRemove={() => void removeHoliday(g)} />
+                    ))}
+                  </ul>
+                )}
+                {daySessions.length === 0 && (
+                  <p className="text-[13px] text-[#64748B]">{dayTotal > 0 ? "No matching sessions" : "No sessions on this day."}</p>
+                )}
                 <ul className="space-y-4">
                   {daySessions.map((s, i) => (
                     <AgendaItem
@@ -561,6 +651,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                     />
                   ))}
                 </ul>
+                </>
               )}
             </div>
             </div>
@@ -573,6 +664,14 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         onOpenChange={(open) => !open && setDetailId(null)}
         onCancel={(s) => void handleCancel(s)}
         onDelete={(s) => void handleDelete(s)}
+      />
+
+      <HolidayDialog
+        open={holidayOpen}
+        onOpenChange={setHolidayOpen}
+        batches={batches}
+        defaultDate={canCreateOnSelected ? selected : undefined}
+        onCreated={refresh}
       />
     </div>
   );
@@ -589,13 +688,16 @@ function Chip({ s, onOpen }: { s: CalendarSession; onOpen: (s: CalendarSession) 
       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
       className={cn(
         "flex w-full min-w-0 flex-col rounded-[4px] border-l-[3px] px-1.5 py-1 text-left transition-[background-color,box-shadow] duration-150 hover:shadow-[0_1px_4px_rgba(20,43,73,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-        PHASE_STYLES[s.phase].event
+        eventClass(s)
       )}
     >
       <span className="block truncate text-[11px] leading-tight text-[#64748B] tabular-nums">
         {startLabel(s)}
       </span>
-      <span className="block truncate text-xs font-semibold leading-tight">{s.title}</span>
+      <span className="flex min-w-0 items-center gap-1 text-xs font-semibold leading-tight">
+        {isAdminSession(s) && <ShieldCheck className="h-3 w-3 shrink-0" aria-label="Scheduled by admin" />}
+        <span className="truncate">{s.title}</span>
+      </span>
     </button>
   );
 }
@@ -603,6 +705,7 @@ function Chip({ s, onOpen }: { s: CalendarSession; onOpen: (s: CalendarSession) 
 function DayCell({
   day,
   sessions,
+  holidays,
   inMonth,
   isToday,
   isSelected,
@@ -614,6 +717,7 @@ function DayCell({
 }: {
   day: Date;
   sessions: CalendarSession[];
+  holidays: HolidayGroup[];
   inMonth: boolean;
   isToday: boolean;
   isSelected: boolean;
@@ -623,7 +727,8 @@ function DayCell({
   onOpen: (s: CalendarSession) => void;
   onCreate: () => void;
 }) {
-  const shown = sessions.slice(0, 2);
+  const hasHoliday = holidays.length > 0;
+  const shown = sessions.slice(0, hasHoliday ? 1 : 2);
   const more = sessions.length - shown.length;
   return (
     <div
@@ -635,7 +740,9 @@ function DayCell({
         lastRow && "border-b-0",
         isToday
           ? "bg-[#FDF3F0]"
-          : !inMonth
+          : hasHoliday && inMonth
+            ? "bg-[#FFFBEB] hover:bg-[#FEF3C7]/70"
+            : !inMonth
             ? "bg-[#F8FAFC] hover:bg-[#F1F5F9]"
             : isSelected
               ? "bg-[#F8FAFC]/80 ring-1 ring-inset ring-[#DE896A]/45"
@@ -681,6 +788,16 @@ function DayCell({
 
       {/* Desktop >= md: 2-line tinted chips with 3px coloured left border */}
       <div className="hidden min-w-0 flex-col gap-1 md:flex">
+        {holidays.slice(0, 1).map((g) => (
+          <span
+            key={g.key}
+            title={`Holiday: ${g.title} (${g.items.length} ${g.items.length === 1 ? "batch" : "batches"})`}
+            className="flex min-w-0 items-center gap-1 rounded-[4px] border-l-[3px] border-l-[#F59E0B] bg-[#FEF3C7] px-1.5 py-1 text-[11px] font-semibold leading-tight text-[#92400E]"
+          >
+            <CalendarOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{g.title}</span>
+          </span>
+        ))}
         {shown.map((s) => (
           <Chip key={s.id} s={s} onOpen={onOpen} />
         ))}
@@ -699,11 +816,17 @@ function DayCell({
       </div>
 
       {/* Mobile < md: coloured dot + time only */}
-      {sessions.length > 0 && (
+      {(sessions.length > 0 || hasHoliday) && (
         <div className="flex min-w-0 flex-col gap-0.5 md:hidden" aria-hidden="true">
+          {hasHoliday && (
+            <span className="flex min-w-0 items-center gap-1 text-[10px] font-medium leading-tight text-[#92400E]">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
+              <span className="truncate">Holiday</span>
+            </span>
+          )}
           {shown.map((s) => (
             <span key={s.id} className="flex min-w-0 items-center gap-1 text-[10px] leading-tight text-[#475569]">
-              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", PHASE_STYLES[s.phase].bar)} />
+              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", barClass(s))} />
               <span className="truncate tabular-nums">{startLabel(s)}</span>
             </span>
           ))}
@@ -717,6 +840,7 @@ function DayCell({
 /** Timeline agenda item matching the right day panel: vertical grey rail + dot + time range + white card. */
 function AgendaItem({ s, index, onView }: { s: CalendarSession; index: number; onView: () => void }) {
   const phase = PHASE_STYLES[s.phase];
+  const admin = isAdminSession(s);
   return (
     <li
       style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}
@@ -728,12 +852,17 @@ function AgendaItem({ s, index, onView }: { s: CalendarSession; index: number; o
       />
       <span
         aria-hidden="true"
-        className="absolute left-0 top-1.5 h-2.5 w-2.5 rounded-full bg-[#94A3B8]"
+        className={cn("absolute left-0 top-1.5 h-2.5 w-2.5 rounded-full", admin ? ADMIN_STYLES.bar : "bg-[#94A3B8]")}
       />
       <p className="text-xs font-normal leading-4 tabular-nums text-[#64748B]">
         {timeRange(s)}
       </p>
-      <div className="mt-2 rounded-xl border border-[#E5E7EB] bg-white p-3.5 transition-shadow duration-150 hover:shadow-[0_2px_8px_rgba(20,43,73,0.06)] motion-reduce:transition-none">
+      <div
+        className={cn(
+          "mt-2 rounded-xl border p-3.5 transition-shadow duration-150 hover:shadow-[0_2px_8px_rgba(20,43,73,0.06)] motion-reduce:transition-none",
+          admin ? cn(ADMIN_STYLES.card, "border-l-[3px] border-l-[#7C3AED]") : "border-[#E5E7EB] bg-white"
+        )}
+      >
         <h3 className="break-words text-[15px] font-semibold leading-5 text-[#142B49]">
           {s.title}
         </h3>
@@ -746,6 +875,17 @@ function AgendaItem({ s, index, onView }: { s: CalendarSession; index: number; o
           >
             {phase.label}
           </span>
+          {s.source !== "SELF" && (
+            <span
+              className={cn(
+                "ml-1.5 inline-flex items-center gap-1 rounded-[5px] border px-2 py-0.5 text-[11px] font-medium",
+                admin ? ADMIN_STYLES.badge : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]"
+              )}
+            >
+              {s.source === "ADMIN" && <ShieldCheck className="h-3 w-3" aria-hidden="true" />}
+              {s.source === "ADMIN" ? "Admin" : s.createdByName || "Trainer"}
+            </span>
+          )}
         </div>
         <p className="mt-2 break-words text-[13px] text-[#64748B]">
           {s.courseName} · {s.batchName}
@@ -769,6 +909,45 @@ function AgendaItem({ s, index, onView }: { s: CalendarSession; index: number; o
           )}
         </div>
       </div>
+    </li>
+  );
+}
+
+/** A holiday on the selected day: set by the trainer (removable) or by an administrator (read-only). */
+function HolidayCard({ g, onRemove }: { g: HolidayGroup; onRemove: () => void }) {
+  const names = g.items.map((i) => `${i.institutionName} · ${i.batchName}`);
+  const shown = names.slice(0, 2);
+  const rest = names.length - shown.length;
+  return (
+    <li className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-[#FEF3C7] text-[#B45309]">
+            <CalendarOff className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="break-words text-[15px] font-semibold leading-5 text-[#78350F]">{g.title}</h3>
+            <p className="mt-0.5 text-[12px] font-medium text-[#B45309]">
+              Holiday · {g.byOthers ? "Set by admin" : "Set by you"}
+            </p>
+          </div>
+        </div>
+        {g.canDelete && (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove holiday ${g.title}`}
+            title="Remove holiday"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[#B45309] transition-colors hover:bg-[#FEF3C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <p className="mt-2 break-words text-[12.5px] text-[#92400E]/90">
+        {shown.join(", ")}
+        {rest > 0 ? ` +${rest} more` : ""}
+      </p>
     </li>
   );
 }

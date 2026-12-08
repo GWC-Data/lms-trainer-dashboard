@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { APP_TIME_ZONE } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import type { CalendarSession } from "@/services/types/trainerCalendar.types";
-import { PHASE_STYLES, timeRange, toMinutes } from "./calendarUi";
+import { eventClass, timeRange, toMinutes, type HolidayGroup } from "./calendarUi";
 
 const HOUR_H = 52;
 const DEFAULT_START = 8;
@@ -76,6 +76,7 @@ function layout(sessions: CalendarSession[], originMin: number): Placed[] {
 export function WeekGrid({
   days,
   byDate,
+  holidaysByDate,
   today,
   selected,
   onSelect,
@@ -84,6 +85,7 @@ export function WeekGrid({
 }: {
   days: Date[];
   byDate: Map<string, CalendarSession[]>;
+  holidaysByDate?: Map<string, HolidayGroup[]>;
   today: string;
   selected: string;
   onSelect: (ymd: string) => void;
@@ -164,6 +166,15 @@ export function WeekGrid({
                 >
                   {format(day, "d")}
                 </span>
+                {(holidaysByDate?.get(ymd) ?? []).slice(0, 1).map((g) => (
+                  <span
+                    key={g.key}
+                    title={`Holiday: ${g.title}`}
+                    className="mt-0.5 max-w-full truncate rounded-[4px] bg-[#FEF3C7] px-1.5 text-[10.5px] font-semibold leading-4 text-[#92400E]"
+                  >
+                    {g.title}
+                  </span>
+                ))}
               </button>
             );
           })}
@@ -188,7 +199,7 @@ export function WeekGrid({
                       title={`${s.title} · No time set · ${s.institutionName} · ${s.batchName}`}
                       className={cn(
                         "min-w-0 truncate rounded-[4px] border-l-[3px] px-1.5 py-1 text-left text-xs font-semibold leading-tight transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                        PHASE_STYLES[s.phase].event
+                        eventClass(s)
                       )}
                     >
                       {s.title}
@@ -260,7 +271,7 @@ export function WeekGrid({
                       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
                       className={cn(
                         "form-reveal absolute overflow-hidden rounded-[4px] border-l-[3px] px-1.5 py-1 text-left transition-[background-color,box-shadow] duration-150 hover:z-10 hover:shadow-[0_2px_8px_rgba(20,43,73,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                        PHASE_STYLES[s.phase].event
+                        eventClass(s)
                       )}
                       style={{
                         top: Math.max(0, top) + 1,

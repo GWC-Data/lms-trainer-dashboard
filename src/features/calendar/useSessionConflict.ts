@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { dateOnly } from "@/lib/dateOnly";
-import { getCalendarSessionsApi } from "@/services/api/trainerCalendarApi";
+import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
+import { getCalendarSessionsApi, getHolidaysApi } from "@/services/api/trainerCalendarApi";
+import type { Holiday } from "@/services/types/trainerCalendar.types";
 import { toMinutes } from "./calendarUi";
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -40,8 +41,11 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
     let current = true; // flips on the next input change or unmount, so an older response can never win
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      getCalendarSessionsApi({ startDate: date, endDate: date })
-        .then((rows) => {
+      Promise.all([
+        getCalendarSessionsApi({ startDate: date, endDate: date }),
+        getHolidaysApi({ startDate: date, endDate: date }).catch((): Holiday[] => []),
+      ])
+        .then(([rows, holidays]) => {
           if (!current) return;
           const skip = new Set(excludeKey ? excludeKey.split(",") : []);
           const selectedBatches = new Set(batchKey ? batchKey.split(",") : []);
@@ -62,10 +66,14 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
           // without a time on the same batch + day is refused.
           const batchDayClash =
             !hasTime && selectedBatches.size > 0 ? dayRows.find((r) => !r.startTime && selectedBatches.has(r.batchId)) : undefined;
+          // A holiday set (by an administrator or the trainer) for a selected batch closes the whole day for it.
+          const holidayClash = holidays.find((h) => h.holidayDate === date && selectedBatches.has(h.batchId));
           setResult({
             key,
-            message: timeClash
-              ? `You already have a session at ${timeClash.startTime}${timeClash.endTime ? `–${timeClash.endTime}` : ""} on ${date} (${timeClash.institutionName} · ${timeClash.batchName}).`
+            message: holidayClash
+              ? `${formatDateOnly(date)} is a holiday (${holidayClash.title}) for ${holidayClash.institutionName} · ${holidayClash.batchName}. Choose another day.`
+              : timeClash
+              ? `${timeClash.source === "SELF" ? "You already have a session" : "A session scheduled by someone else already takes this time"} at ${timeClash.startTime}${timeClash.endTime ? `–${timeClash.endTime}` : ""} on ${formatDateOnly(date)} (${timeClash.institutionName} · ${timeClash.batchName}).`
               : batchDayClash
                 ? `${batchDayClash.institutionName} · ${batchDayClash.batchName} already has a session without a time on ${date}. Give this one a time.`
                 : null,

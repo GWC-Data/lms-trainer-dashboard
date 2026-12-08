@@ -45,6 +45,32 @@ export interface CalendarSession {
   canDelete: boolean;
 }
 
+/** A day marked as leave for one batch (rows set together share a groupId). */
+export interface Holiday {
+  id: string;
+  batchId: string;
+  batchName: string;
+  batchCode: string;
+  institutionId: string;
+  institutionName: string;
+  /** YYYY-MM-DD, Asia/Kolkata calendar day. */
+  holidayDate: string;
+  title: string;
+  groupId: string;
+  createdBy: string | null;
+  createdByName: string | null;
+  /** True when the signed-in user set it; otherwise an administrator (or another trainer) did. */
+  mine: boolean;
+  createdAt: string;
+  canDelete: boolean;
+}
+
+export interface CreateHolidayPayload {
+  title: string;
+  holidayDate: string;
+  batchIds: string[];
+}
+
 export interface CalendarSessionDetail {
   session: CalendarSession;
   /** Every member of the group the caller can see (empty for an ungrouped session). */
