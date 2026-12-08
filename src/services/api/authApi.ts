@@ -1,8 +1,7 @@
-import { PORTAL, apiClient, refreshSessionData, setApiClientSession } from "./apiClient";
+import { apiClient, setApiClientSession } from "./apiClient";
 import {
   LoginPayload,
-  LoginResponseData,
-  SessionRestoreResponseData,
+  LoginResult,
   ResetPasswordPayload,
   SetPasswordPayload,
   VerifyTokenResponse,
@@ -25,64 +24,38 @@ async function postLogoutWithTimeout(endpoint: "/auth/logout" | "/auth/logout-al
 }
 
 /**
- * Authentication against the API.
+ * Authentication, through this dashboard's own server.
  *
- * No function here returns or stores a token: the API delivers both the
- * access token and the refresh token as httpOnly cookies, so the browser
- * holds them and this code never sees them. What these calls hand back is the
- * `user` profile.
+ * No function here returns or stores a token or a user: sign-in, refresh and
+ * sign-out run on the dashboard's server (src/app/api/v1/auth), which passes
+ * the API's httpOnly cookies through. The signed-in user is loaded on the
+ * server with each page load and handed to the store.
  *
  * `setApiClientSession` records *who* is signed in, for cache partitioning
  * only. It is not a credential.
  */
 export const authApi = {
   /**
-   * Signs in with email, password and device ID: POST /auth/login.
+   * Signs in with email, password and device ID: POST /api/v1/auth/login.
    *
-   * A successful response is the session itself — the API has already set the
-   * cookies — so the `user` it returns is all there is to keep. A response with
-   * no `user` is not a session and is treated as a failure, the same as
-   * `restoreSession`, rather than leaving the sign-in form waiting.
+   * The server adds `portal: "TRAINER"`, so an account that is not a Trainer
+   * is refused before a session exists. A success sets the cookies and says
+   * only where to go; the caller opens that page with a full load, which
+   * brings the user with it. A response without `redirectTo` is treated as a
+   * failure rather than leaving the sign-in form waiting.
    */
-  async login(payload: LoginPayload): Promise<LoginResponseData> {
-    // `portal` is what stops an account that is not a Trainer from opening a
-    // session here. The server refuses it outright rather than issuing a token
-    // the browser then declines to render — so there is nothing to route around.
-    const response = await apiClient.post<ApiResponse<LoginResponseData>>(
-      "/auth/login",
-      { ...payload, portal: PORTAL }
-    );
+  async login(payload: LoginPayload): Promise<LoginResult> {
+    const response = await apiClient.post<ApiResponse<LoginResult>>("/auth/login", payload);
 
     const data = response.data?.data;
-    if (!data?.user) {
+    if (!data?.redirectTo) {
       throw new Error("Sign-in did not complete. Please try again.");
     }
-
-    setApiClientSession(data.user.id);
     return data;
   },
 
   /**
-   * Restore a session from the httpOnly cookies: POST /auth/refresh.
-   *
-   * On success the API has replaced both cookies and the browser has already
-   * swapped them in, so the only thing worth reading out of the response is
-   * the profile. A response with no `user` is not a session — treated as a
-   * failure rather than leaving the app half signed in.
-   */
-  async restoreSession(): Promise<SessionRestoreResponseData> {
-    const data = await refreshSessionData<SessionRestoreResponseData>();
-
-    if (!data?.user) {
-      throw new Error("Invalid session restore response from server");
-    }
-
-    setApiClientSession(data.user.id ?? null);
-    return data;
-  },
-
-  /**
-   * Logs out from server: POST /auth/logout (bounded by a hard 2000 ms timeout)
+   * Logs out from server: POST /api/v1/auth/logout (bounded by a hard 2000 ms timeout)
    */
   async logout(): Promise<void> {
     await postLogoutWithTimeout("/auth/logout");

@@ -3,53 +3,43 @@
 import React, { useRef, useEffect } from "react";
 import { Provider } from "react-redux";
 import { makeStore, AppStore } from "./store";
-import {
-  clearSession,
-  consumeExplicitLogout,
-  restoreSessionThunk,
-} from "./slices/authSlice";
+import { clearSession } from "./slices/authSlice";
 import IdleWatch from "./IdleWatch";
-import { setOnTokenExpiredCallback } from "@/services/api/apiClient";
+import { setApiClientSession, setOnTokenExpiredCallback } from "@/services/api/apiClient";
+import type { BackendUser } from "@/services/types/auth.types";
 
 interface StoreProviderProps {
+  /** The signed-in user, loaded on the server for this page load (root layout), or null. */
+  user: BackendUser | null;
   children: React.ReactNode;
 }
 
-export default function StoreProvider({ children }: StoreProviderProps) {
+export default function StoreProvider({ user, children }: StoreProviderProps) {
   const storeRef = useRef<AppStore>();
-  const restorationStarted = useRef(false);
 
   if (!storeRef.current) {
-    storeRef.current = makeStore();
+    // The session is known before the first render: the store starts signed in (or out) with no refresh call.
+    storeRef.current = makeStore(user);
+    // The request caches are partitioned by user id. Recorded here, during the first render, so it is in place
+    // before any child's effect issues a request. Browser only: on the server this module state would be shared
+    // between requests.
+    if (typeof window !== "undefined") setApiClientSession(user?.id ?? null);
   }
 
   useEffect(() => {
-    if(restorationStarted.current)return;
-    restorationStarted.current=true;
-    if (storeRef.current) {
-      const store = storeRef.current;
-
-      // Register token expiration callback to synchronize Redux state
-      setOnTokenExpiredCallback(() => {
-        store.dispatch(clearSession());
-      });
-
-      // After an explicit logout redirect to /login, skip redundant /auth/refresh round-trip.
-      if (consumeExplicitLogout()) {
-        store.dispatch(clearSession());
-      } else {
-        // Attempt session restoration once on client mount via secure httpOnly cookie
-        store.dispatch(restoreSessionThunk());
-      }
-    }
+    const store = storeRef.current;
+    if (!store) return;
+    // A refresh the server refused (401, or 403 for another dashboard's cookie) ends this tab's session.
+    setOnTokenExpiredCallback(() => {
+      store.dispatch(clearSession());
+    });
   }, []);
 
-  // Re-validate session if browser restores an authenticated page from bfcache (e.g. Back after logout).
+  // A page restored from the back/forward cache (e.g. Back after signing out) shows the session it was left with.
+  // Reload it, so the middleware and the root layout decide again from the cookies as they are now.
   useEffect(() => {
     const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted && storeRef.current) {
-        storeRef.current.dispatch(restoreSessionThunk());
-      }
+      if (event.persisted) window.location.reload();
     };
     window.addEventListener("pageshow", handlePageShow);
     return () => window.removeEventListener("pageshow", handlePageShow);

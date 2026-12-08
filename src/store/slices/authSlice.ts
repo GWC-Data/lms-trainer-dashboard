@@ -1,11 +1,6 @@
-import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
+import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { broadcastSignOut, clearStoredActivity } from "@/lib/idleSession";
-import {
-  BackendUser,
-  LoginPayload,
-  LoginResponseData,
-  SessionRestoreResponseData,
-} from "@/services/types/auth.types";
+import { BackendUser, LoginPayload } from "@/services/types/auth.types";
 import { ApiErrorInfo, ApiStateStatus } from "@/services/types/common.types";
 import { authApi } from "@/services/api/authApi";
 import { categorizeApiError, setApiClientSession } from "@/services/api/apiClient";
@@ -27,84 +22,39 @@ export interface AuthState {
    */
   isAuthenticated: boolean;
   status: ApiStateStatus;
-  isBootstrapping: boolean;
   isLoggingOut: boolean;
   error: ApiErrorInfo | null;
 }
 
-const initialState: AuthState = {
-  user: null,
-  isAuthenticated: false,
-  status: "IDLE",
-  isBootstrapping: true,
+/**
+ * The store's starting auth state for the user the server loaded for this page (or null).
+ *
+ * The session is known before the first render — the root layout reads it on the server — so there is no
+ * "still finding out" state: the tab starts signed in or signed out.
+ */
+export const authStateFor = (user: BackendUser | null): AuthState => ({
+  user,
+  isAuthenticated: Boolean(user),
+  status: user ? "SUCCESS" : "UNAUTHENTICATED",
   isLoggingOut: false,
   error: null,
-};
+});
 
-const LOGGED_OUT_STORAGE_KEY = "trainer.loggedOut";
-
-/** Marks an explicit sign-out so the post-redirect /login mount skips redundant refresh calls. */
-export function markExplicitLogout(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(LOGGED_OUT_STORAGE_KEY, "1");
-  } catch {
-    // Ignore storage errors (e.g., restricted cookies/storage mode)
-  }
-}
-
-/** Reads and clears the one-shot explicit sign-out marker on client startup. */
-export function consumeExplicitLogout(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    const active = window.sessionStorage.getItem(LOGGED_OUT_STORAGE_KEY) === "1";
-    if (active) {
-      window.sessionStorage.removeItem(LOGGED_OUT_STORAGE_KEY);
-    }
-    return active;
-  } catch {
-    return false;
-  }
-}
-
+/**
+ * Signs in through the dashboard's server. Resolves with where to go next; the caller opens it with a full page
+ * load so the root layout loads the new session on the server. Nothing about the user is returned or stored here.
+ */
 export const loginThunk = createAsyncThunk(
   "auth/login",
   async (payload: LoginPayload, { rejectWithValue }) => {
     try {
-      const response = await authApi.login(payload);
-      return response;
+      const result = await authApi.login(payload);
+      // A new session starts its idle countdown now. A last-activity moment left behind by a session that ended
+      // while no tab was open (browser closed) would otherwise time this one out as soon as the next page starts.
+      clearStoredActivity();
+      return result;
     } catch (err) {
       const { errorInfo } = categorizeApiError(err, "/auth/login");
-      return rejectWithValue(errorInfo);
-    }
-  }
-);
-
-export const restoreSessionThunk = createAsyncThunk(
-  "auth/restoreSession",
-  async (_, { rejectWithValue }) => {
-    try {
-      const data = await authApi.restoreSession();
-      /*
-       * The refresh cookie is host-only ("localhost") and browsers ignore the port,
-       * so the Trainee and Admin dashboards' cookies reach this app too.
-       *
-       * The server now settles that: restoreSession sends `portal: "TRAINER"` and
-       * a session belonging to another dashboard comes back as a 403 without being
-       * rotated, so the dashboard that owns it is unaffected. What remains here is
-       * a check against sessions created before that shipped — notably the
-       * administrator sessions this portal used to accept. The session is dropped
-       * locally and /auth/logout is deliberately NOT called, because the session
-       * may still be in legitimate use elsewhere.
-       */
-      const restoredRole = String((data.user as { role?: unknown } | undefined)?.role ?? "").toUpperCase();
-      if (restoredRole && restoredRole !== "TRAINER") {
-        setApiClientSession(null);
-        return rejectWithValue({ foreignRole: true } as never);
-      }
-      return data;
-    } catch (err) {
-      const { errorInfo } = categorizeApiError(err, "/auth/refresh");
       return rejectWithValue(errorInfo);
     }
   }
@@ -135,7 +85,6 @@ export const logoutThunk = createAsyncThunk(
       broadcastSignOut();
       clearStoredActivity();
       if (shouldRedirect && typeof window !== "undefined") {
-        markExplicitLogout();
         window.addEventListener("pagehide", () => dispatch(authSlice.actions.clearSession()), {
           once: true,
         });
@@ -149,28 +98,15 @@ export const logoutThunk = createAsyncThunk(
 
 export const authSlice = createSlice({
   name: "auth",
-  initialState,
+  initialState: authStateFor(null),
   reducers: {
-    setSession: (state, action: PayloadAction<{ user: BackendUser }>) => {
-      state.user = action.payload.user;
-      state.isAuthenticated = true;
-      state.status = "SUCCESS";
-      state.error = null;
-      state.isBootstrapping = false;
-      state.isLoggingOut = false;
-      setApiClientSession(action.payload.user.id ?? null);
-    },
     clearSession: (state) => {
       state.user = null;
       state.isAuthenticated = false;
       state.status = "UNAUTHENTICATED";
       state.error = null;
-      state.isBootstrapping = false;
       state.isLoggingOut = false;
       setApiClientSession(null);
-    },
-    setBootstrapping: (state, action: PayloadAction<boolean>) => {
-      state.isBootstrapping = action.payload;
     },
     resetAuthError: (state) => {
       state.error = null;
@@ -182,43 +118,14 @@ export const authSlice = createSlice({
       state.status = "LOADING";
       state.error = null;
     });
-    // A successful sign-in is the session: the API has set the cookies and authApi.login only resolves with a `user`.
-    builder.addCase(loginThunk.fulfilled, (state, action: PayloadAction<LoginResponseData>) => {
-      const { user } = action.payload;
-      state.user = user;
-      state.isAuthenticated = true;
-      state.status = "SUCCESS";
+    // Success: the cookies are set and the page is about to be replaced by a full load of `redirectTo`, which
+    // seeds the store with the session from the server. Status stays LOADING so the form stays busy until then.
+    builder.addCase(loginThunk.fulfilled, (state) => {
       state.error = null;
-      setApiClientSession(user.id ?? null);
     });
     builder.addCase(loginThunk.rejected, (state, action) => {
       state.status = "UNAUTHENTICATED";
       state.error = action.payload as ApiErrorInfo;
-    });
-
-    // Restore Session
-    builder.addCase(restoreSessionThunk.pending, (state) => {
-      state.isBootstrapping = true;
-    });
-    builder.addCase(restoreSessionThunk.fulfilled, (state, action: PayloadAction<SessionRestoreResponseData>) => {
-      if (state.status === 'SUCCESS' && state.isAuthenticated) { state.isBootstrapping=false; return; }
-      const { user } = action.payload;
-      state.user = user;
-      state.isAuthenticated = true;
-      state.status = "SUCCESS";
-      state.isBootstrapping = false;
-      state.isLoggingOut = false;
-      state.error = null;
-      setApiClientSession(user.id ?? null);
-    });
-    builder.addCase(restoreSessionThunk.rejected, (state) => {
-      if (state.status === 'SUCCESS' && state.isAuthenticated) { state.isBootstrapping=false; return; }
-      state.user = null;
-      state.isAuthenticated = false;
-      state.status = "UNAUTHENTICATED";
-      state.isBootstrapping = false;
-      state.isLoggingOut = false;
-      setApiClientSession(null);
     });
 
     // Explicit logout: flag it so the UI can show progress while POST /auth/logout runs.
@@ -228,5 +135,5 @@ export const authSlice = createSlice({
   },
 });
 
-export const { setSession, clearSession, setBootstrapping, resetAuthError } = authSlice.actions;
+export const { clearSession, resetAuthError } = authSlice.actions;
 export default authSlice.reducer;

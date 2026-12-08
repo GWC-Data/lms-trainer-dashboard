@@ -2,16 +2,29 @@ import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequ
 import { noteApiActivity } from "@/lib/idleSession";
 import { ApiErrorInfo, ApiStateStatus } from "../types/common.types";
 
-const RAW_API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
-export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
+/**
+ * Same origin, always: the dashboard's own server. `/api/v1/auth/{login,refresh,logout,me}` are its route handlers;
+ * every other `/api/v1/*` path is forwarded to the API by the rewrite in next.config.mjs.
+ *
+ * Deliberately a constant. NEXT_PUBLIC_API_BASE_URL still names the API (the server derives where to forward from it),
+ * but a browser call sent straight there would skip this dashboard's server: sign-in would get the API's raw answer
+ * and fail, and no request would carry the session cookies, which belong to this dashboard's domain.
+ */
+export const API_BASE_URL = "/api/v1";
+
+/**
+ * The API accepts a session cookie for a write only from an allowlisted Origin or with this header, and this
+ * dashboard's own auth routes require it too. A cross-site form can set neither.
+ */
+const XHR_HEADER = { "X-Requested-With": "XMLHttpRequest" } as const;
 
 /**
  * This app holds no tokens.
  *
- * Both the access token and the refresh token are httpOnly cookies set by the
- * API, so nothing here can read them and nothing here needs to: the browser
- * attaches them to every request because the client is created with
- * `withCredentials: true`. There is no `Authorization` header to build.
+ * Both the access token and the refresh token are httpOnly cookies — first-party
+ * cookies of this dashboard's domain, set through its own server — so nothing
+ * here can read them and nothing here needs to: the browser attaches them to
+ * every same-origin request. There is no `Authorization` header to build.
  *
  * The module variable this replaces was readable by any script on the page —
  * one XSS in the app or in a dependency yielded a live bearer token — and it
@@ -63,6 +76,7 @@ export const apiClient: AxiosInstance = axios.create({
   timeout: 30000,
   headers: {
     "Content-Type": "application/json",
+    ...XHR_HEADER,
   },
 });
 
@@ -93,60 +107,46 @@ export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestC
 
 const REFRESH_LOCK = "teqcertify-session-refresh";
 
-/** Which dashboard this build is. Sent on sign-in and on every refresh. */
-export const PORTAL = "TRAINER" as const;
-
 /**
- * POST /auth/refresh, serialised across tabs. The refresh token rotates on every use
+ * POST /api/v1/auth/refresh, serialised across tabs. The refresh token rotates on every use
  * and every tab shares the same cookie. Two tabs refreshing at once would present the
  * same token twice, and the server treats the second use as theft and ends the session.
  * Taking a lock makes each refresh use the cookie the previous one just wrote.
  */
-let inFlightRefresh: Promise<unknown> | null = null;
+let inFlightRefresh: Promise<void> | null = null;
 
-export const refreshSessionData = <T = any>(): Promise<T> => {
-  // One refresh at a time in this tab: every caller (bootstrap, retries, parallel 401s) shares the pending request
+const refreshSession = (): Promise<void> => {
+  // One refresh at a time in this tab: every caller (retries, parallel 401s) shares the pending request
   // instead of presenting the same rotating token twice. The request is never aborted or given a client timeout:
   // the server rotates the token when it handles the request, so abandoning the response loses the new cookie.
-  if (inFlightRefresh) return inFlightRefresh as Promise<T>;
-  const pending = refreshSessionOnce<T>().finally(() => {
+  if (inFlightRefresh) return inFlightRefresh;
+  const pending = refreshSessionOnce().finally(() => {
     if (inFlightRefresh === pending) inFlightRefresh = null;
   });
   inFlightRefresh = pending;
   return pending;
 };
 
-const refreshSessionOnce = <T = any>(): Promise<T> => {
-  const run = async (): Promise<T> => {
-    // `portal` tells the server which dashboard is asking. The session cookies are
-    // host-only and browsers ignore the port, so on localhost this app, the trainee
-    // app and the admin app share them: without this the server would hand
-    // back whichever session was created last and this tab would adopt it. With it,
-    // a session belonging to another dashboard is refused (403 PORTAL_MISMATCH)
-    // and — importantly — left unrotated, so that dashboard keeps working.
-    const response = await axios.post(
-      `${API_BASE_URL}/auth/refresh`,
-      { portal: PORTAL },
-      { withCredentials: true }
-    );
-    return ((response.data as any)?.data ?? response.data) as T;
+const refreshSessionOnce = (): Promise<void> => {
+  const run = async (): Promise<void> => {
+    // The dashboard's server adds `portal: "TRAINER"`. On localhost the three
+    // dashboards share one cookie jar (cookies ignore the port), so the cookie
+    // may be another dashboard's: the API then refuses it (403 PORTAL_MISMATCH)
+    // without rotating it, and that dashboard keeps working.
+    await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, headers: XHR_HEADER });
   };
   if (typeof navigator === "undefined" || !navigator.locks) return run();
-  return navigator.locks.request(REFRESH_LOCK, run) as Promise<T>;
+  return navigator.locks.request(REFRESH_LOCK, run).then(() => undefined);
 };
 
 /**
  * 401 handling: refresh once, then replay.
  *
- * The refresh call returns no token and this app could not read one if it did
- * — the API rotates both cookies and the browser swaps them in. So a
- * successful refresh means "retry the original request" and nothing else, and
- * the requests queued behind a refresh resolve with no value.
- *
- * The refreshed `user.role` is still read, for one reason: on localhost the
- * three dashboards share a cookie jar, so a successful refresh may hand this
- * tab a session belonging to the Trainee or Admin app. That is not this tab's
- * session, and adopting it would show trainer screens to the wrong account.
+ * The refresh call returns no token and no user — the dashboard's server passes
+ * the rotated cookies through and the browser swaps them in. So a successful
+ * refresh means "retry the original request" and nothing else, and the requests
+ * queued behind a refresh resolve with no value. Which portal the session
+ * belongs to is the server's to enforce (it sends `portal` on every refresh).
  */
 /**
  * The server's background list, mirrored.
@@ -197,19 +197,7 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshData = await refreshSessionData<{ user?: { id?: string; role?: string } }>();
-        const refreshedUser = refreshData?.user;
-
-        // A refresh that returns no profile is not a session this tab can use.
-        if (!refreshedUser) throw new Error("Refresh did not return a session.");
-
-        const refreshedRole = String(refreshedUser.role ?? "").toUpperCase();
-        if (refreshedRole && refreshedRole !== "TRAINER") {
-          // The shared browser cookie now belongs to another portal's account: end this tab's session locally only.
-          throw new Error("The browser session belongs to a different portal.");
-        }
-
-        setApiClientSession(refreshedUser.id ?? null);
+        await refreshSession();
         processQueue(null);
         return apiClient(originalRequest);
       } catch (refreshErr) {

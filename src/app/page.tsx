@@ -1,27 +1,15 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { SIGNED_IN_HOME } from "@/lib/postLoginPath";
+import { REFRESH_COOKIE } from "@/server/backend";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useAppSelector } from "@/store/hooks";
-import { SessionLoader } from "@/components/ui/SessionLoader";
-
-export default function RootPage() {
-  const router = useRouter();
-  const { user, status, isBootstrapping } = useAppSelector((state) => state.auth);
-
-  useEffect(() => {
-    if (!isBootstrapping) {
-      if (status === "SUCCESS" && user) {
-        if (String(user.role ?? "").toUpperCase() === "TRAINER") {
-          router.replace("/trainer/dashboard");
-        } else {
-          router.replace("/login");
-        }
-      } else {
-        router.replace("/login");
-      }
-    }
-  }, [user, status, isBootstrapping, router]);
-
-  return <SessionLoader label="Getting your workspace ready…" />;
+/**
+ * `/` only redirects, on the server: to the dashboard when the browser holds a session cookie, else to sign-in.
+ *
+ * Decided from the refresh cookie rather than the loaded user: an access token that has just expired is renewed by
+ * the middleware on the way into the dashboard, and a session that is really gone is sent to /login from there.
+ */
+export default async function RootPage() {
+  const hasSession = (await cookies()).has(REFRESH_COOKIE);
+  redirect(hasSession ? SIGNED_IN_HOME : "/login");
 }

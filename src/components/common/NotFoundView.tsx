@@ -115,8 +115,8 @@ function NotFoundIllustration() {
  */
 export function NotFoundView() {
   const router = useRouter();
-  const { user, isBootstrapping } = useAppSelector((state) => state.auth);
-  const canVisitPortal = Boolean(user) || isBootstrapping;
+  const user = useAppSelector((state) => state.auth.user);
+  const canVisitPortal = Boolean(user);
   const primaryHref = canVisitPortal ? "/trainer/dashboard" : "/login";
 
   const handleGoBack = () => {

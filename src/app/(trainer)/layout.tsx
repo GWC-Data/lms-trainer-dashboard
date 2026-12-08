@@ -6,16 +6,20 @@ import { TrainerSidebar } from "@/components/layouts/TrainerSidebar";
 import { TrainerTopbar } from "@/components/layouts/TrainerTopbar";
 import { TrainerPortalBackground } from "@/components/layouts/TrainerPortalBackground";
 import { PageLoader } from "@/components/ui/PageLoader";
-import { SessionLoader } from "@/components/ui/SessionLoader";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { UnauthorizedState } from "@/components/common/UnauthorizedState";
 
 export default function TrainerLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { user, status, isBootstrapping, isLoggingOut } = useAppSelector((state) => state.auth);
+  /*
+   * The store starts with the user the server loaded for this page load. The middleware has already sent signed-out
+   * visitors to /login, so no user here means the server found no Trainer session after all (only Trainer sessions
+   * count: see src/server/session.ts), or this tab's session has since ended (refused refresh, idle timeout, sign-out
+   * in another tab). Either way: go to sign-in.
+   */
+  const { user, isLoggingOut } = useAppSelector((state) => state.auth);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -23,48 +27,19 @@ export default function TrainerLayout({
   }, []);
 
   useEffect(() => {
-    if (!isBootstrapping && !isLoggingOut && status === "UNAUTHENTICATED") {
+    if (!user && !isLoggingOut) {
       window.location.replace("/login");
     }
-  }, [status, isBootstrapping, isLoggingOut]);
+  }, [user, isLoggingOut]);
 
-
-
-  if (!mounted || isBootstrapping) {
-    return <SessionLoader label="Preparing your workspace..." />;
+  // The trainer screens render in the browser only, as they always have: several read browser state while
+  // rendering, which the server cannot reproduce.
+  if (!mounted) {
+    return <PageLoader label="Preparing your workspace..." />;
   }
 
   if (!user) {
     return isLoggingOut ? null : <PageLoader label="Redirecting to secure login..." />;
-  }
-
-  if (!isLoggingOut && status === "UNAUTHENTICATED") {
-    return <PageLoader label="Redirecting to secure login..." />;
-  }
-
-  /*
-   * Trainer accounts only — administrators included.
-   *
-   * This used to admit ADMIN and SUPER_ADMIN, which is how administrator
-   * credentials came to sign in here at all. Admitting them was never
-   * harmless: a Super Admin holds every permission in the system, so once a
-   * session existed the trainer screens were fully operable by someone whose
-   * actions belong in the admin dashboard's audit trail, not a trainer's.
-   *
-   * The real stop is on the server — sign-in sends `portal: "TRAINER"` and an
-   * account that does not belong here is refused before a session exists. This
-   * check is the last line for a session that predates that, and it should
-   * now be unreachable.
-   */
-  if (user.role !== "TRAINER") {
-    return (
-      <div className="flex min-h-screen items-center justify-center p-6 bg-background">
-        <UnauthorizedState
-          requiredRole="TRAINER"
-          message="This is the Trainer dashboard. Your account is not a Trainer account — please sign in on the dashboard for your role."
-        />
-      </div>
-    );
   }
 
   return (

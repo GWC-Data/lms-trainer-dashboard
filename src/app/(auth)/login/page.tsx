@@ -3,8 +3,9 @@
 import React, { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
-import { loginThunk, logoutThunk, resetAuthError } from "@/store/slices/authSlice";
+import { loginThunk, resetAuthError } from "@/store/slices/authSlice";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
+import { postLoginPath } from "@/lib/postLoginPath";
 import { PageLoader } from "@/components/ui/PageLoader";
 import type { ApiErrorInfo } from "@/services/types/common.types";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
@@ -40,7 +41,9 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const dispatch = useAppDispatch();
 
-  const { user, status, error: reduxError, isBootstrapping } = useAppSelector((state) => state.auth);
+  const { user, status, error: reduxError } = useAppSelector((state) => state.auth);
+  // Where the middleware sent the visitor from, if anywhere (validated by postLoginPath and again on the server).
+  const next = searchParams?.get("next") ?? undefined;
 
   const [email, setEmail] = useState(searchParams?.get("email") ?? "");
   const [password, setPassword] = useState("");
@@ -51,28 +54,12 @@ function LoginContent() {
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Redirect if already authenticated
+  // Already signed in (the server loaded a Trainer session for this page): go straight in.
   useEffect(() => {
-    if (!isBootstrapping && status === "SUCCESS" && user) {
-      if (user.role === "TRAINER") {
-        router.replace("/trainer/dashboard");
-      } else {
-        /*
-         * Should no longer be reachable: sign-in sends `portal: "TRAINER"` and
-         * the server refuses any other role with 403 PORTAL_ROLE_MISMATCH
-         * before a session exists, so there is nothing here to end.
-         *
-         * Kept as a backstop for a session restored from before that check
-         * shipped — including the administrator sessions this portal used to
-         * accept. Those are ended rather than redirected.
-         */
-        setSubmitError(
-          "This is the Trainer dashboard. Please sign in with a Trainer account."
-        );
-        void dispatch(logoutThunk({ redirect: false }));
-      }
+    if (status === "SUCCESS" && user) {
+      router.replace(postLoginPath(next));
     }
-  }, [user, status, isBootstrapping, router, dispatch]);
+  }, [user, status, next, router]);
 
   const errors = validate(email, password);
 
@@ -95,17 +82,20 @@ function LoginContent() {
           email: email.trim(),
           password,
           deviceId,
+          next,
         })
       );
 
-      // On success the response is the session (the API has set the cookies and the
-      // store holds the user), so the redirect effect above takes over.
-      if (!loginThunk.fulfilled.match(resultAction)) {
-        const errPayload = resultAction.payload as ApiErrorInfo | undefined;
-        setSubmitError(
-          errPayload?.message || "Invalid credentials. Please verify your email and password."
-        );
+      if (loginThunk.fulfilled.match(resultAction)) {
+        // The session cookies are set. A full page load lets the server load the user for the store; the form
+        // stays busy (auth status remains LOADING) until the page is replaced.
+        window.location.assign(resultAction.payload.redirectTo);
+        return;
       }
+      const errPayload = resultAction.payload as ApiErrorInfo | undefined;
+      setSubmitError(
+        errPayload?.message || "Invalid credentials. Please verify your email and password."
+      );
     } finally {
       setIsSubmitting(false);
     }
