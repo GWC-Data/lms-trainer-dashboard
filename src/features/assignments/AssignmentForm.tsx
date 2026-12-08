@@ -795,7 +795,8 @@ export function AssignmentForm({
               }}
               placeholder="Select a date"
               clearable
-              min={startDate || undefined}
+              min={[startDate, batchWindow.start].filter(Boolean).sort().pop() || undefined}
+              max={batchWindow.end || undefined}
               invalid={!datesValid}
               disabled={saving}
             />

@@ -19,7 +19,7 @@ import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
-import { formatDateOnly } from "@/lib/dateOnly";
+import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import {
   ATTENDANCE_STATUS_STYLES,
@@ -81,6 +81,21 @@ export default function AttendanceHistory({
     () => (institutionId ? batches.filter((b) => String(b.institutionId) === institutionId) : batches),
     [batches, institutionId]
   );
+
+  // The date filter only offers days inside the chosen batch's run; with no batch chosen, the span of the batches shown.
+  const dateWindow = useMemo(() => {
+    const picked = visibleBatches.filter((b) => String(b.id) === batchId);
+    const pool = picked.length > 0 ? picked : visibleBatches;
+    let min = "";
+    let max = "";
+    for (const b of pool) {
+      const start = dateOnly(b.startDate);
+      const end = dateOnly(b.endDate);
+      if (start && (!min || start < min)) min = start;
+      if (end && (!max || end > max)) max = end;
+    }
+    return { min: min || undefined, max: max || undefined };
+  }, [visibleBatches, batchId]);
 
   const sessions = useListQuery(
     "/attendance/sessions",
@@ -245,6 +260,8 @@ export default function AttendanceHistory({
             id="hist-date"
             className="h-11"
             value={date}
+            min={dateWindow.min}
+            max={dateWindow.max}
             clearable
             placeholder="Any date"
             onChange={(v) => {

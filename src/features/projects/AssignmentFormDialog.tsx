@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
 import { emitDataChanged } from "@/lib/dataEvents";
 import { APP_TIME_ZONE, dateOnly } from "@/lib/dateOnly";
+import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
 import {
   createProjectAssignment,
   updateProjectAssignment,
@@ -374,7 +375,16 @@ export function AssignmentFormDialog({
     }
   };
 
-  const minDate = dateOnly(new Date());
+  const today = dateOnly(new Date());
+  // The deadline can only fall inside the chosen batches' dates.
+  const batchWindow = intersectBatchWindows(
+    batchIds
+      .map((id) => byId.get(id))
+      .filter((b): b is Row => Boolean(b))
+      .map((b) => ({ start: dateOnly(batchStart(b)), end: dateOnly(batchEnd(b)) }))
+  );
+  const minDate = latestDate(today, batchWindow.start) ?? today;
+  const maxDate = batchWindow.end || undefined;
   const titleError = shown("title", "title");
   const descriptionError = shown("description", "description");
   const deadlineError = shown("deadline", "date", "time", "deadline") ?? (touched.date || touched.time || touched.__submit ? clientErrors.deadline : undefined);
@@ -605,6 +615,7 @@ export function AssignmentFormDialog({
                           className={inputClass}
                           value={date}
                           min={minDate}
+                          max={maxDate}
                           invalid={Boolean(deadlineError)}
                           describedBy={deadlineError ? "pa-deadline-error" : undefined}
                           placeholder="Select date"

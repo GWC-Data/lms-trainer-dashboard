@@ -15,6 +15,8 @@ import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { emitDataChanged } from "@/lib/dataEvents";
 import { cleanDisplayString, cn } from "@/lib/utils";
+import { dateOnly } from "@/lib/dateOnly";
+import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
 import {
   createCalendarSessionsApi,
   errorDetails,
@@ -177,6 +179,7 @@ function MainSessionCard({
   set,
   scheduleLocked,
   minDate,
+  maxDate,
 }: {
   scopeContent: ReactNode;
   values: Values;
@@ -184,6 +187,8 @@ function MainSessionCard({
   set: <K extends keyof Values>(key: K) => (value: Values[K]) => void;
   scheduleLocked: boolean;
   minDate?: string;
+  /** Last selectable day: the earliest end of the chosen batches. */
+  maxDate?: string;
 }) {
   const minutes = durationMinutes(values.startTime, values.endTime);
   return (
@@ -260,6 +265,7 @@ function MainSessionCard({
                 disabled={scheduleLocked}
                 value={values.sessionDate}
                 min={minDate}
+                max={maxDate}
                 placeholder="Select a date"
                 onChange={set("sessionDate")}
                 className={pickerCls}
@@ -675,6 +681,8 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     return c ? cleanDisplayString(String(c.courseName || c.name || "")) : "";
   })();
   const selectedBatches = batches.filter((b) => scope.batchIds.includes(b.id));
+  // The session can only fall inside the chosen batches' dates.
+  const createWindow = intersectBatchWindows(selectedBatches.map((b) => ({ start: dateOnly(b.startDate), end: dateOnly(b.endDate) })));
   const previewBatches = selectedBatches.map((b) => cleanDisplayString(String(b.batchName || b.name || "Batch")));
   const previewInstitutions = (() => {
     const fromBatches = [
@@ -709,7 +717,8 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
             errors={scheduleErrors}
             set={set}
             scheduleLocked={false}
-            minDate={today}
+            minDate={latestDate(today, createWindow.start)}
+            maxDate={createWindow.end || undefined}
             scopeContent={
               <>
                 {!loading && !loadError && !hasEligible && !scope.courseId && (
@@ -1037,6 +1046,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
         )
       );
   const editSelectedBatches = batches.filter((b) => scope.batchIds.includes(b.id));
+  const editWindow = intersectBatchWindows(editSelectedBatches.map((b) => ({ start: dateOnly(b.startDate), end: dateOnly(b.endDate) })));
   const editBatchNames = attendanceTaken
     ? session.groupSize > 1 && editScope === "GROUP"
       ? editableGroup.map((g) => cleanDisplayString(g.batchName))
@@ -1070,7 +1080,8 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
             errors={scheduleErrors}
             set={set}
             scheduleLocked={scheduleLocked}
-            minDate={values.sessionDate && values.sessionDate < today ? values.sessionDate : today}
+            minDate={latestDate(values.sessionDate && values.sessionDate < today ? values.sessionDate : today, editWindow.start)}
+            maxDate={editWindow.end || undefined}
             scopeContent={
               <div className="space-y-3.5">
                 {session.groupSize > 1 && (

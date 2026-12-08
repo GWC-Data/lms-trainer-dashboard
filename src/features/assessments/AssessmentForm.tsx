@@ -217,6 +217,11 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
   };
 
   const today = todayYmd();
+  // Dates can only fall inside the chosen batch's run.
+  const chosenBatch = courseBatches.find((b) => String(b.id) === values.batchId);
+  const windowStart = chosenBatch ? dateOnly(chosenBatch.startDate) : "";
+  const windowEnd = chosenBatch ? dateOnly(chosenBatch.endDate) : "";
+  const minFrom = (...d: string[]) => d.filter(Boolean).sort().pop() || undefined;
   const publishHint = Number(row?.questionCount ?? 0) === 0 ? "Add at least one question before publishing." : "Published items are visible to trainees in the batch.";
 
   const courseBatchPickers = (
@@ -397,7 +402,8 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                               deadline: prev.deadline && v && prev.deadline < v ? "" : prev.deadline,
                             }))
                           }
-                          min={today}
+                          min={minFrom(today, windowStart)}
+                          max={windowEnd || undefined}
                           clearable
                           placeholder="Select a date"
                         />
@@ -412,7 +418,8 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                           invalid={p.invalid}
                           value={values.deadline}
                           onChange={set("deadline")}
-                          min={values.availableFrom || today}
+                          min={minFrom(values.availableFrom || today, windowStart)}
+                          max={windowEnd || undefined}
                           clearable
                           placeholder="Select a date"
                         />
@@ -516,10 +523,10 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
 
             <FormSection title="Availability" description="Trainees can start on the first day and submit through the whole deadline day.">
               <Field id="a-from" label="Available from" error={errors.availableFrom}>
-                {(p) => <DatePicker id={p.id} describedBy={p.describedBy} invalid={p.invalid} value={values.availableFrom} onChange={(v) => setValues((prev) => ({ ...prev, availableFrom: v, deadline: prev.deadline && v && prev.deadline < v ? "" : prev.deadline }))} min={editing ? undefined : today} clearable={!editing} placeholder="Select a date" />}
+                {(p) => <DatePicker id={p.id} describedBy={p.describedBy} invalid={p.invalid} value={values.availableFrom} onChange={(v) => setValues((prev) => ({ ...prev, availableFrom: v, deadline: prev.deadline && v && prev.deadline < v ? "" : prev.deadline }))} min={minFrom(editing ? "" : today, windowStart)} max={windowEnd || undefined} clearable={!editing} placeholder="Select a date" />}
               </Field>
               <Field id="a-deadline" label="Deadline" error={errors.deadline}>
-                {(p) => <DatePicker id={p.id} describedBy={p.describedBy} invalid={p.invalid} value={values.deadline} onChange={set("deadline")} min={values.availableFrom || (editing ? undefined : today)} clearable={!editing} placeholder="Select a date" />}
+                {(p) => <DatePicker id={p.id} describedBy={p.describedBy} invalid={p.invalid} value={values.deadline} onChange={set("deadline")} min={minFrom(values.availableFrom || (editing ? "" : today), windowStart)} max={windowEnd || undefined} clearable={!editing} placeholder="Select a date" />}
               </Field>
             </FormSection>
 

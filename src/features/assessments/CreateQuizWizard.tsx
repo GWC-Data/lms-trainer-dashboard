@@ -1397,7 +1397,8 @@ export function CreateQuizWizard({
                 }));
                 setErrors((prev) => ({ ...prev, deadline: undefined, form: undefined }));
               }}
-              min={values.availableFrom || (editing ? undefined : today)}
+              min={[values.availableFrom || (editing ? "" : today), batchWindow.start].filter(Boolean).sort().pop() || undefined}
+              max={batchWindow.end || undefined}
               clearable={!isReadOnly}
               placeholder="Select a date"
             />
