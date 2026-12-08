@@ -77,8 +77,18 @@ export default function AttendanceHistory({
   const [institutionId, setInstitutionId] = useState(initialFilter?.institutionId ?? "");
   const [batchId, setBatchId] = useState(initialFilter?.batchId ?? "");
   const [date, setDate] = useState(initialFilter?.date ?? "");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setSearchTerm(searchInput.trim());
+      setPage(1);
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
 
   const visibleBatches = useMemo(
     () => (institutionId ? batches.filter((b) => String(b.institutionId) === institutionId) : batches),
@@ -106,6 +116,7 @@ export default function AttendanceHistory({
       institutionId: institutionId || undefined,
       batchId: batchId || undefined,
       date: date || undefined,
+      search: searchTerm || undefined,
       // History = attendance actually taken; sessions that were only scheduled on the calendar are not listed.
       hasRecords: "true",
       sortBy: "sessionDate",
@@ -117,9 +128,11 @@ export default function AttendanceHistory({
   );
 
   const [viewing, setViewing] = useState<Row | null>(null);
-  const hasFilters = Boolean(institutionId || batchId || date);
+  const hasFilters = Boolean(institutionId || batchId || date || searchTerm);
 
   const clearFilters = () => {
+    setSearchInput("");
+    setSearchTerm("");
     setInstitutionId("");
     setBatchId("");
     setDate("");
@@ -130,8 +143,8 @@ export default function AttendanceHistory({
     {
       key: "sessionDate",
       header: "Date",
-      width: 118,
-      minWidth: 112,
+      width: 112,
+      minWidth: 106,
       cell: (row) => (
         <span className="whitespace-nowrap text-[13px] font-medium tabular-nums text-[#142B49]">
           {formatDateOnly(row.sessionDate) || "—"}
@@ -141,7 +154,7 @@ export default function AttendanceHistory({
     {
       key: "institutionName",
       header: "Institution",
-      minWidth: 150,
+      minWidth: 110,
       maxWidth: 9999,
       flex: 3,
       tooltipValue: (row) => String(row.institutionName ?? ""),
@@ -150,7 +163,7 @@ export default function AttendanceHistory({
     {
       key: "batchName",
       header: "Batch",
-      minWidth: 160,
+      minWidth: 120,
       maxWidth: 9999,
       flex: 3,
       tooltipValue: (row) => String(row.batchName ?? ""),
@@ -159,8 +172,8 @@ export default function AttendanceHistory({
     {
       key: "time",
       header: "Time",
-      width: 118,
-      minWidth: 112,
+      width: 112,
+      minWidth: 106,
       cell: (row) => (
         <span className="whitespace-nowrap text-[13px] tabular-nums text-[#334155]">
           {hm(row.startTime)}
@@ -181,8 +194,8 @@ export default function AttendanceHistory({
         key,
         header,
         align: "right",
-        width: key === "marked" ? 82 : 92,
-        minWidth: 76,
+        width: key === "marked" ? 68 : 84,
+        minWidth: 66,
         cell: (row) => {
           const value = num(row[field]);
           const zero = String(value) === "0";
@@ -210,8 +223,21 @@ export default function AttendanceHistory({
 
   const toolbar = (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
+        <label htmlFor="hist-search" className="sr-only">
+          Search attendance history
+        </label>
+        <Input
+          id="hist-search"
+          type="search"
+          placeholder="Search batch or topic"
+          className="h-11 text-[13px]"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+      </div>
       <ResponsiveFilters
-        activeCount={[institutionId, batchId, date].filter(Boolean).length}
+        activeCount={[institutionId, batchId, date, searchTerm].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -231,7 +257,7 @@ export default function AttendanceHistory({
           </Tooltip>
         }
       >
-        <div className="w-full min-w-0 sm:w-auto sm:min-w-[200px] sm:flex-1">
+        <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]">
           <DropdownSelect
             className="h-11 text-[13px]"
             aria-label="Filter by institution"
@@ -245,7 +271,7 @@ export default function AttendanceHistory({
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
         </div>
-        <div className="w-full min-w-0 sm:w-auto sm:min-w-[170px] sm:flex-1">
+        <div className="w-full sm:w-[190px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
             className="h-11 text-[13px]"
             aria-label="Filter by batch"
@@ -317,8 +343,8 @@ export default function AttendanceHistory({
           setPage(1);
         }}
         footerClassName="min-h-[44px] px-3 py-2"
-        actionsWidth={onEdit && canCorrect ? 270 : 140}
-        actionsMinWidth={onEdit && canCorrect ? 250 : 132}
+        actionsWidth={onEdit && canCorrect ? 256 : 140}
+        actionsMinWidth={onEdit && canCorrect ? 248 : 132}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         actions={(row) =>
           String(row.status ?? "").toUpperCase() === "CANCELLED" ? null : (
@@ -348,9 +374,7 @@ export default function AttendanceHistory({
 
       <SessionRegisterDialog
         session={viewing}
-        canCorrect={canCorrect}
         onClose={() => setViewing(null)}
-        onChanged={() => sessions.reload()}
       />
     </>
   );
@@ -362,20 +386,15 @@ export default function AttendanceHistory({
 
 function SessionRegisterDialog({
   session,
-  canCorrect,
   onClose,
-  onChanged,
 }: {
   session: Row | null;
-  canCorrect: boolean;
   onClose: () => void;
-  onChanged: () => void;
 }) {
   const sessionId = session ? String(session.id) : "";
   const [records, setRecords] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
-  const [correcting, setCorrecting] = useState<Row | null>(null);
   const [historyFor, setHistoryFor] = useState<Row | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -403,6 +422,7 @@ function SessionRegisterDialog({
 
   useEffect(() => (sessionId ? onDataChanged(load, "/attendance/records") : undefined), [sessionId, load]);
 
+  const hasCorrections = (records ?? []).some((r) => num(r.correctionCount) > 0);
   const totalPages = Math.max(1, Math.ceil((records?.length ?? 0) / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * pageSize;
@@ -421,7 +441,7 @@ function SessionRegisterDialog({
   return (
     <>
       <Dialog open={Boolean(session)} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="h-[90dvh] max-h-[90dvh] w-[calc(100%-1rem)] max-w-[1240px] p-0 sm:w-[calc(100%-2rem)]">
+        <DialogContent className="min-h-[380px] max-h-[90dvh] w-[calc(100%-1rem)] max-w-[1040px] p-0 sm:w-[calc(100%-2rem)]">
           <DialogHeader className="shrink-0 space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
             <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
               {session ? String(session.batchName ?? "Attendance") : ""}
@@ -490,9 +510,9 @@ function SessionRegisterDialog({
                   <col className="w-[56px]" />
                   <col className="w-[26%]" />
                   <col className="w-[18%]" />
-                  <col className="w-[110px]" />
+                  <col className="w-[120px]" />
                   <col />
-                  <col className="w-[150px]" />
+                  {hasCorrections && <col className="w-[130px]" />}
                 </colgroup>
                 <thead className="sticky top-0 z-10 border-b border-[#E5E7EB] bg-[#F6F7F9] text-[12px] font-medium text-[#475569]">
                   <tr className="h-10">
@@ -500,8 +520,8 @@ function SessionRegisterDialog({
                     <th className="px-3 font-medium">Trainee</th>
                     <th className="px-3 font-medium">Registration no.</th>
                     <th className="px-3 font-medium">Status</th>
-                    <th className="px-3 font-medium">Remarks</th>
-                    <th className="px-3 pr-5 text-right font-medium">Corrections</th>
+                    <th className={cn("px-3 font-medium", !hasCorrections && "pr-5")}>Remarks</th>
+                    {hasCorrections && <th className="px-3 pr-5 text-right font-medium">Corrections</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -519,34 +539,25 @@ function SessionRegisterDialog({
                         <td className="px-3 py-2">
                           <StatusBadge status={record.status} className="text-[11.5px]" />
                         </td>
-                        <td className="px-3 py-2 text-[12.5px] text-[#475569]">
+                        <td className={cn("px-3 py-2 text-[12.5px] text-[#475569]", !hasCorrections && "pr-5")}>
                           <span className="line-clamp-2 break-words">{String(record.remarks ?? "") || "—"}</span>
                         </td>
-                        <td className="px-3 py-2 pr-5">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {corrections > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setHistoryFor(record)}
-                                className="rounded-[5px] bg-amber-50 px-1.5 py-0.5 text-[11.5px] font-medium text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-                                aria-label={`View ${corrections} correction${corrections === 1 ? "" : "s"} for ${fullName(record)}`}
-                              >
-                                {corrections} corrected
-                              </button>
-                            )}
-                            {canCorrect && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setCorrecting(record)}
-                                className="h-7 rounded-[6px] px-2 text-[12px]"
-                              >
-                                Correct
-                              </Button>
-                            )}
-                          </div>
-                        </td>
+                        {hasCorrections && (
+                          <td className="px-3 py-2 pr-5">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {corrections > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setHistoryFor(record)}
+                                  className="rounded-[5px] bg-amber-50 px-1.5 py-0.5 text-[11.5px] font-medium text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                                  aria-label={`View ${corrections} correction${corrections === 1 ? "" : "s"} for ${fullName(record)}`}
+                                >
+                                  {corrections} corrected
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -555,7 +566,7 @@ function SessionRegisterDialog({
             )}
           </div>
 
-          {records !== null && records.length > 10 && (
+          {records !== null && records.length > 0 && (
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-white px-5 py-2.5 text-[12.5px] text-[#64748B]">
               <span className="tabular-nums">
                 {pageStart + 1}–{Math.min(pageStart + pageSize, records.length)} of {records.length} trainees
@@ -594,109 +605,8 @@ function SessionRegisterDialog({
         </DialogContent>
       </Dialog>
 
-      <CorrectionDialog
-        record={correcting}
-        onClose={() => setCorrecting(null)}
-        onSaved={() => {
-          setCorrecting(null);
-          load();
-          onChanged();
-        }}
-      />
       <CorrectionHistoryDialog record={historyFor} onClose={() => setHistoryFor(null)} />
     </>
-  );
-}
-
-function CorrectionDialog({ record, onClose, onSaved }: { record: Row | null; onClose: () => void; onSaved: () => void }) {
-  const [status, setStatus] = useState("");
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    setStatus("");
-    setReason("");
-    setError("");
-  }, [record]);
-
-  const current = String(record?.status ?? "");
-  const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
-
-  const save = async () => {
-    if (!record || saving || !status || !reasonOk) return;
-    setSaving(true);
-    setError("");
-    try {
-      // PATCH /attendance/records/:id keeps the audit trail (attendance_corrections + audit log).
-      await mutate("patch", `/attendance/records/${encodeURIComponent(String(record.id))}`, {
-        status,
-        reason: reason.trim(),
-      });
-      toast.success("Attendance corrected");
-      onSaved();
-    } catch (cause) {
-      setError(apiErrorMessage(cause, "The correction could not be saved."));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Dialog open={Boolean(record)} onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-w-[460px] p-0">
-        <DialogHeader className="space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
-          <DialogTitle className="text-[16px] font-semibold text-[#142B49]">Correct attendance</DialogTitle>
-          <DialogDescription className="text-[12.5px] text-[#64748B]">
-            {record ? `${fullName(record)} · currently ${current.charAt(0) + current.slice(1).toLowerCase()}` : ""}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3 px-5 py-4">
-          <div>
-            <label htmlFor="corr-status" className="mb-1.5 block text-[12.5px] font-medium text-[#142B49]">
-              New status
-            </label>
-            <DropdownSelect
-              id="corr-status"
-              className="h-9 text-[13px]"
-              value={status}
-              onValueChange={setStatus}
-              placeholder="Select status"
-              options={STATUS_CHOICES.filter((s) => s !== current).map((s) => ({
-                value: s,
-                label: s.charAt(0) + s.slice(1).toLowerCase(),
-              }))}
-            />
-          </div>
-          <div>
-            <label htmlFor="corr-reason" className="mb-1.5 block text-[12.5px] font-medium text-[#142B49]">
-              Reason <span className="font-normal text-[#64748B]">(required, kept in the audit history)</span>
-            </label>
-            <Input
-              id="corr-reason"
-              value={reason}
-              maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Why is this being changed?"
-              className="h-9 text-[13px]"
-            />
-          </div>
-          {error && (
-            <p role="alert" className="text-[12.5px] text-red-700">
-              {error}
-            </p>
-          )}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[#E5E7EB] px-5 py-3">
-          <Button variant="outline" onClick={onClose} disabled={saving} className="h-9 px-3.5 text-[13px]">
-            Cancel
-          </Button>
-          <Button onClick={save} disabled={!status || !reasonOk || saving} isLoading={saving} className="h-9 px-4 text-[13px]">
-            Save correction
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
   );
 }
 

@@ -301,7 +301,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         {/* Filters: Institution -> Course -> Batch */}
         <div className="border-b border-[#E5E7EB] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-full min-w-0 sm:w-auto sm:min-w-[180px] sm:flex-1" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
+            <div className="w-full min-w-0 sm:w-[200px] sm:min-w-[160px] sm:max-w-[260px]" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by institution"
@@ -312,7 +312,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 options={[{ value: ALL, label: "All institutions" }, ...institutionOptions]}
               />
             </div>
-            <div className="w-full min-w-0 sm:w-auto sm:min-w-[180px] sm:flex-1" title={courseOptions.find((o) => o.value === courseId)?.label}>
+            <div className="w-full min-w-0 sm:w-[200px] sm:min-w-[160px] sm:max-w-[260px]" title={courseOptions.find((o) => o.value === courseId)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by course"
@@ -323,7 +323,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 options={[{ value: ALL, label: "All courses" }, ...courseOptions]}
               />
             </div>
-            <div className="w-full min-w-0 sm:w-auto sm:min-w-[180px] sm:flex-1" title={batchOptions.find((o) => o.value === batchId)?.label}>
+            <div className="w-full min-w-0 sm:w-[200px] sm:min-w-[160px] sm:max-w-[260px]" title={batchOptions.find((o) => o.value === batchId)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by batch"
