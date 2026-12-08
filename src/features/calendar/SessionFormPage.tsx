@@ -266,7 +266,7 @@ function MainSessionCard({
               />
             )}
           </FormField>
-          <FormField id="s-start" label="Start time" required error={errors.startTime}>
+          <FormField id="s-start" label="Start time" optional error={errors.startTime}>
             {(p) => (
               <TimeInput
                 id={p.id}
@@ -276,11 +276,12 @@ function MainSessionCard({
                 disabled={scheduleLocked}
                 value={values.startTime}
                 onChange={set("startTime")}
+                clearable
                 className={pickerCls}
               />
             )}
           </FormField>
-          <FormField id="s-end" label="End time" required error={errors.endTime}>
+          <FormField id="s-end" label="End time" optional error={errors.endTime}>
             {(p) => (
               <TimeInput
                 id={p.id}
@@ -290,6 +291,7 @@ function MainSessionCard({
                 disabled={scheduleLocked}
                 value={values.endTime}
                 onChange={set("endTime")}
+                clearable
                 className={pickerCls}
               />
             )}
@@ -404,12 +406,11 @@ function SessionSummaryCard({
   const dateOk = YMD.test(values.sessionDate);
   const day = dateOk ? new Date(`${values.sessionDate}T00:00:00Z`) : null;
   const minutes = durationMinutes(values.startTime, values.endTime);
-  const time =
-    values.startTime && values.endTime
-      ? timeRange({ startTime: values.startTime, endTime: values.endTime })
-      : values.startTime
-        ? timeRange({ startTime: values.startTime, endTime: null })
-        : "";
+  const time = values.startTime
+    ? timeRange({ startTime: values.startTime, endTime: values.endTime || null })
+    : dateOk
+      ? "No time set"
+      : "";
   const muted = "text-[#94A3B8]";
 
   return (
@@ -447,7 +448,7 @@ function SessionSummaryCard({
             {values.title.trim() || "Session title"}
           </p>
           <p className={cn("mt-0.5 text-[12.5px] leading-4", time ? "text-[#64748B]" : muted)}>
-            {time || "Choose a date and time"}
+            {time || "Choose a date"}
           </p>
         </div>
       </div>
@@ -507,8 +508,8 @@ function validate(values: Values, checkSchedule: boolean, today: string): Errors
   if (checkSchedule) {
     if (!YMD.test(values.sessionDate)) errors.sessionDate = "Choose the session date.";
     else if (values.sessionDate < today) errors.sessionDate = "Sessions cannot be scheduled in the past.";
-    if (!values.startTime) errors.startTime = "Choose a start time.";
-    if (!values.endTime) errors.endTime = "Choose an end time.";
+    // Both times are optional; an end time only makes sense after a start time.
+    if (values.endTime && !values.startTime) errors.startTime = "Add a start time, or clear the end time.";
     const s = toMinutes(values.startTime);
     const e = toMinutes(values.endTime);
     if (s !== null && e !== null && e <= s) errors.endTime = "The end time must be after the start time.";
@@ -526,8 +527,8 @@ const toPayload = (v: Values): SessionFormPayload => ({
   venue: v.venue.trim() || undefined,
   meetingLink: v.meetingLink.trim() || undefined,
   sessionDate: v.sessionDate,
-  startTime: v.startTime,
-  endTime: v.endTime,
+  startTime: v.startTime || undefined,
+  endTime: v.endTime || undefined,
 });
 
 /** /trainer/calendar/create */
@@ -823,7 +824,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
           sessionType: (s.sessionType as SessionType) || "CLASS",
           description: s.description ?? "",
           sessionDate: s.sessionDate,
-          startTime: s.startTime,
+          startTime: s.startTime ?? "",
           endTime: s.endTime ?? "",
           venue: s.venue ?? "",
           meetingLink: s.meetingLink ?? "",
@@ -879,7 +880,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const scheduleChanged =
     !!session &&
     (values.sessionDate !== session.sessionDate ||
-      values.startTime !== session.startTime ||
+      values.startTime !== (session.startTime ?? "") ||
       values.endTime !== (session.endTime ?? ""));
   const editableGroup = group.filter((g) => g.canEdit);
   const lockedSiblings = group.filter((g) => !g.canEdit);

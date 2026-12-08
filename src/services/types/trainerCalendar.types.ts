@@ -25,8 +25,10 @@ export interface CalendarSession {
   meetingLink: string | null;
   /** YYYY-MM-DD, Asia/Kolkata calendar day. */
   sessionDate: string;
-  /** HH:mm wall-clock, Asia/Kolkata. */
-  startTime: string;
+  /** False when the session was scheduled without a time; startTime and endTime are then null. */
+  hasTime?: boolean;
+  /** HH:mm wall-clock, Asia/Kolkata, or null when the session has no time. */
+  startTime: string | null;
   endTime: string | null;
   status: "OPEN" | "CLOSED" | "CANCELLED" | string;
   phase: SessionPhase;
@@ -65,8 +67,9 @@ export interface SessionFormPayload {
   venue?: string;
   meetingLink?: string;
   sessionDate: string;
-  startTime: string;
-  endTime: string;
+  /** Both optional: leave them out for a session without a time. An end time needs a start time. */
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface CreateSessionPayload extends SessionFormPayload {

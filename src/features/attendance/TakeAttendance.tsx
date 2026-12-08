@@ -27,7 +27,7 @@ import {
   type AttendanceStatusKey,
 } from "./statusStyles";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { SegmentedTimeInput } from "./SegmentedTimeInput";
+import { TimeInput } from "@/components/ui/time-input";
 import { AttendanceTiles } from "./AttendanceTiles";
 import { InAppRegister } from "./InAppRegister";
 import { listAll } from "@/features/workspace/api";
@@ -123,7 +123,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   // ---- selection ----------------------------------------------------------------------------------------
   const [institutionId, setInstitutionId] = useState("");
   const [batchId, setBatchId] = useState("");
-  const [sessionDate, setSessionDate] = useState("");
+  // null until the trainer touches the picker: the date then defaults to today (when the batch allows it).
+  const [pickedDate, setSessionDate] = useState<string | null>(null);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
 
@@ -147,6 +148,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const batch = institutionBatches.find((b) => String(b.id) === effectiveBatchId);
 
   const today = dateOnly(new Date());
+  const sessionDate = pickedDate ?? today;
   const batchStart = batch ? dateOnly(batch.startDate) : "";
   const batchEnd = batch ? dateOnly(batch.endDate) : "";
   // Earliest day anyone was enrolled (a new field on the batch). A day before it has an empty roster, so it is not offered.
@@ -628,7 +630,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             <label htmlFor="att-start" className={labelClass}>
               Start time
             </label>
-            <SegmentedTimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} invalid={Boolean(startError)} />
+            <TimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} invalid={Boolean(startError)} />
             {startError && (
               <p id="att-start-error" role="alert" className="mt-1 text-[12px] text-destructive">
                 {startError}
@@ -639,7 +641,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             <label htmlFor="att-end" className={labelClass}>
               End time
             </label>
-            <SegmentedTimeInput
+            <TimeInput
               id="att-end"
               label="End time"
               value={endTime}

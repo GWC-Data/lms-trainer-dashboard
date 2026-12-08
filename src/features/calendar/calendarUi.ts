@@ -49,8 +49,16 @@ export const PHASE_STYLES: Record<
   },
 };
 
-export const timeRange = (s: Pick<CalendarSession, "startTime" | "endTime">): string =>
-  s.endTime ? `${formatTime12(s.startTime)} – ${formatTime12(s.endTime)}` : formatTime12(s.startTime);
+/** Sessions can be scheduled without a time; they read "No time set" rather than a made-up hour. */
+export const hasSessionTime = (s: Pick<CalendarSession, "startTime">): boolean => Boolean(s.startTime);
+
+export const timeRange = (s: Pick<CalendarSession, "startTime" | "endTime">): string => {
+  if (!s.startTime) return "No time set";
+  return s.endTime ? `${formatTime12(s.startTime)} – ${formatTime12(s.endTime)}` : formatTime12(s.startTime);
+};
+
+/** Short start label for compact calendar chips. */
+export const startLabel = (s: Pick<CalendarSession, "startTime">): string => (s.startTime ? formatTime12(s.startTime) : "No time");
 
 export const sourceLabel = (s: Pick<CalendarSession, "source" | "createdByName">): string => {
   if (s.source === "SELF") return "Created by you";
@@ -59,7 +67,7 @@ export const sourceLabel = (s: Pick<CalendarSession, "source" | "createdByName">
 };
 
 export const byTime = (a: CalendarSession, b: CalendarSession) =>
-  a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  (a.startTime ?? "").localeCompare(b.startTime ?? "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
 /** Today's calendar date in Asia/Kolkata, the zone every session date is expressed in. */
 export const todayYmd = todayInBatchZone;

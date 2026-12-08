@@ -24,7 +24,6 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { formatTime12 } from "@/components/ui/time-input";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { onDataChanged } from "@/lib/dataEvents";
@@ -39,6 +38,7 @@ import {
   byTime,
   createPath,
   editPath,
+  startLabel,
   timeRange,
   todayYmd,
 } from "./calendarUi";
@@ -590,7 +590,7 @@ function Chip({ s, onOpen }: { s: CalendarSession; onOpen: (s: CalendarSession) 
       )}
     >
       <span className="block truncate text-[11px] leading-tight text-[#64748B] tabular-nums">
-        {formatTime12(s.startTime)}
+        {startLabel(s)}
       </span>
       <span className="block truncate text-xs font-semibold leading-tight">{s.title}</span>
     </button>
@@ -701,7 +701,7 @@ function DayCell({
           {shown.map((s) => (
             <span key={s.id} className="flex min-w-0 items-center gap-1 text-[10px] leading-tight text-[#475569]">
               <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", PHASE_STYLES[s.phase].bar)} />
-              <span className="truncate tabular-nums">{formatTime12(s.startTime)}</span>
+              <span className="truncate tabular-nums">{startLabel(s)}</span>
             </span>
           ))}
           {more > 0 && <span className="text-[10px] font-medium text-[#64748B]">+{more} more</span>}

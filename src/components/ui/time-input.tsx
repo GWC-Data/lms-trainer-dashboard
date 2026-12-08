@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, Clock, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -27,8 +27,6 @@ export interface TimeInputProps {
   clearable?: boolean;
   /** Extra classes for the field (e.g. a different height). */
   className?: string;
-  /** Where the clock icon sits; the default is the left edge. */
-  iconPosition?: "left" | "right";
 }
 
 type Segment = "hour" | "minute" | "meridiem";
@@ -53,7 +51,6 @@ export function TimeInput({
   placeholder,
   clearable = false,
   className,
-  iconPosition = "left",
 }: TimeInputProps) {
   const [openSeg, setOpenSeg] = React.useState<Segment | null>(null);
 
@@ -205,7 +202,6 @@ export function TimeInput({
         className
       )}
     >
-      {iconPosition === "left" && <Clock className="mr-1.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />}
       {hasValue || openSeg ? (
         <>
           {segmentButton("hour", hour12 ? pad(Number(hour12)) : "--", id)}
@@ -233,7 +229,6 @@ export function TimeInput({
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       )}
-      {iconPosition === "right" && <Clock className="ml-1.5 mr-1 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />}
     </div>
   );
 }

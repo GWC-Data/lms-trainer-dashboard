@@ -623,7 +623,6 @@ export function AssignmentFormDialog({
                           className={inputClass}
                           label="Deadline time"
                           value={time}
-                          iconPosition="right"
                           placeholder="Select time"
                           invalid={Boolean(deadlineError)}
                           describedBy={deadlineError ? "pa-deadline-error" : undefined}

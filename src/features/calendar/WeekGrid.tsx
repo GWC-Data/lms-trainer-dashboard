@@ -34,8 +34,9 @@ interface Placed {
 /** Greedy lane assignment so overlapping sessions sit side by side instead of on top of each other. */
 function layout(sessions: CalendarSession[], originMin: number): Placed[] {
   const items = sessions
+    .filter((s) => Boolean(s.startTime)) // sessions without a time are listed above the grid instead
     .map((s) => {
-      const start = toMinutes(s.startTime) ?? 0;
+      const start = toMinutes(s.startTime ?? "") ?? 0;
       const end = Math.max((s.endTime ? toMinutes(s.endTime) : null) ?? start + 60, start + MIN_CARD_MIN);
       return { s, start, end };
     })
@@ -105,6 +106,7 @@ export function WeekGrid({
     let out = false;
     for (const day of days) {
       for (const s of byDate.get(format(day, "yyyy-MM-dd")) ?? []) {
+        if (!s.startTime) continue;
         const a = toMinutes(s.startTime) ?? 0;
         const b = (s.endTime ? toMinutes(s.endTime) : null) ?? a + 60;
         if (a < DEFAULT_START * 60 || b > DEFAULT_END * 60) out = true;
@@ -119,6 +121,7 @@ export function WeekGrid({
   const gridHeight = hours.length * HOUR_H;
   const origin = startHour * 60;
   const todayVisible = days.some((d) => format(d, "yyyy-MM-dd") === today);
+  const hasUntimed = days.some((d) => (byDate.get(format(d, "yyyy-MM-dd")) ?? []).some((s) => !s.startTime));
 
   return (
     <div className="overflow-x-auto" aria-label="Week schedule">
@@ -165,6 +168,37 @@ export function WeekGrid({
             );
           })}
         </div>
+
+        {hasUntimed && (
+          <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-b border-[#E5E7EB] bg-white">
+            <div className="flex items-center justify-end pr-2 text-[10.5px] leading-tight text-[#64748B]">No time</div>
+            {days.map((day) => {
+              const ymd = format(day, "yyyy-MM-dd");
+              const untimed = (byDate.get(ymd) ?? []).filter((s) => !s.startTime);
+              return (
+                <div key={ymd} className="flex min-w-0 flex-col gap-1 border-l border-[#E5E7EB] p-1">
+                  {untimed.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        onSelect(ymd);
+                        onOpen(s);
+                      }}
+                      title={`${s.title} · No time set · ${s.institutionName} · ${s.batchName}`}
+                      className={cn(
+                        "min-w-0 truncate rounded-[4px] border-l-[3px] px-1.5 py-1 text-left text-xs font-semibold leading-tight transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                        PHASE_STYLES[s.phase].event
+                      )}
+                    >
+                      {s.title}
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className={cn("overflow-y-auto", showAll && "max-h-[640px]")}>
           <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]" style={{ height: gridHeight }}>

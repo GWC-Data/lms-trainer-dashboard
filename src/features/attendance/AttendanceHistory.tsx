@@ -88,6 +88,8 @@ export default function AttendanceHistory({
       institutionId: institutionId || undefined,
       batchId: batchId || undefined,
       date: date || undefined,
+      // History = attendance actually taken; sessions that were only scheduled on the calendar are not listed.
+      hasRecords: "true",
       sortBy: "sessionDate",
       sortOrder: "DESC",
     },

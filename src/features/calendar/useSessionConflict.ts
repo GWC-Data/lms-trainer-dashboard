@@ -31,9 +31,12 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
   const [result, setResult] = useState<{ key: string; message: string | null }>({ key: "", message: null });
 
   useEffect(() => {
+    // Time is optional: with no start only the one-session-per-batch-per-day check applies.
     const s = toMinutes(start);
-    const e = toMinutes(end);
-    if (!enabled || !YMD.test(date) || s === null || e === null || e <= s) return;
+    const e = end ? toMinutes(end) : null;
+    const hasTime = s !== null;
+    if (!enabled || !YMD.test(date) || (end && !hasTime) || (hasTime && e !== null && e <= s)) return;
+    if (!hasTime && batchKey === "") return;
     let current = true; // flips on the next input change or unmount, so an older response can never win
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -45,13 +48,16 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
           const dayRows = rows.filter(
             (r) => dateOnly(r.sessionDate) === date && r.status !== "CANCELLED" && !r.cancelledAt && !skip.has(r.id)
           );
-          const timeClash = dayRows.find((r) => {
-            const os = toMinutes(r.startTime);
-            const oe = r.endTime ? toMinutes(r.endTime) : null;
-            if (os === null) return false;
-            if (oe === null) return os >= s && os < e;
-            return s < oe && os < e;
-          });
+          const timeClash = hasTime
+            ? dayRows.find((r) => {
+                const os = r.startTime ? toMinutes(r.startTime) : null;
+                const oe = r.endTime ? toMinutes(r.endTime) : null;
+                if (os === null) return false;
+                const myEnd = e ?? s + 1; // no end time: treated as a single minute at the start
+                if (oe === null) return os >= s && os < myEnd;
+                return s < oe && os < myEnd;
+              })
+            : undefined;
           const batchDayClash =
             selectedBatches.size > 0 ? dayRows.find((r) => selectedBatches.has(r.batchId)) : undefined;
           setResult({
