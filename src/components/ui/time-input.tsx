@@ -112,9 +112,8 @@ export function TimeInput({
               }
             }}
             className={cn(
-              "inline-flex h-7 cursor-pointer items-center rounded-[4px] px-1 text-[14px] tabular-nums transition-colors duration-100 hover:bg-[#FDF3F0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/60 disabled:cursor-not-allowed max-sm:text-base",
-              openSeg === seg && "bg-[#FDF3F0] text-[#8C4438]",
-              selected ? "text-[#142B49]" : "text-[#64748B]"
+              "inline-flex h-7 cursor-pointer items-center rounded-[4px] px-1 text-[14px] tabular-nums transition-colors duration-100 hover:text-[#B45339] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/60 disabled:cursor-not-allowed max-sm:text-base",
+              openSeg === seg ? "text-[#B45339]" : selected ? "text-[#142B49]" : "text-[#94A3B8]"
             )}
           >
             {text}
@@ -141,12 +140,12 @@ export function TimeInput({
               active.focus({ preventScroll: true });
             }
           }}
-          className="w-[68px] rounded-[8px] border border-[#E5E7EB] bg-white p-1 shadow-[0_6px_18px_rgba(16,39,71,0.10)]"
+          className="w-[84px] rounded-[10px] border border-[#E5E7EB] bg-white p-1.5 shadow-[0_8px_24px_rgba(16,39,71,0.12)]"
         >
           <div
             role="listbox"
             aria-label={`${label} ${segName}`}
-            className="relative max-h-[188px] space-y-0.5 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]"
+            className="relative max-h-[216px] space-y-0.5 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]"
             onKeyDown={(e) => {
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]'));
               const at = items.indexOf(document.activeElement as HTMLElement);
@@ -172,7 +171,7 @@ export function TimeInput({
                     setOpenSeg(null);
                   }}
                   className={cn(
-                    "flex h-8 w-full cursor-pointer items-center justify-center rounded-[6px] text-[13px] tabular-nums transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/60",
+                    "flex h-9 w-full cursor-pointer items-center justify-center rounded-[8px] text-[14px] tabular-nums transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]/60",
                     active ? "bg-[#FDF3F0] font-semibold text-[#8C4438]" : "text-[#142B49] hover:bg-[#F8FAFC]"
                   )}
                 >
@@ -187,38 +186,28 @@ export function TimeInput({
   };
 
   const hasValue = Boolean(value);
-  const empty = placeholder ?? "Time";
 
   return (
     <div
       role="group"
       aria-label={label}
       data-invalid={invalid ? "true" : undefined}
+      title={!hasValue ? placeholder : undefined}
       className={cn(
-        "flex h-9 w-full min-w-0 items-center gap-0.5 rounded-[6px] border border-[#E5E7EB] bg-white pl-2.5 pr-1.5 transition-colors duration-150 hover:border-[#CBD5E1] focus-within:border-[#DE896A] focus-within:ring-2 focus-within:ring-[#DE896A]/15 max-sm:min-h-11",
+        "flex h-9 w-[176px] max-w-full min-w-0 items-center gap-0.5 rounded-[6px] border border-[#E5E7EB] bg-white pl-2.5 pr-1.5 transition-colors duration-150 hover:border-[#CBD5E1] focus-within:border-[#DE896A] focus-within:ring-2 focus-within:ring-[#DE896A]/15 max-sm:min-h-11",
         openSeg && "border-[#DE896A] ring-2 ring-[#DE896A]/15",
         invalid && "border-destructive focus-within:border-destructive focus-within:ring-destructive/20",
         disabled && "cursor-not-allowed opacity-50 hover:border-[#E5E7EB]",
         className
       )}
     >
-      {hasValue || openSeg ? (
-        <>
-          {segmentButton("hour", hour12 ? pad(Number(hour12)) : "--", id)}
-          <span aria-hidden="true" className="text-[13px] text-[#64748B]">
-            :
-          </span>
-          {segmentButton("minute", minute || "--")}
-          <span className="ml-auto" />
-          {segmentButton("meridiem", meridiem || "--")}
-        </>
-      ) : (
-        // Nothing chosen yet: a single placeholder that opens the hour list (a first pick defaults to :00 AM).
-        <>
-          {segmentButton("hour", empty, id)}
-          <span className="ml-auto" />
-        </>
-      )}
+      {segmentButton("hour", hour12 ? pad(Number(hour12)) : "--", id)}
+      <span aria-hidden="true" className="text-[13px] text-[#64748B]">
+        :
+      </span>
+      {segmentButton("minute", minute || "--")}
+      <span className="ml-3" />
+      {segmentButton("meridiem", meridiem || "--")}
       {clearable && hasValue && !disabled && (
         <button
           type="button"
