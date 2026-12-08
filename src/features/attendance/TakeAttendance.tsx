@@ -703,7 +703,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           </Button>
         </div>
       )}
-      {takenSlots.length > 0 && (
+      {takenSlots.length > 0 && (!timesFilled || Boolean(timeConflict)) && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-900">
           <p className="flex items-start gap-2">
             <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
