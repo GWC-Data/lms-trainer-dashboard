@@ -343,7 +343,7 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
       </div>
 
       <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <aside className="order-1 flex min-w-0 flex-col gap-4 lg:order-2 lg:sticky lg:top-2" aria-label="Submission details">
+        <aside className="order-1 flex min-w-0 flex-col gap-4 lg:sticky lg:top-2 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:pb-1 lg:pr-1 [scrollbar-width:thin]" aria-label="Submission details">
           <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FDF3F0] text-[14px] font-semibold text-[#8C4438] ring-1 ring-[#F5D0C5]" aria-hidden="true">
