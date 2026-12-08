@@ -7,6 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
 import AttendanceHistory from "./AttendanceHistory";
 import TakeAttendance, { type HistoryFilter } from "./TakeAttendance";
+import { EditAttendance } from "./EditAttendance";
+import type { Row } from "@/features/workspace/resources";
 
 /**
  * Trainer attendance.
@@ -25,6 +27,8 @@ export default function AttendancePage() {
   const canCreate = permissions.includes("attendance:create");
   const [tab, setTab] = useState(canCreate ? "take" : "history");
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter | undefined>(undefined);
+  // A session opened from history for editing; while set, the Take attendance tab shows the edit screen.
+  const [editing, setEditing] = useState<Row | null>(null);
 
   if (!canRead) {
     return (
@@ -57,17 +61,44 @@ export default function AttendancePage() {
 
         {canCreate && (
           <TabsContent value="take" className="mt-3.5">
-            <TakeAttendance
-              onViewHistory={(filter) => {
-                setHistoryFilter(filter);
-                setTab("history");
-              }}
-            />
+            {editing ? (
+              <EditAttendance
+                key={String(editing.id)}
+                session={editing}
+                onCancel={() => setEditing(null)}
+                onSaved={() => {
+                  setHistoryFilter({
+                    institutionId: String(editing.institutionId ?? ""),
+                    batchId: String(editing.batchId ?? ""),
+                    date: String(editing.sessionDate ?? "").slice(0, 10),
+                  });
+                  setEditing(null);
+                  setTab("history");
+                }}
+              />
+            ) : (
+              <TakeAttendance
+                onViewHistory={(filter) => {
+                  setHistoryFilter(filter);
+                  setTab("history");
+                }}
+              />
+            )}
           </TabsContent>
         )}
 
         <TabsContent value="history" className="mt-3.5">
-          <AttendanceHistory initialFilter={historyFilter} />
+          <AttendanceHistory
+            initialFilter={historyFilter}
+            onEdit={
+              canCreate
+                ? (session) => {
+                    setEditing(session);
+                    setTab("take");
+                  }
+                : undefined
+            }
+          />
         </TabsContent>
       </Tabs>
     </div>

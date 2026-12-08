@@ -39,7 +39,10 @@ const STATUS_CHOICES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
 export default function AttendanceHistory({
   initialFilter,
+  onEdit,
 }: {
+  /** Opens the session in Take attendance for editing; omitted when the trainer cannot take attendance. */
+  onEdit?: (session: Row) => void;
   /** Opens the list already filtered (e.g. from "Attendance already taken" on Take attendance). */
   initialFilter?: { institutionId?: string; batchId?: string; date?: string };
 }) {
@@ -206,7 +209,7 @@ export default function AttendanceHistory({
   ];
 
   const toolbar = (
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap sm:justify-end">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
       <ResponsiveFilters
         activeCount={[institutionId, batchId, date].filter(Boolean).length}
         trailing={
@@ -228,7 +231,7 @@ export default function AttendanceHistory({
           </Tooltip>
         }
       >
-        <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]">
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-[200px] sm:flex-1">
           <DropdownSelect
             className="h-11 text-[13px]"
             aria-label="Filter by institution"
@@ -242,7 +245,7 @@ export default function AttendanceHistory({
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
         </div>
-        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
+        <div className="w-full min-w-0 sm:w-auto sm:min-w-[170px] sm:flex-1">
           <DropdownSelect
             className="h-11 text-[13px]"
             aria-label="Filter by batch"
@@ -314,19 +317,31 @@ export default function AttendanceHistory({
           setPage(1);
         }}
         footerClassName="min-h-[44px] px-3 py-2"
-        actionsWidth={140}
-        actionsMinWidth={132}
+        actionsWidth={onEdit && canCorrect ? 270 : 140}
+        actionsMinWidth={onEdit && canCorrect ? 250 : 132}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         actions={(row) =>
           String(row.status ?? "").toUpperCase() === "CANCELLED" ? null : (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setViewing(row)}
-              className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-            >
-              View attendance
-            </Button>
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setViewing(row)}
+                className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
+              >
+                View attendance
+              </Button>
+              {onEdit && canCorrect && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onEdit(row)}
+                  className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
+                >
+                  Edit attendance
+                </Button>
+              )}
+            </div>
           )
         }
       />
@@ -362,6 +377,8 @@ function SessionRegisterDialog({
   const [tick, setTick] = useState(0);
   const [correcting, setCorrecting] = useState<Row | null>(null);
   const [historyFor, setHistoryFor] = useState<Row | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(() => setTick((n) => n + 1), []);
 
@@ -370,6 +387,7 @@ function SessionRegisterDialog({
     let cancelled = false;
     setRecords(null);
     setError("");
+    setPage(1);
     // Reads the whole register for the session (listAll follows pagination).
     listAll("/attendance/records", { sessionId, sortBy: "name", sortOrder: "ASC" })
       .then((rows) => {
@@ -385,6 +403,11 @@ function SessionRegisterDialog({
 
   useEffect(() => (sessionId ? onDataChanged(load, "/attendance/records") : undefined), [sessionId, load]);
 
+  const totalPages = Math.max(1, Math.ceil((records?.length ?? 0) / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pageRecords = (records ?? []).slice(pageStart, pageStart + pageSize);
+
   const counts = useMemo(() => {
     const c = { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
     for (const r of records ?? []) {
@@ -398,7 +421,7 @@ function SessionRegisterDialog({
   return (
     <>
       <Dialog open={Boolean(session)} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-[960px] p-0 sm:w-[calc(100%-2rem)]">
+        <DialogContent className="h-[90dvh] max-h-[90dvh] w-[calc(100%-1rem)] max-w-[1240px] p-0 sm:w-[calc(100%-2rem)]">
           <DialogHeader className="shrink-0 space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
             <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
               {session ? String(session.batchName ?? "Attendance") : ""}
@@ -464,7 +487,7 @@ function SessionRegisterDialog({
             ) : (
               <table className="w-full min-w-[640px] table-fixed text-left text-[13px]">
                 <colgroup>
-                  <col className="w-[48px]" />
+                  <col className="w-[56px]" />
                   <col className="w-[26%]" />
                   <col className="w-[18%]" />
                   <col className="w-[110px]" />
@@ -482,11 +505,11 @@ function SessionRegisterDialog({
                   </tr>
                 </thead>
                 <tbody>
-                  {records.map((record, index) => {
+                  {pageRecords.map((record, index) => {
                     const corrections = num(record.correctionCount);
                     return (
                       <tr key={String(record.id)} className="min-h-[48px] border-t border-[#F1F5F9] align-middle">
-                        <td className="py-2 pl-5 pr-3 tabular-nums text-[#64748B]">{index + 1}</td>
+                        <td className="py-2 pl-5 pr-3 tabular-nums text-[#64748B]">{pageStart + index + 1}</td>
                         <td className="px-3 py-2">
                           <span className="line-clamp-2 break-words font-medium text-[#142B49]">{fullName(record)}</span>
                         </td>
@@ -531,6 +554,43 @@ function SessionRegisterDialog({
               </table>
             )}
           </div>
+
+          {records !== null && records.length > 10 && (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-white px-5 py-2.5 text-[12.5px] text-[#64748B]">
+              <span className="tabular-nums">
+                {pageStart + 1}–{Math.min(pageStart + pageSize, records.length)} of {records.length} trainees
+              </span>
+              <div className="flex items-center gap-2">
+                <label htmlFor="register-page-size" className="text-[12px]">
+                  Rows
+                </label>
+                <select
+                  id="register-page-size"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="h-8 rounded-[6px] border border-[#E5E7EB] bg-white px-2 text-[12.5px] text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                >
+                  {[10, 25, 50, 100].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                <span className="tabular-nums">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="h-8 px-3 text-[12.5px]">
+                  Previous
+                </Button>
+                <Button type="button" variant="outline" size="sm" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className="h-8 px-3 text-[12.5px]">
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
