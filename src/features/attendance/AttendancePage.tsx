@@ -45,7 +45,13 @@ export default function AttendancePage() {
     <div className="space-y-3.5">
       <PageHeader title="Attendance" />
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          if (next === "history") setHistoryFilter(undefined);
+          setTab(next);
+        }}
+      >
         <TabsList aria-label="Attendance sections" className="shrink-0 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
           {canCreate && (
             <TabsTrigger value="take" className={triggerClass}>
@@ -86,6 +92,7 @@ export default function AttendancePage() {
 
         <TabsContent value="history" className="mt-3.5">
           <AttendanceHistory
+            key={historyFilter ? JSON.stringify(historyFilter) : "plain"}
             initialFilter={historyFilter}
             onEdit={
               canCreate

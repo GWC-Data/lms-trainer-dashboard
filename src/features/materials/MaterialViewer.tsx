@@ -247,6 +247,7 @@ export function MaterialViewer({
   hideHeaderActions = false,
   leadingAction,
   asset: externalAsset,
+  scrollInside = false,
 }: {
   material: Row;
   hideTitle?: boolean;
@@ -254,6 +255,8 @@ export function MaterialViewer({
   hideHeaderActions?: boolean;
   leadingAction?: ReactNode;
   asset?: MaterialAssetController;
+  /** Keep PDFs inside a bounded viewport-height scroll container with a visible scrollbar (used beside sticky panels). */
+  scrollInside?: boolean;
 }) {
   const internalAsset = useMaterialAsset(material, { enabled: !externalAsset });
   const asset = externalAsset ?? internalAsset;
@@ -304,7 +307,7 @@ export function MaterialViewer({
   );
 
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className={cn("flex min-w-0 flex-col", scrollInside && "lg:h-full lg:min-h-0")}>
       {/* Compact viewer bar: 40–44px height when acting as a workspace strip, or full module-pane header */}
       {hideHeaderActions ? (
         <div className="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white px-4 py-1.5">
@@ -452,13 +455,17 @@ export function MaterialViewer({
           "relative flex min-w-0 flex-col",
           kind === "pdf"
             ? isFullscreen
-              ? "h-screen w-screen overflow-y-auto bg-[#F1F5F9]"
-              : "bg-[#F1F5F9]"
+              ? "h-screen w-screen overflow-hidden bg-[#F1F5F9]"
+              : scrollInside
+                ? "h-[68dvh] min-h-[340px] overflow-hidden bg-[#F1F5F9] lg:h-auto lg:min-h-0 lg:flex-1"
+                : "bg-[#F1F5F9]"
             : cn(
                 "overflow-hidden",
                 isFullscreen
                   ? "h-screen w-screen bg-[#F1F5F9]"
-                  : "h-[calc(100dvh-16rem)] min-h-[420px] bg-[#F8FAFC]"
+                  : scrollInside
+                    ? "h-[68dvh] min-h-[340px] bg-[#F8FAFC] lg:h-auto lg:min-h-0 lg:flex-1"
+                    : "h-[calc(100dvh-16rem)] min-h-[420px] bg-[#F8FAFC]"
               )
         )}
       >
@@ -516,6 +523,7 @@ export function MaterialViewer({
             key={state.url}
             url={state.url}
             title={String(material.title ?? "Document")}
+            contained={scrollInside || isFullscreen}
           />
         ) : kind === "image" && state.url ? (
           <div className={cn(styles.viewerFade, "h-full w-full overflow-auto bg-[#F8FAFC] p-4 sm:p-6")}>

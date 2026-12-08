@@ -116,7 +116,7 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
   const evaluated = savedMarks !== "";
   return (
     <section aria-label="Marks and remarks" className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex items-center justify-between gap-2 border-b border-[#EEF0F3] bg-[#FBFCFD] px-4 py-3">
+      <div className="flex items-center justify-between gap-2 border-b border-[#EEF0F3] bg-[#FBFCFD] px-4 py-2.5">
         <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[#142B49]">
           <ClipboardCheck className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
           Evaluation
@@ -124,12 +124,12 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
         <StatusBadge status={row.status} showDot label={row.status === "PENDING" ? "Awaiting evaluation" : undefined} />
       </div>
 
-      <div className="space-y-4 px-4 py-4">
+      <div className="space-y-3 px-4 py-3">
         <div>
           <label htmlFor="submission-marks" className="text-[12.5px] font-medium text-[#475569]">
             Marks awarded
           </label>
-          <div className="mt-1.5 flex items-center gap-2.5">
+          <div className="mt-1 flex items-center gap-2.5">
             <Input
               id="submission-marks"
               inputMode="decimal"
@@ -138,18 +138,18 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
               placeholder="0"
               aria-invalid={invalid}
               onChange={(e) => setMarks(e.target.value)}
-              className={cn("h-11 w-[116px] rounded-[8px] text-center text-[20px] font-semibold tabular-nums", invalid && "border-red-400")}
+              className={cn("h-10 w-[104px] rounded-[8px] text-center text-[18px] font-semibold tabular-nums", invalid && "border-red-400")}
             />
             {maxMarks !== null && (
-              <span className="text-[15px] font-medium tabular-nums text-[#64748B]">
+              <span className="text-[14px] font-medium tabular-nums text-[#64748B]">
                 / {maxMarks}
                 <span className="ml-1.5 text-[12px] font-normal">max</span>
               </span>
             )}
           </div>
-          {invalid && <p role="alert" className="mt-1.5 text-[12px] text-red-600">{problem}</p>}
-          {!invalid && marks.trim() === "" && changed && <p className="mt-1.5 text-[12px] text-[#64748B]">Enter marks to save.</p>}
-          {maxMarks === null && <p className="mt-1.5 text-[12px] text-[#8C4438]">This project has no maximum marks, so it is not graded.</p>}
+          {invalid && <p role="alert" className="mt-1 text-[12px] text-red-600">{problem}</p>}
+          {!invalid && marks.trim() === "" && changed && <p className="mt-1 text-[12px] text-[#64748B]">Enter marks to save.</p>}
+          {maxMarks === null && <p className="mt-1 text-[12px] text-[#8C4438]">This project has no maximum marks, so it is not graded.</p>}
         </div>
 
         <div>
@@ -161,21 +161,21 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
           </div>
           <Textarea
             id="submission-remarks"
-            rows={4}
+            rows={2}
             value={remarks}
             maxLength={REMARKS_LIMIT}
             disabled={!editable || saving}
             placeholder="Feedback for the trainee"
             onChange={(e) => setRemarks(e.target.value)}
-            className="mt-1.5 min-h-[96px] rounded-[8px] text-[13px]"
+            className="mt-1 min-h-[60px] rounded-[8px] text-[13px]"
           />
         </div>
 
         {saveError && <p role="alert" className="rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{saveError}</p>}
 
         {canEvaluate && (
-          <div className="space-y-2">
-            <Button type="button" className="h-10 w-full rounded-[8px] text-[13.5px]" onClick={() => void save()} isLoading={saving} disabled={!canSave}>
+          <div className="space-y-1.5">
+            <Button type="button" className="h-9 w-full rounded-[8px] text-[13.5px]" onClick={() => void save()} isLoading={saving} disabled={!canSave}>
               {saving ? "Saving..." : evaluated ? "Update marks" : "Save marks"}
             </Button>
             {!changed && evaluated && (
@@ -311,8 +311,8 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
   ].filter((item) => Boolean(item.value));
 
   return (
-    <div className={cn(viewerStyles.pageEnter, viewerStyles.workspaceShell, "flex min-w-0 flex-col gap-4 pb-2 lg:pb-0")}>
-      <div className="flex shrink-0 flex-col gap-2">
+    <div className={cn(viewerStyles.pageEnter, viewerStyles.workspaceShell, "flex min-w-0 flex-col gap-3 pb-2 lg:pb-0")}>
+      <div className="flex shrink-0 flex-col gap-1.5">
         {backLink}
         <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -342,26 +342,26 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
         </header>
       </div>
 
-      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <aside className="order-1 flex min-w-0 flex-col gap-4 lg:sticky lg:top-2 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:pb-1 lg:pr-1 [scrollbar-width:thin]" aria-label="Submission details">
-          <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-            <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FDF3F0] text-[14px] font-semibold text-[#8C4438] ring-1 ring-[#F5D0C5]" aria-hidden="true">
+      <div className="grid min-w-0 items-start gap-4 lg:h-[calc(100dvh-10.25rem)] lg:min-h-[460px] lg:items-stretch lg:grid-cols-[minmax(0,1fr)_340px]">
+        <aside className="order-1 flex min-w-0 flex-col gap-3 lg:order-2 lg:h-full lg:overflow-y-auto lg:pb-1 lg:pr-1 [scrollbar-width:thin]" aria-label="Submission details">
+          <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FDF3F0] text-[13px] font-semibold text-[#8C4438] ring-1 ring-[#F5D0C5]" aria-hidden="true">
                 {initials}
               </span>
               <div className="min-w-0">
-                <p className="text-[11.5px] leading-4 text-[#64748B]">Submitted by</p>
-                <p className="truncate text-[15px] font-semibold leading-5 text-[#142B49]" title={trainee}>{trainee}</p>
-                {project.registrationNumber && <p className="truncate text-[12.5px] leading-4 text-[#64748B]">Reg. no. {project.registrationNumber}</p>}
+                <p className="text-[11px] leading-4 text-[#64748B]">Submitted by</p>
+                <p className="truncate text-[14.5px] font-semibold leading-5 text-[#142B49]" title={trainee}>{trainee}</p>
+                {project.registrationNumber && <p className="truncate text-[12px] leading-4 text-[#64748B]">Reg. no. {project.registrationNumber}</p>}
               </div>
             </div>
-            <dl className="mt-4 space-y-3 border-t border-[#EEF0F3] pt-4">
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[#EEF0F3] pt-3">
               {details.map(({ label, value, Icon }) => (
-                <div key={label} className="flex items-start gap-2.5">
-                  <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                <div key={label} className={cn("flex min-w-0 items-start gap-2", label === "Institution" && "col-span-2")}>
+                  <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
                   <div className="min-w-0">
-                    <dt className="text-[11.5px] leading-4 text-[#64748B]">{label}</dt>
-                    <dd className="break-words text-[13px] font-medium leading-[18px] text-[#142B49]">{value}</dd>
+                    <dt className="text-[11px] leading-3.5 text-[#64748B]">{label}</dt>
+                    <dd className="break-words text-[12.5px] font-medium leading-[17px] text-[#142B49]">{value}</dd>
                   </div>
                 </div>
               ))}
@@ -371,8 +371,8 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
           {project.assignmentId && <SubmissionMarksCard project={project} onDirty={setDirty} />}
         </aside>
 
-        <section aria-label={project.fileName} className="order-2 flex min-w-0 flex-col overflow-clip rounded-[12px] border border-[#E5E7EB] bg-white lg:order-1" data-kind={kind}>
-          <MaterialViewer material={adapter} asset={asset} hideTitle hideHeaderActions />
+        <section aria-label={project.fileName} className="order-2 flex min-w-0 flex-col overflow-clip rounded-[12px] border border-[#E5E7EB] bg-white lg:order-1 lg:h-full lg:min-h-0" data-kind={kind}>
+          <MaterialViewer material={adapter} asset={asset} hideTitle hideHeaderActions scrollInside />
         </section>
       </div>
     </div>
