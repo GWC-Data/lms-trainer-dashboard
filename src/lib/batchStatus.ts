@@ -40,6 +40,21 @@ const todayFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
+const clockFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: APP_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Minutes since midnight right now in the application time zone (Asia/Kolkata). */
+export const nowMinutesInBatchZone = (now: Date = new Date()): number => {
+  const parts = clockFormatter.formatToParts(now);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+};
+
 /** Current calendar date (YYYY-MM-DD) in the application time zone (Asia/Kolkata). */
 export const todayInBatchZone = (now: Date = new Date()): string => todayFormatter.format(now);
 

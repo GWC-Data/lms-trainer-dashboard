@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { History, RefreshCw, SearchX } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Eye, History, Pencil, RefreshCw, Search, SearchX, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -19,14 +19,10 @@ import { listAll, mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
-import { formatDateOnly } from "@/lib/dateOnly";
+import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import {
-  ATTENDANCE_STATUS_STYLES,
-  MUTED_NUMBER,
-  MUTED_TILE,
-  type AttendanceStatusKey,
-} from "./statusStyles";
+import { AttendanceTiles } from "./AttendanceTiles";
+import { ATTENDANCE_STATUS_STYLES } from "./statusStyles";
 import { apiClient } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
@@ -39,7 +35,10 @@ const STATUS_CHOICES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
 export default function AttendanceHistory({
   initialFilter,
+  onEdit,
 }: {
+  /** Opens the session in Take attendance for editing; omitted when the trainer cannot take attendance. */
+  onEdit?: (session: Row) => void;
   /** Opens the list already filtered (e.g. from "Attendance already taken" on Take attendance). */
   initialFilter?: { institutionId?: string; batchId?: string; date?: string };
 }) {
@@ -74,13 +73,38 @@ export default function AttendanceHistory({
   const [institutionId, setInstitutionId] = useState(initialFilter?.institutionId ?? "");
   const [batchId, setBatchId] = useState(initialFilter?.batchId ?? "");
   const [date, setDate] = useState(initialFilter?.date ?? "");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setSearchTerm(searchInput.trim());
+      setPage(1);
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
 
   const visibleBatches = useMemo(
     () => (institutionId ? batches.filter((b) => String(b.institutionId) === institutionId) : batches),
     [batches, institutionId]
   );
+
+  // The date filter only offers days inside the chosen batch's run; with no batch chosen, the span of the batches shown.
+  const dateWindow = useMemo(() => {
+    const picked = visibleBatches.filter((b) => String(b.id) === batchId);
+    const pool = picked.length > 0 ? picked : visibleBatches;
+    let min = "";
+    let max = "";
+    for (const b of pool) {
+      const start = dateOnly(b.startDate);
+      const end = dateOnly(b.endDate);
+      if (start && (!min || start < min)) min = start;
+      if (end && (!max || end > max)) max = end;
+    }
+    return { min: min || undefined, max: max || undefined };
+  }, [visibleBatches, batchId]);
 
   const sessions = useListQuery(
     "/attendance/sessions",
@@ -88,6 +112,9 @@ export default function AttendanceHistory({
       institutionId: institutionId || undefined,
       batchId: batchId || undefined,
       date: date || undefined,
+      search: searchTerm || undefined,
+      // History = attendance actually taken; sessions that were only scheduled on the calendar are not listed.
+      hasRecords: "true",
       sortBy: "sessionDate",
       sortOrder: "DESC",
     },
@@ -97,9 +124,11 @@ export default function AttendanceHistory({
   );
 
   const [viewing, setViewing] = useState<Row | null>(null);
-  const hasFilters = Boolean(institutionId || batchId || date);
+  const hasFilters = Boolean(institutionId || batchId || date || searchTerm);
 
   const clearFilters = () => {
+    setSearchInput("");
+    setSearchTerm("");
     setInstitutionId("");
     setBatchId("");
     setDate("");
@@ -110,8 +139,8 @@ export default function AttendanceHistory({
     {
       key: "sessionDate",
       header: "Date",
-      width: 118,
-      minWidth: 112,
+      width: 112,
+      minWidth: 106,
       cell: (row) => (
         <span className="whitespace-nowrap text-[13px] font-medium tabular-nums text-[#142B49]">
           {formatDateOnly(row.sessionDate) || "—"}
@@ -121,7 +150,7 @@ export default function AttendanceHistory({
     {
       key: "institutionName",
       header: "Institution",
-      minWidth: 150,
+      minWidth: 110,
       maxWidth: 9999,
       flex: 3,
       tooltipValue: (row) => String(row.institutionName ?? ""),
@@ -130,7 +159,7 @@ export default function AttendanceHistory({
     {
       key: "batchName",
       header: "Batch",
-      minWidth: 160,
+      minWidth: 120,
       maxWidth: 9999,
       flex: 3,
       tooltipValue: (row) => String(row.batchName ?? ""),
@@ -139,8 +168,8 @@ export default function AttendanceHistory({
     {
       key: "time",
       header: "Time",
-      width: 118,
-      minWidth: 112,
+      width: 112,
+      minWidth: 106,
       cell: (row) => (
         <span className="whitespace-nowrap text-[13px] tabular-nums text-[#334155]">
           {hm(row.startTime)}
@@ -161,8 +190,8 @@ export default function AttendanceHistory({
         key,
         header,
         align: "right",
-        width: key === "marked" ? 82 : 92,
-        minWidth: 76,
+        width: key === "marked" ? 68 : 84,
+        minWidth: 66,
         cell: (row) => {
           const value = num(row[field]);
           const zero = String(value) === "0";
@@ -189,9 +218,22 @@ export default function AttendanceHistory({
   ];
 
   const toolbar = (
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap sm:justify-end">
+    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
+      <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
+        <label htmlFor="hist-search" className="sr-only">
+          Search attendance history
+        </label>
+        <Input
+          id="hist-search"
+          type="search"
+          placeholder="Search batch or topic"
+          className="h-11 text-[13px]"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+      </div>
       <ResponsiveFilters
-        activeCount={[institutionId, batchId, date].filter(Boolean).length}
+        activeCount={[institutionId, batchId, date, searchTerm].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -225,7 +267,7 @@ export default function AttendanceHistory({
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
         </div>
-        <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
+        <div className="w-full sm:w-[190px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
           <DropdownSelect
             className="h-11 text-[13px]"
             aria-label="Filter by batch"
@@ -243,6 +285,8 @@ export default function AttendanceHistory({
             id="hist-date"
             className="h-11"
             value={date}
+            min={dateWindow.min}
+            max={dateWindow.max}
             clearable
             placeholder="Any date"
             onChange={(v) => {
@@ -295,28 +339,50 @@ export default function AttendanceHistory({
           setPage(1);
         }}
         footerClassName="min-h-[44px] px-3 py-2"
-        actionsWidth={140}
-        actionsMinWidth={132}
+        actionsWidth={onEdit && canCorrect ? 96 : 64}
+        actionsMinWidth={onEdit && canCorrect ? 92 : 60}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         actions={(row) =>
           String(row.status ?? "").toUpperCase() === "CANCELLED" ? null : (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setViewing(row)}
-              className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-            >
-              View attendance
-            </Button>
+            <div className="flex items-center justify-end gap-1.5">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="View attendance"
+                    onClick={() => setViewing(row)}
+                    className="h-8 w-8 rounded-[6px] p-0 text-[#475569] hover:text-[#142B49]"
+                  >
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>View attendance</TooltipContent>
+              </Tooltip>
+              {onEdit && canCorrect && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label="Edit attendance"
+                      onClick={() => onEdit(row)}
+                      className="h-8 w-8 rounded-[6px] p-0 text-[#475569] hover:text-[#142B49]"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Edit attendance</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
           )
         }
       />
 
       <SessionRegisterDialog
         session={viewing}
-        canCorrect={canCorrect}
         onClose={() => setViewing(null)}
-        onChanged={() => sessions.reload()}
       />
     </>
   );
@@ -328,21 +394,18 @@ export default function AttendanceHistory({
 
 function SessionRegisterDialog({
   session,
-  canCorrect,
   onClose,
-  onChanged,
 }: {
   session: Row | null;
-  canCorrect: boolean;
   onClose: () => void;
-  onChanged: () => void;
 }) {
   const sessionId = session ? String(session.id) : "";
   const [records, setRecords] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
-  const [correcting, setCorrecting] = useState<Row | null>(null);
   const [historyFor, setHistoryFor] = useState<Row | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(() => setTick((n) => n + 1), []);
 
@@ -351,6 +414,7 @@ function SessionRegisterDialog({
     let cancelled = false;
     setRecords(null);
     setError("");
+    setPage(1);
     // Reads the whole register for the session (listAll follows pagination).
     listAll("/attendance/records", { sessionId, sortBy: "name", sortOrder: "ASC" })
       .then((rows) => {
@@ -366,6 +430,21 @@ function SessionRegisterDialog({
 
   useEffect(() => (sessionId ? onDataChanged(load, "/attendance/records") : undefined), [sessionId, load]);
 
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      (records ?? []).filter(
+        (r) => !needle || fullName(r).toLowerCase().includes(needle) || String(r.registrationNumber ?? "").toLowerCase().includes(needle)
+      ),
+    [records, needle]
+  );
+  const hasCorrections = (records ?? []).some((r) => num(r.correctionCount) > 0);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pageRecords = filtered.slice(pageStart, pageStart + pageSize);
+
   const counts = useMemo(() => {
     const c = { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
     for (const r of records ?? []) {
@@ -376,59 +455,58 @@ function SessionRegisterDialog({
     return c;
   }, [records]);
 
+  const meta = session
+    ? [
+        { icon: CalendarDays, text: formatDateOnly(session.sessionDate) },
+        { icon: Clock, text: `${hm(session.startTime)}${session.endTime ? ` – ${hm(session.endTime)}` : ""}` },
+        ...(session.createdByName ? [{ icon: UserRound, text: `Submitted by ${String(session.createdByName)}` }] : []),
+      ]
+    : [];
+
   return (
     <>
       <Dialog open={Boolean(session)} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] max-w-[960px] p-0 sm:w-[calc(100%-2rem)]">
-          <DialogHeader className="shrink-0 space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
-            <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
-              {session ? String(session.batchName ?? "Attendance") : ""}
-            </DialogTitle>
-            <DialogDescription className="text-[12.5px] leading-5 text-[#64748B]">
-              {session
-                ? [
-                    String(session.institutionName ?? ""),
-                    String(session.courseName ?? ""),
-                    formatDateOnly(session.sessionDate),
-                    `${hm(session.startTime)}${session.endTime ? ` – ${hm(session.endTime)}` : ""}`,
-                    session.createdByName ? `Submitted by ${String(session.createdByName)}` : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : ""}
+        <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[min(88dvh,820px)] min-h-[320px] w-[calc(100%-2rem)] max-w-[820px] sm:max-w-[820px] gap-0 rounded-[12px] p-0">
+          <DialogHeader className="shrink-0 space-y-1.5 border-b border-[#EEF1F5] px-5 pb-3.5 pt-4 pr-14 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
+                {session ? String(session.batchName ?? "Attendance") : ""}
+              </DialogTitle>
+              <StatusBadge status={session?.status} />
+            </div>
+            <DialogDescription className="text-[13px] leading-5 text-[#64748B]">
+              {session ? [String(session.institutionName ?? ""), String(session.courseName ?? "")].filter(Boolean).join(" · ") : ""}
             </DialogDescription>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[#475569]">
+              {meta.map(({ icon: Icon, text }) => (
+                <span key={text} className="inline-flex items-center gap-1.5">
+                  <Icon className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
+                  {text}
+                </span>
+              ))}
+            </div>
           </DialogHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-wrap items-center gap-2 border-b border-[#F1F5F9] px-5 py-3 text-[12.5px]">
-              <StatusBadge status={session?.status} />
-              {[
-                ["Total", counts.total, null],
-                ["Present", counts.present, ATTENDANCE_STATUS_STYLES.PRESENT],
-                ["Absent", counts.absent, ATTENDANCE_STATUS_STYLES.ABSENT],
-                ["Late", counts.late, ATTENDANCE_STATUS_STYLES.LATE],
-                ["Excused", counts.excused, ATTENDANCE_STATUS_STYLES.EXCUSED],
-              ].map(([label, value, tone]) => {
-                const style = tone as (typeof ATTENDANCE_STATUS_STYLES)[AttendanceStatusKey] | null;
-                const zero = value === 0;
-                return (
-                  <span
-                    key={String(label)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-[6px] border border-l-[3px] px-2.5 py-1 text-[#475569]",
-                      !style ? "border-[#EEF1F5] border-l-[#94A3B8] bg-[#F8FAFC]" : zero ? MUTED_TILE : style.tile
-                    )}
-                  >
-                    {style && !zero && <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", style.dot)} />}
-                    {label as string}{" "}
-                    <b className={cn("ml-0.5 tabular-nums", !style ? "text-[#142B49]" : zero ? MUTED_NUMBER : style.text)}>{value as number}</b>
-                  </span>
-                );
-              })}
+          <div className="shrink-0 space-y-2.5 border-b border-[#EEF1F5] bg-[#FAFBFC] px-5 py-3 sm:px-6">
+            <AttendanceTiles counts={counts} />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+              <Input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search trainee or registration no."
+                aria-label="Search trainees"
+                className="h-9 bg-white pl-9 text-[13px]"
+              />
             </div>
+          </div>
 
+          <div className="min-h-0 flex-1 overflow-auto">
             {error ? (
-              <div role="alert" className="flex items-center gap-3 px-5 py-6 text-[13px] text-destructive">
+              <div role="alert" className="flex items-center gap-3 px-6 py-6 text-[13px] text-destructive">
                 {error}
                 <Button variant="outline" size="sm" onClick={load}>
                   Retry
@@ -437,74 +515,63 @@ function SessionRegisterDialog({
             ) : records === null ? (
               <div className="space-y-2 p-5" role="status" aria-label="Loading register">
                 {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-9 w-full rounded-[6px]" />
+                  <Skeleton key={i} className="h-10 w-full rounded-[8px]" />
                 ))}
               </div>
             ) : records.length === 0 ? (
-              <p className="px-5 py-10 text-center text-[13px] text-[#64748B]">No attendance was recorded for this session.</p>
+              <p className="px-6 py-12 text-center text-[13px] text-[#64748B]">No attendance was recorded for this session.</p>
+            ) : filtered.length === 0 ? (
+              <p className="px-6 py-12 text-center text-[13px] text-[#64748B]">No trainees match your search.</p>
             ) : (
-              <table className="w-full min-w-[640px] table-fixed text-left text-[13px]">
-                <colgroup>
-                  <col className="w-[48px]" />
-                  <col className="w-[26%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[110px]" />
-                  <col />
-                  <col className="w-[150px]" />
-                </colgroup>
-                <thead className="sticky top-0 z-10 border-b border-[#E5E7EB] bg-[#F6F7F9] text-[12px] font-medium text-[#475569]">
+              <table className="w-full text-left text-[13px] md:min-w-[560px]">
+                <thead className="sticky top-0 z-10 bg-white text-[11.5px] font-medium uppercase tracking-wide text-[#64748B] shadow-[0_1px_0_#EEF1F5]">
                   <tr className="h-10">
-                    <th className="px-3 pl-5 font-medium">#</th>
+                    <th className="w-[44px] py-0 pl-5 pr-2 font-medium sm:pl-6">#</th>
                     <th className="px-3 font-medium">Trainee</th>
-                    <th className="px-3 font-medium">Registration no.</th>
-                    <th className="px-3 font-medium">Status</th>
+                    <th className="hidden px-3 font-medium md:table-cell">Registration no.</th>
+                    <th className="w-[104px] px-3 font-medium sm:w-[120px]">Status</th>
                     <th className="px-3 font-medium">Remarks</th>
-                    <th className="px-3 pr-5 text-right font-medium">Corrections</th>
+                    {hasCorrections && <th className="w-[110px] px-3 pr-5 text-right font-medium sm:pr-6">History</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {records.map((record, index) => {
+                  {pageRecords.map((record, index) => {
                     const corrections = num(record.correctionCount);
+                    const name = fullName(record);
                     return (
-                      <tr key={String(record.id)} className="min-h-[48px] border-t border-[#F1F5F9] align-middle">
-                        <td className="py-2 pl-5 pr-3 tabular-nums text-[#64748B]">{index + 1}</td>
-                        <td className="px-3 py-2">
-                          <span className="line-clamp-2 break-words font-medium text-[#142B49]">{fullName(record)}</span>
+                      <tr key={String(record.id)} className="border-t border-[#F1F5F9] transition-colors hover:bg-[#FAFBFC]">
+                        <td className="py-2.5 pl-5 pr-2 tabular-nums text-[#94A3B8] sm:pl-6">{pageStart + index + 1}</td>
+                        <td className="min-w-0 px-3 py-2.5">
+                          <div className="min-w-0">
+                            <span className="block truncate font-medium text-[#142B49]">{name}</span>
+                            <span className="block truncate text-[11.5px] tabular-nums text-[#94A3B8] md:hidden">
+                              {String(record.registrationNumber ?? "")}
+                            </span>
+                          </div>
                         </td>
-                        <td className="px-3 py-2 tabular-nums text-[#334155]">
-                          <span className="block truncate">{String(record.registrationNumber ?? "—")}</span>
+                        <td className="hidden px-3 py-2.5 tabular-nums text-[#475569] md:table-cell">
+                          {String(record.registrationNumber ?? "—")}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2.5">
                           <StatusBadge status={record.status} className="text-[11.5px]" />
                         </td>
-                        <td className="px-3 py-2 text-[12.5px] text-[#475569]">
+                        <td className="max-w-[260px] px-3 py-2.5 text-[12.5px] text-[#475569]">
                           <span className="line-clamp-2 break-words">{String(record.remarks ?? "") || "—"}</span>
                         </td>
-                        <td className="px-3 py-2 pr-5">
-                          <div className="flex items-center justify-end gap-1.5">
+                        {hasCorrections && (
+                          <td className="px-3 py-2.5 pr-5 text-right sm:pr-6">
                             {corrections > 0 && (
                               <button
                                 type="button"
                                 onClick={() => setHistoryFor(record)}
-                                className="rounded-[5px] bg-amber-50 px-1.5 py-0.5 text-[11.5px] font-medium text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-                                aria-label={`View ${corrections} correction${corrections === 1 ? "" : "s"} for ${fullName(record)}`}
+                                className="rounded-full bg-amber-50 px-2 py-0.5 text-[11.5px] font-medium text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                                aria-label={`View ${corrections} correction${corrections === 1 ? "" : "s"} for ${name}`}
                               >
-                                {corrections} corrected
+                                {corrections} edited
                               </button>
                             )}
-                            {canCorrect && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setCorrecting(record)}
-                                className="h-7 rounded-[6px] px-2 text-[12px]"
-                              >
-                                Correct
-                              </Button>
-                            )}
-                          </div>
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -512,114 +579,99 @@ function SessionRegisterDialog({
               </table>
             )}
           </div>
+
+          {records !== null && records.length > 0 && (
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[#EEF1F5] bg-white px-5 py-3 text-[12.5px] text-[#64748B] sm:px-6">
+              <div className="flex items-center gap-3">
+                <span className="tabular-nums">
+                  {filtered.length === 0 ? 0 : pageStart + 1}–{Math.min(pageStart + pageSize, filtered.length)} of {filtered.length}
+                </span>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[12px]">Rows</span>
+                  <select
+                    aria-label="Rows per page"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="h-8 rounded-[6px] border border-[#E5E7EB] bg-white px-1.5 text-[12.5px] text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                  >
+                    {[10, 25, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <nav aria-label="Register pages" className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Previous page"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage(currentPage - 1)}
+                  className="h-8 w-8 rounded-[6px] p-0"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </Button>
+                {pageWindow(currentPage, totalPages).map((entry, i) =>
+                  entry === null ? (
+                    <span key={`gap-${i}`} className="px-1 text-[#94A3B8]" aria-hidden="true">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={entry}
+                      type="button"
+                      onClick={() => setPage(entry)}
+                      aria-label={`Page ${entry}`}
+                      aria-current={entry === currentPage ? "page" : undefined}
+                      className={cn(
+                        "h-8 min-w-8 rounded-[6px] px-2 text-[12.5px] font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
+                        entry === currentPage ? "bg-[#DE896A] text-white" : "text-[#475569] hover:bg-[#F1F5F9]"
+                      )}
+                    >
+                      {entry}
+                    </button>
+                  )
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Next page"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage(currentPage + 1)}
+                  className="h-8 w-8 rounded-[6px] p-0"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </nav>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
-      <CorrectionDialog
-        record={correcting}
-        onClose={() => setCorrecting(null)}
-        onSaved={() => {
-          setCorrecting(null);
-          load();
-          onChanged();
-        }}
-      />
       <CorrectionHistoryDialog record={historyFor} onClose={() => setHistoryFor(null)} />
     </>
   );
 }
 
-function CorrectionDialog({ record, onClose, onSaved }: { record: Row | null; onClose: () => void; onSaved: () => void }) {
-  const [status, setStatus] = useState("");
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    setStatus("");
-    setReason("");
-    setError("");
-  }, [record]);
-
-  const current = String(record?.status ?? "");
-  const reasonOk = reason.trim().length >= 3 && reason.trim().length <= 500;
-
-  const save = async () => {
-    if (!record || saving || !status || !reasonOk) return;
-    setSaving(true);
-    setError("");
-    try {
-      // PATCH /attendance/records/:id keeps the audit trail (attendance_corrections + audit log).
-      await mutate("patch", `/attendance/records/${encodeURIComponent(String(record.id))}`, {
-        status,
-        reason: reason.trim(),
-      });
-      toast.success("Attendance corrected");
-      onSaved();
-    } catch (cause) {
-      setError(apiErrorMessage(cause, "The correction could not be saved."));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Dialog open={Boolean(record)} onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-w-[460px] p-0">
-        <DialogHeader className="space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
-          <DialogTitle className="text-[16px] font-semibold text-[#142B49]">Correct attendance</DialogTitle>
-          <DialogDescription className="text-[12.5px] text-[#64748B]">
-            {record ? `${fullName(record)} · currently ${current.charAt(0) + current.slice(1).toLowerCase()}` : ""}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3 px-5 py-4">
-          <div>
-            <label htmlFor="corr-status" className="mb-1.5 block text-[12.5px] font-medium text-[#142B49]">
-              New status
-            </label>
-            <DropdownSelect
-              id="corr-status"
-              className="h-9 text-[13px]"
-              value={status}
-              onValueChange={setStatus}
-              placeholder="Select status"
-              options={STATUS_CHOICES.filter((s) => s !== current).map((s) => ({
-                value: s,
-                label: s.charAt(0) + s.slice(1).toLowerCase(),
-              }))}
-            />
-          </div>
-          <div>
-            <label htmlFor="corr-reason" className="mb-1.5 block text-[12.5px] font-medium text-[#142B49]">
-              Reason <span className="font-normal text-[#64748B]">(required, kept in the audit history)</span>
-            </label>
-            <Input
-              id="corr-reason"
-              value={reason}
-              maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Why is this being changed?"
-              className="h-9 text-[13px]"
-            />
-          </div>
-          {error && (
-            <p role="alert" className="text-[12.5px] text-red-700">
-              {error}
-            </p>
-          )}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[#E5E7EB] px-5 py-3">
-          <Button variant="outline" onClick={onClose} disabled={saving} className="h-9 px-3.5 text-[13px]">
-            Cancel
-          </Button>
-          <Button onClick={save} disabled={!status || !reasonOk || saving} isLoading={saving} className="h-9 px-4 text-[13px]">
-            Save correction
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
+/** Page numbers to show: first, last, and a window around the current page; null marks a gap. */
+const pageWindow = (current: number, total: number): Array<number | null> => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  const sorted = [...pages].filter((n) => n >= 1 && n <= total).sort((x, y) => x - y);
+  const out: Array<number | null> = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push(null);
+    out.push(n);
+  });
+  return out;
+};
 
 function CorrectionHistoryDialog({ record, onClose }: { record: Row | null; onClose: () => void }) {
   const [items, setItems] = useState<Row[] | null>(null);

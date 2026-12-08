@@ -187,3 +187,26 @@ export async function submitInAppAttendance(body: InAppRegisterBody): Promise<Re
   emitDataChanged("/attendance/records");
   return response.data.data;
 }
+
+export interface SessionCorrectionBody {
+  /** Optional note for the whole edit (3 to 500 characters); a default is recorded when omitted. */
+  reason?: string;
+  records: Array<{ recordId: string; status: RegisterStatus; remarks?: string }>;
+}
+
+export interface SessionCorrectionResult {
+  sessionId: string;
+  changed: number;
+  unchanged: number;
+}
+
+/** Edit a taken session's attendance in one call: POST /attendance/sessions/:id/corrections. Works for past dates. */
+export async function correctSessionAttendance(sessionId: string, body: SessionCorrectionBody): Promise<SessionCorrectionResult> {
+  const response = await apiClient.post<{ data: SessionCorrectionResult }>(
+    `/attendance/sessions/${encodeURIComponent(sessionId)}/corrections`,
+    body
+  );
+  emitDataChanged("/attendance/sessions");
+  emitDataChanged("/attendance/records");
+  return response.data.data;
+}

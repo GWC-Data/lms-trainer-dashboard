@@ -111,8 +111,6 @@ export function BatchesPage() {
   );
   const institutionFilter = institutions.some((i) => i.id === institutionPick)
     ? institutionPick
-    : institutions.length === 1
-    ? institutions[0].id
     : "";
   const courseOptions = useMemo(
     () =>
@@ -367,7 +365,7 @@ export function BatchesPage() {
               placeholder="All institutions"
               className="h-11 rounded-[6px] text-[13px]"
               options={[
-                ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
+                { value: "", label: "All institutions" },
                 ...institutions.map((i) => ({ value: i.id, label: i.name })),
               ]}
             />

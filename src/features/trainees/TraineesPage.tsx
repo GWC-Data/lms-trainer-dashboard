@@ -264,9 +264,7 @@ export default function TraineesPage() {
 
   const institutionFilter = institutions.some((i) => i.id === institutionPick)
     ? institutionPick
-    : institutions.length === 1
-      ? institutions[0].id
-      : "";
+    : "";
 
   // The KPI cards follow the institution filter (the table already does).
   const loadCounts = useCallback(async () => {
@@ -625,7 +623,7 @@ export default function TraineesPage() {
               }}
               placeholder="All institutions"
               options={[
-                ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
+                { value: "", label: "All institutions" },
                 ...institutions.map((i) => ({ value: i.id, label: i.name })),
               ]}
             />

@@ -7,6 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
 import AttendanceHistory from "./AttendanceHistory";
 import TakeAttendance, { type HistoryFilter } from "./TakeAttendance";
+import { EditAttendance } from "./EditAttendance";
+import type { Row } from "@/features/workspace/resources";
 
 /**
  * Trainer attendance.
@@ -25,6 +27,8 @@ export default function AttendancePage() {
   const canCreate = permissions.includes("attendance:create");
   const [tab, setTab] = useState(canCreate ? "take" : "history");
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter | undefined>(undefined);
+  // A session opened from history for editing; while set, the Take attendance tab shows the edit screen.
+  const [editing, setEditing] = useState<Row | null>(null);
 
   if (!canRead) {
     return (
@@ -41,7 +45,13 @@ export default function AttendancePage() {
     <div className="space-y-3.5">
       <PageHeader title="Attendance" />
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs
+        value={tab}
+        onValueChange={(next) => {
+          if (next === "history") setHistoryFilter(undefined);
+          setTab(next);
+        }}
+      >
         <TabsList aria-label="Attendance sections" className="shrink-0 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]">
           {canCreate && (
             <TabsTrigger value="take" className={triggerClass}>
@@ -57,17 +67,42 @@ export default function AttendancePage() {
 
         {canCreate && (
           <TabsContent value="take" className="mt-3.5">
-            <TakeAttendance
-              onViewHistory={(filter) => {
-                setHistoryFilter(filter);
-                setTab("history");
-              }}
-            />
+            {editing ? (
+              <EditAttendance
+                key={String(editing.id)}
+                session={editing}
+                onCancel={() => setEditing(null)}
+                onSaved={() => {
+                  // Back to the plain history list: no filters are applied on the user's behalf.
+                  setHistoryFilter(undefined);
+                  setEditing(null);
+                  setTab("history");
+                }}
+              />
+            ) : (
+              <TakeAttendance
+                onViewHistory={(filter) => {
+                  setHistoryFilter(filter);
+                  setTab("history");
+                }}
+              />
+            )}
           </TabsContent>
         )}
 
         <TabsContent value="history" className="mt-3.5">
-          <AttendanceHistory initialFilter={historyFilter} />
+          <AttendanceHistory
+            key={historyFilter ? JSON.stringify(historyFilter) : "plain"}
+            initialFilter={historyFilter}
+            onEdit={
+              canCreate
+                ? (session) => {
+                    setEditing(session);
+                    setTab("take");
+                  }
+                : undefined
+            }
+          />
         </TabsContent>
       </Tabs>
     </div>

@@ -244,8 +244,6 @@ export default function AssessmentsPage({
   );
   const institutionFilter = institutions.some((i) => i.id === institutionPick)
     ? institutionPick
-    : institutions.length === 1
-    ? institutions[0].id
     : "";
 
   // The KPI cards follow the institution filter (the table already does).
@@ -571,7 +569,7 @@ export default function AssessmentsPage({
               }}
               placeholder="All institutions"
               options={[
-                ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
+                { value: "", label: "All institutions" },
                 ...institutions.map((i) => ({ value: i.id, label: i.name })),
               ]}
             />

@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Download, Maximize2, Minimize2 } from "lucide-react";
+import { ArrowLeft, BookOpen, Building2, CalendarDays, CheckCircle2, ClipboardCheck, Download, FileText, Maximize2, Minimize2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { MaterialViewer, formatSize, iconFor, kindLabel, kindOf, useMaterialAsset } from "@/features/materials/MaterialViewer";
 import viewerStyles from "@/features/materials/MaterialViewer.module.css";
@@ -99,10 +100,10 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
     }
   };
 
-  if (loading && !row) return <div className="h-[72px] shrink-0 animate-pulse rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC]" aria-label="Loading marks" />;
+  if (loading && !row) return <div className="h-[300px] animate-pulse rounded-[12px] border border-[#E5E7EB] bg-[#F8FAFC]" aria-label="Loading marks" />;
   if (loadError && !row) {
     return (
-      <section aria-label="Marks" className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
+      <section aria-label="Marks" className="flex items-center justify-between gap-3 rounded-[12px] border border-[#E5E7EB] bg-white px-4 py-3">
         <p role="alert" className="text-[13px] text-[#64748B]">{loadError}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>Try again</Button>
       </section>
@@ -111,49 +112,81 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
   if (!row) return null;
 
   const editable = canEvaluate && maxMarks !== null;
+  const invalid = Boolean(problem && changed);
+  const evaluated = savedMarks !== "";
   return (
-    <section aria-label="Marks and remarks" className="shrink-0 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-        <div className="flex items-center gap-2 lg:w-[210px] lg:shrink-0">
-          <div>
-            <label htmlFor="submission-marks" className="block text-[11.5px] leading-4 text-[#64748B]">
-              {maxMarks === null ? "Marks" : `Marks (max ${maxMarks})`}
-            </label>
+    <section aria-label="Marks and remarks" className="overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+      <div className="flex items-center justify-between gap-2 border-b border-[#EEF0F3] bg-[#FBFCFD] px-4 py-2.5">
+        <h2 className="flex items-center gap-2 text-[14px] font-semibold text-[#142B49]">
+          <ClipboardCheck className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
+          Evaluation
+        </h2>
+        <StatusBadge status={row.status} showDot label={row.status === "PENDING" ? "Awaiting evaluation" : undefined} />
+      </div>
+
+      <div className="space-y-3 px-4 py-3">
+        <div>
+          <label htmlFor="submission-marks" className="text-[12.5px] font-medium text-[#475569]">
+            Marks awarded
+          </label>
+          <div className="mt-1 flex items-center gap-2.5">
             <Input
               id="submission-marks"
               inputMode="decimal"
               value={marks}
               disabled={!editable || saving}
-              placeholder="—"
-              aria-invalid={Boolean(problem && changed)}
+              placeholder="0"
+              aria-invalid={invalid}
               onChange={(e) => setMarks(e.target.value)}
-              className={`mt-0.5 h-9 w-[96px] rounded-[6px] text-center text-[13px] tabular-nums ${problem && changed ? "border-red-400" : ""}`}
+              className={cn("h-10 w-[104px] rounded-[8px] text-center text-[18px] font-semibold tabular-nums", invalid && "border-red-400")}
             />
+            {maxMarks !== null && (
+              <span className="text-[14px] font-medium tabular-nums text-[#64748B]">
+                / {maxMarks}
+                <span className="ml-1.5 text-[12px] font-normal">max</span>
+              </span>
+            )}
           </div>
-          <StatusBadge status={row.status} label={row.status === "PENDING" ? "Awaiting evaluation" : undefined} className="mt-4" />
+          {invalid && <p role="alert" className="mt-1 text-[12px] text-red-600">{problem}</p>}
+          {!invalid && marks.trim() === "" && changed && <p className="mt-1 text-[12px] text-[#64748B]">Enter marks to save.</p>}
+          {maxMarks === null && <p className="mt-1 text-[12px] text-[#8C4438]">This project has no maximum marks, so it is not graded.</p>}
         </div>
-        <div className="min-w-0 flex-1">
-          <label htmlFor="submission-remarks" className="block text-[11.5px] leading-4 text-[#64748B]">Remarks</label>
-          <Input
+
+        <div>
+          <div className="flex items-center justify-between">
+            <label htmlFor="submission-remarks" className="text-[12.5px] font-medium text-[#475569]">
+              Remarks <span className="font-normal text-[#94A3B8]">(optional)</span>
+            </label>
+            <span className="text-[11.5px] tabular-nums text-[#94A3B8]">{remarks.length}/{REMARKS_LIMIT}</span>
+          </div>
+          <Textarea
             id="submission-remarks"
+            rows={2}
             value={remarks}
             maxLength={REMARKS_LIMIT}
             disabled={!editable || saving}
-            placeholder="Add remarks"
+            placeholder="Feedback for the trainee"
             onChange={(e) => setRemarks(e.target.value)}
-            className="mt-0.5 h-9 w-full rounded-[6px] text-[13px]"
+            className="mt-1 min-h-[60px] rounded-[8px] text-[13px]"
           />
         </div>
+
+        {saveError && <p role="alert" className="rounded-[6px] border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] text-red-700">{saveError}</p>}
+
         {canEvaluate && (
-          <Button type="button" className="h-9 rounded-[6px] px-4 text-[13px]" onClick={() => void save()} isLoading={saving} disabled={!canSave}>
-            {saving ? "Saving..." : "Save marks"}
-          </Button>
+          <div className="space-y-1.5">
+            <Button type="button" className="h-9 w-full rounded-[8px] text-[13.5px]" onClick={() => void save()} isLoading={saving} disabled={!canSave}>
+              {saving ? "Saving..." : evaluated ? "Update marks" : "Save marks"}
+            </Button>
+            {!changed && evaluated && (
+              <p className="flex items-center justify-center gap-1.5 text-[12px] text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Marks saved
+              </p>
+            )}
+          </div>
         )}
       </div>
-      {problem && changed && <p role="alert" className="mt-1.5 text-[12px] text-red-600">{problem}</p>}
-      {!problem && marks.trim() === "" && changed && <p className="mt-1.5 text-[12px] text-[#64748B]">Enter marks to save.</p>}
-      {saveError && <p role="alert" className="mt-1.5 text-[12px] text-red-600">{saveError}</p>}
-      {maxMarks === null && <p className="mt-1.5 text-[12px] text-[#8C4438]">This project has no maximum marks, so it is not graded.</p>}
     </section>
   );
 }
@@ -266,42 +299,41 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
   const kind = kindOf(adapter);
   const TypeIcon = iconFor(adapter, kind);
   const title = projectTitle(project);
+  const trainee = project.traineeName ?? "Trainee";
+  const initials = trainee.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "T";
 
-  const metaItems: Array<{ label: string; value: string }> = [
-    { label: "Trainee", value: project.traineeName ?? "" },
-    { label: "Registration no.", value: project.registrationNumber ?? "" },
-    { label: "Institution", value: project.institutionName },
-    { label: "Course", value: project.courseName },
-    { label: "Batch", value: project.batchName },
-    { label: "Submitted on", value: formatSubmittedAt(project.createdAt) },
-    { label: "File type", value: kindLabel(adapter, kind) },
-    { label: "File size", value: formatSize(project.sizeBytes) },
+  const details: Array<{ label: string; value: string; Icon: typeof Building2 }> = [
+    { label: "Institution", value: project.institutionName, Icon: Building2 },
+    { label: "Course", value: project.courseName, Icon: BookOpen },
+    { label: "Batch", value: project.batchName, Icon: Users },
+    { label: "Submitted", value: formatSubmittedAt(project.createdAt), Icon: CalendarDays },
+    { label: "File", value: [kindLabel(adapter, kind), formatSize(project.sizeBytes)].filter(Boolean).join(" · "), Icon: FileText },
   ].filter((item) => Boolean(item.value));
 
   return (
-    <div className={cn(viewerStyles.pageEnter, viewerStyles.workspaceShell, "flex min-w-0 flex-col gap-2.5 pb-2 lg:pb-0")}>
+    <div className={cn(viewerStyles.pageEnter, viewerStyles.workspaceShell, "flex min-w-0 flex-col gap-3 pb-2 lg:pb-0")}>
       <div className="flex shrink-0 flex-col gap-1.5">
         {backLink}
-        <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]" aria-hidden="true">
-                <TypeIcon className="h-4 w-4" />
-              </span>
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]" aria-hidden="true">
+              <TypeIcon className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
               <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">{title}</h1>
+              <p className="break-words text-[12.5px] leading-4 text-[#64748B]">{project.fileName}</p>
             </div>
-            <p className="mt-0.5 break-words text-[12.5px] leading-4 text-[#64748B]">{project.fileName}</p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {asset.previewable && (
-              <Button type="button" variant="outline" size="sm" onClick={asset.toggleFullscreen} disabled={!asset.state.url} className="h-8 gap-1.5 rounded-[6px] px-2.5 text-[13px] text-[#142B49]">
+              <Button type="button" variant="outline" size="sm" onClick={asset.toggleFullscreen} disabled={!asset.state.url} className="h-9 gap-1.5 rounded-[8px] px-3 text-[13px] text-[#142B49]">
                 {asset.isFullscreen ? <Minimize2 className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />}
                 <span>{asset.isFullscreen ? "Exit" : "Fullscreen"}</span>
               </Button>
             )}
             {asset.hasFile && (
-              <Button type="button" size="sm" onClick={asset.download} isLoading={asset.downloading} disabled={asset.downloading} className="h-8 gap-1.5 rounded-[6px] px-3 text-[13px]">
+              <Button type="button" size="sm" onClick={asset.download} isLoading={asset.downloading} disabled={asset.downloading} className="h-9 gap-1.5 rounded-[8px] px-3.5 text-[13px]">
                 {!asset.downloading && <Download className="h-3.5 w-3.5" aria-hidden="true" />}
                 <span>Download</span>
               </Button>
@@ -310,22 +342,39 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
         </header>
       </div>
 
-      <dl className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-2 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2.5 sm:grid-cols-4">
-        {metaItems.map((item) => (
-          <div key={item.label} className="min-w-0">
-            <dt className="text-[11.5px] font-normal leading-4 text-[#64748B]">{item.label}</dt>
-            <dd className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]" title={item.value}>
-              {item.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="grid min-w-0 items-start gap-4 lg:h-[calc(100dvh-10.25rem)] lg:min-h-[460px] lg:items-stretch lg:grid-cols-[minmax(0,1fr)_340px]">
+        <aside className="order-1 flex min-w-0 flex-col gap-3 lg:order-2 lg:h-full lg:overflow-y-auto lg:pb-1 lg:pr-1 [scrollbar-width:thin]" aria-label="Submission details">
+          <section className="rounded-[12px] border border-[#E5E7EB] bg-white p-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FDF3F0] text-[13px] font-semibold text-[#8C4438] ring-1 ring-[#F5D0C5]" aria-hidden="true">
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] leading-4 text-[#64748B]">Submitted by</p>
+                <p className="truncate text-[14.5px] font-semibold leading-5 text-[#142B49]" title={trainee}>{trainee}</p>
+                {project.registrationNumber && <p className="truncate text-[12px] leading-4 text-[#64748B]">Reg. no. {project.registrationNumber}</p>}
+              </div>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-[#EEF0F3] pt-3">
+              {details.map(({ label, value, Icon }) => (
+                <div key={label} className={cn("flex min-w-0 items-start gap-2", label === "Institution" && "col-span-2")}>
+                  <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <dt className="text-[11px] leading-3.5 text-[#64748B]">{label}</dt>
+                    <dd className="break-words text-[12.5px] font-medium leading-[17px] text-[#142B49]">{value}</dd>
+                  </div>
+                </div>
+              ))}
+            </dl>
+          </section>
 
-      {project.assignmentId && <SubmissionMarksCard project={project} onDirty={setDirty} />}
+          {project.assignmentId && <SubmissionMarksCard project={project} onDirty={setDirty} />}
+        </aside>
 
-      <section aria-label={project.fileName} className="flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white" data-kind={kind}>
-        <MaterialViewer material={adapter} asset={asset} hideTitle hideHeaderActions />
-      </section>
+        <section aria-label={project.fileName} className="order-2 flex min-w-0 flex-col overflow-clip rounded-[12px] border border-[#E5E7EB] bg-white lg:order-1 lg:h-full lg:min-h-0" data-kind={kind}>
+          <MaterialViewer material={adapter} asset={asset} hideTitle hideHeaderActions scrollInside />
+        </section>
+      </div>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import { getCalendarSessionApi } from "@/services/api/trainerCalendarApi";
 import type { CalendarSession } from "@/services/types/trainerCalendar.types";
-import { PHASE_STYLES, editPath, sourceLabel, timeRange } from "./calendarUi";
+import { PHASE_STYLES, editPath, isPastSession, sourceLabel, timeRange } from "./calendarUi";
 
 function Row({ icon: Icon, label, children }: { icon: typeof Clock; label: string; children: React.ReactNode }) {
   return (
@@ -136,7 +136,11 @@ export function SessionDetailDialog({
           )}
 
           {!session.canEdit && session.status !== "CANCELLED" && (
-            <p className="text-[12.5px] text-[#64748B]">This session was scheduled by someone else, so it’s view-only for you.</p>
+            <p className="text-[12.5px] text-[#64748B]">
+              {isPastSession(session)
+                ? "This session is in the past, so it’s view-only. Only today’s and upcoming sessions can be edited."
+                : "This session was scheduled by someone else, so it’s view-only for you."}
+            </p>
           )}
         </DialogBody>
 

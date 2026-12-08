@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  CalendarOff,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -27,7 +28,7 @@ import {
   type AttendanceStatusKey,
 } from "./statusStyles";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { SegmentedTimeInput } from "./SegmentedTimeInput";
+import { TimeInput, formatTime12 } from "@/components/ui/time-input";
 import { AttendanceTiles } from "./AttendanceTiles";
 import { InAppRegister } from "./InAppRegister";
 import { listAll } from "@/features/workspace/api";
@@ -35,8 +36,10 @@ import type { Row } from "@/features/workspace/resources";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { parseApiError, apiErrorMessage } from "@/lib/apiErrors";
+import { onDataChanged } from "@/lib/dataEvents";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
+import type { Holiday } from "@/services/types/trainerCalendar.types";
 import {
   REGISTER_STATUSES,
   attendanceTemplateFileName,
@@ -67,6 +70,12 @@ const STATUS_OPTIONS = [
 
 interface EditableRow extends RegisterPreviewRow {
   key: string;
+}
+
+/** A time range on the chosen day that already has attendance taken (HH:mm, 24h). */
+interface TakenSlot {
+  start: string;
+  end: string | null;
 }
 
 const minutes = (hhmm: string): number => {
@@ -123,7 +132,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   // ---- selection ----------------------------------------------------------------------------------------
   const [institutionId, setInstitutionId] = useState("");
   const [batchId, setBatchId] = useState("");
-  const [sessionDate, setSessionDate] = useState("");
+  // null until the trainer touches the picker: the date then defaults to today (when the batch allows it).
+  const [pickedDate, setSessionDate] = useState<string | null>(null);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
 
@@ -147,6 +157,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const batch = institutionBatches.find((b) => String(b.id) === effectiveBatchId);
 
   const today = dateOnly(new Date());
+  const sessionDate = pickedDate ?? today;
   const batchStart = batch ? dateOnly(batch.startDate) : "";
   const batchEnd = batch ? dateOnly(batch.endDate) : "";
   // Earliest day anyone was enrolled (a new field on the batch). A day before it has an empty roster, so it is not offered.
@@ -169,17 +180,43 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   };
   const effectiveDate = dateValid ? sessionDate : "";
 
+  // Attendance & holidays already set on the chosen batch + day (see the effect below).
+  const [taken, setTaken] = useState<{ key: string; state: "ready" | "error"; slots: TakenSlot[]; holiday: Holiday | null } | null>(null);
+  const takenKey = effectiveBatchId && effectiveDate ? `${effectiveBatchId}|${effectiveDate}` : "";
+  const takenState = takenKey && taken?.key === takenKey ? taken.state : takenKey ? "loading" : "idle";
+  const takenSlots = takenState === "ready" && taken ? taken.slots : [];
+  const holidayForDay = takenState === "ready" && taken ? taken.holiday : null;
+  const holidayConflict = holidayForDay
+    ? `${formatDateOnly(effectiveDate)} is marked as a holiday (${holidayForDay.title}). Attendance cannot be taken on a leave day.`
+    : "";
+  // The day's lookup failing is shown and blocks the register; "loading" does not (the server checks the time again on submit).
+  const takenBlocked = takenState === "error";
+  const slotLabel = (s: TakenSlot) => `${formatTime12(s.start)}${s.end ? ` – ${formatTime12(s.end)}` : ""}`;
+  // Same rule as the server: intervals that share any minutes clash, back-to-back sessions do not.
+  const clashing =
+    startTime && endTime && minutes(endTime) > minutes(startTime)
+      ? takenSlots.find((s) => {
+          const a = minutes(s.start);
+          const b = s.end ? minutes(s.end) : a;
+          return s.end ? minutes(startTime) < b && a < minutes(endTime) : a >= minutes(startTime) && a < minutes(endTime);
+        })
+      : undefined;
+  const timeConflict = clashing
+    ? `${slotLabel(clashing)} is already taken for ${formatDateOnly(effectiveDate)}. Choose a different time.`
+    : "";
+
   const timesFilled = Boolean(startTime && endTime);
   const timesValid = timesFilled && minutes(endTime) > minutes(startTime);
   // Batch + date are enough to load the roster and download the template; the times are only needed to submit / upload.
   const scopeValid = Boolean(effectiveBatchId && effectiveDate);
-  const formValid = Boolean(scopeValid && timesValid);
+  const formValid = Boolean(scopeValid && timesValid && !timeConflict && !holidayForDay);
   const [timesAttempted, setTimesAttempted] = useState(false);
   const startError = timesAttempted && !startTime ? "Enter start time" : "";
   const endError = timesAttempted && !endTime ? "Enter end time" : timesFilled && !timesValid ? "End time must be later than start time" : "";
+  const startShown = startError || timeConflict;
   /** Used by Submit / Choose file: shows the inline time errors, focuses the first bad field, and says whether the times are fine. */
   const requireTimes = (): boolean => {
-    if (timesValid) return true;
+    if (timesValid && !timeConflict) return true;
     setTimesAttempted(true);
     window.setTimeout(() => document.getElementById(!startTime ? "att-start" : "att-end")?.focus(), 0);
     return false;
@@ -201,13 +238,14 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const requestSeq = useRef(0);
   // Attendance already recorded for the chosen batch + date, looked up from the existing sessions API
   // (GET /attendance/sessions?batchId&date&limit=50) as soon as both are chosen, before any time is entered.
-  // A CLOSED session, or any non-cancelled session with marked records, counts as taken; a scheduled OPEN session
-  // with nothing marked does not. `date` is the IST calendar day the picker shows and the server filters on the
+  // Any non-cancelled session with marked records counts as taken; a session with nothing marked does not, even when
+  // it is CLOSED (its marked trainees were deleted, which removes their records but leaves the session closed). `date` is the IST calendar day the picker shows and the server filters on the
   // date column, so the response is never compared client-side. The answer is keyed to the batch + date it was
   // fetched for, and a failed lookup is its own state: it is shown, never treated as "not taken".
-  const [taken, setTaken] = useState<{ key: string; state: "taken" | "free" | "error" } | null>(null);
   const [takenTick, setTakenTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => onDataChanged(() => setTakenTick((n) => n + 1), "/attendance/calendar"), []);
 
   const resetUpload = useCallback(() => {
     requestSeq.current += 1; // drop any in-flight preview
@@ -231,7 +269,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     }
   }, [selectionKey, resetUpload]);
 
-  const takenKey = effectiveBatchId && effectiveDate ? `${effectiveBatchId}|${effectiveDate}` : "";
   // Times copied from the day's scheduled session, so a later batch/date change can clear them again.
   const prefilled = useRef<{ start: string; end: string } | null>(null);
   const prefilledKey = useRef("");
@@ -245,22 +282,32 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     }
     if (!takenKey) return;
     let current = true;
-    apiClient
-      .get<{ data?: Array<Record<string, unknown>> }>("/attendance/sessions", {
+    Promise.all([
+      apiClient.get<{ data?: Array<Record<string, unknown>> }>("/attendance/sessions", {
         params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50 },
-      })
-      .then((res) => {
+      }),
+      apiClient
+        .get<{ data?: Holiday[] }>("/attendance/holidays", {
+          params: { startDate: effectiveDate, endDate: effectiveDate, batchId: effectiveBatchId },
+        })
+        .catch(() => ({ data: { data: [] as Holiday[] } })),
+    ])
+      .then(([res, holRes]) => {
         if (!current) return;
-        const isTaken = (res.data?.data ?? []).some((s) => {
-          const status = String(s.status ?? "").toUpperCase();
-          return !s.cancelledAt && status !== "CANCELLED" && (status === "CLOSED" || Number(s.markedCount ?? 0) > 0);
-        });
-        setTaken({ key: takenKey, state: isTaken ? "taken" : "free" });
-        if (isTaken) return;
-        // A scheduled OPEN session for this batch + day: the register records into it, so start from its times
-        // (still editable; empty fields only, so nothing the trainer already typed is overwritten).
-        const scheduled = (res.data?.data ?? []).find(
-          (s) => !s.cancelledAt && String(s.status ?? "").toUpperCase() === "OPEN" && s.startTime && s.endTime
+        const live = (res.data?.data ?? []).filter((s) => !s.cancelledAt && String(s.status ?? "").toUpperCase() !== "CANCELLED");
+        // A batch can have several sessions a day. The ones with attendance taken block their time slot.
+        const slots: TakenSlot[] = live
+          .filter((s) => Number(s.markedCount ?? 0) > 0 && s.startTime)
+          .map((s) => ({ start: String(s.startTime).slice(0, 5), end: s.endTime ? String(s.endTime).slice(0, 5) : null }))
+          .sort((a, b) => a.start.localeCompare(b.start));
+        const holidays = Array.isArray(holRes.data?.data) ? holRes.data.data : [];
+        const holiday = holidays.find((h) => h.batchId.toLowerCase() === effectiveBatchId.toLowerCase()) ?? null;
+        setTaken({ key: takenKey, state: "ready", slots, holiday });
+        if (holiday) return;
+        // An empty scheduled session (OPEN, or CLOSED with its records gone) for this batch + day: the register records into it when the
+        // time overlaps, so start from its times (still editable; empty fields only, so nothing already typed is overwritten).
+        const scheduled = live.find(
+          (s) => Number(s.markedCount ?? 0) === 0 && ["OPEN", "CLOSED"].includes(String(s.status ?? "").toUpperCase()) && s.startTime && s.endTime
         );
         if (!scheduled) return;
         const start = String(scheduled.startTime).slice(0, 5);
@@ -271,22 +318,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         setEndTime((v) => v || end);
       })
       .catch(() => {
-        if (current) setTaken({ key: takenKey, state: "error" });
+        if (current) setTaken({ key: takenKey, state: "error", slots: [], holiday: null });
       });
     return () => {
       current = false;
     };
   }, [takenKey, effectiveBatchId, effectiveDate, takenTick]);
-
-  const takenState = takenKey && taken?.key === takenKey ? taken.state : takenKey ? "loading" : "idle";
-  const alreadyTaken = takenState === "taken";
-  // Nothing may be downloaded or uploaded until the lookup says the date is free.
-  const takenBlocked = takenState === "taken" || takenState === "loading" || takenState === "error";
-  const markTakenFrom = (cause: unknown): boolean => {
-    if (parseApiError(cause).code !== "ATTENDANCE_ALREADY_TAKEN" || !takenKey) return false;
-    setTaken({ key: takenKey, state: "taken" });
-    return true;
-  };
 
   const runPreview = async (selected: File) => {
     if (!formValid) return;
@@ -308,7 +345,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
       setRows(data.rows.map((r, i) => ({ ...r, key: `${r.rowNumber}-${i}` })));
     } catch (cause) {
       if (seq !== requestSeq.current) return;
-      if (markTakenFrom(cause)) return;
       setPreviewError(attendanceErrorMessage(cause, "The file could not be validated."));
     } finally {
       if (seq === requestSeq.current) setPreviewing(false);
@@ -330,7 +366,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   };
 
   const download = async () => {
-    if (!scopeValid || downloading || takenBlocked) return;
+    if (!scopeValid || downloading || takenBlocked || holidayForDay) return;
     setDownloading(true);
     try {
       await downloadAttendanceTemplate(
@@ -339,7 +375,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         attendanceTemplateFileName({ code: batch?.code, name: batch?.name }, effectiveDate)
       );
     } catch (cause) {
-      if (markTakenFrom(cause)) return;
       toast.error("Template could not be downloaded", { description: attendanceErrorMessage(cause) });
     } finally {
       setDownloading(false);
@@ -382,7 +417,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     rows.length > 0 &&
     rows.every((r) => r.enrollmentId) &&
     new Set(rows.map((r) => r.enrollmentId)).size === rows.length;
-  const canSubmit = structuralOk && rowsWithErrors === 0 && !previewing && !submitting;
+  const canSubmit = structuralOk && rowsWithErrors === 0 && !previewing && !submitting && !timeConflict;
   const errorCount = preview
     ? rowsWithErrors + preview.fileErrors.length + preview.unresolvedTrainees.length + (preview.missingTrainees.length > 0 ? 1 : 0)
     : 0;
@@ -397,9 +432,13 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
       const res = await apiClient.get<{ data?: Row[] }>("/attendance/sessions", {
         params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50, t: Date.now() },
       });
-      // One attendance session per batch per day: the day's live session is the one this submit created.
+      // The session this submit created: the day's live one at its start time that has attendance marked.
       const found = (res.data?.data ?? []).find(
-        (s) => String(s.status ?? "").toUpperCase() !== "CANCELLED" && !s.cancelledAt
+        (s) =>
+          String(s.status ?? "").toUpperCase() !== "CANCELLED" &&
+          !s.cancelledAt &&
+          String(s.startTime ?? "").slice(0, 5) === startTime &&
+          Number(s.markedCount ?? 0) > 0
       );
       if (found) {
         setResult({
@@ -444,7 +483,9 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             "We could not confirm whether the attendance was saved. Check Attendance history before submitting again."
           );
         }
-      } else if (!markTakenFrom(cause)) {
+      } else {
+        // ATTENDANCE_TIME_TAKEN: someone else took that time since the page loaded; refresh the day's slots and say so.
+        if (parsed.code === "ATTENDANCE_TIME_TAKEN") setTakenTick((n) => n + 1);
         setSubmitError(apiErrorMessage(cause, "Attendance could not be submitted."));
       }
     } finally {
@@ -472,7 +513,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   };
 
   const submitInApp = async (entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>) => {
-    if (!formValid || alreadyTaken) return;
+    if (!formValid) return;
     await runSubmit(() =>
       submitInAppAttendance({ batchId: effectiveBatchId, sessionDate: effectiveDate, startTime, endTime, entries })
     );
@@ -628,10 +669,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             <label htmlFor="att-start" className={labelClass}>
               Start time
             </label>
-            <SegmentedTimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} invalid={Boolean(startError)} />
-            {startError && (
+            <TimeInput id="att-start" label="Start time" value={startTime} onChange={setStartTime} invalid={Boolean(startShown)} />
+            {startShown && (
               <p id="att-start-error" role="alert" className="mt-1 text-[12px] text-destructive">
-                {startError}
+                {startShown}
               </p>
             )}
           </div>
@@ -639,12 +680,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             <label htmlFor="att-end" className={labelClass}>
               End time
             </label>
-            <SegmentedTimeInput
+            <TimeInput
               id="att-end"
               label="End time"
               value={endTime}
               onChange={setEndTime}
-              invalid={Boolean(endError)}
+              invalid={Boolean(endError) || Boolean(timeConflict)}
             />
             {endError && (
               <p id="att-end-error" role="alert" className="mt-1 text-[12px] text-destructive">
@@ -680,15 +721,29 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           </Button>
         </div>
       )}
-      {alreadyTaken && (
+      {holidayForDay && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+          <p className="flex items-start gap-2">
+            <CalendarOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              <span className="font-semibold">
+                {formatDateOnly(effectiveDate)} is marked as a holiday ({holidayForDay.title}).
+              </span>{" "}
+              This day is a scheduled leave for this batch, so attendance cannot be taken. Choose another date, or remove the holiday on Calendar first.
+            </span>
+          </p>
+        </div>
+      )}
+
+      {!holidayForDay && takenSlots.length > 0 && (!timesFilled || Boolean(timeConflict)) && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] text-sky-900">
           <p className="flex items-start gap-2">
             <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               <span className="font-semibold">
-                Attendance already taken for {formatDateOnly(effectiveDate)}.
+                Attendance already taken for {formatDateOnly(effectiveDate)}: {takenSlots.map(slotLabel).join(", ")}.
               </span>{" "}
-              Review or correct it in Attendance history.
+              You can take another session at a different time, or review and correct these in Attendance history.
             </span>
           </p>
           <Button
@@ -703,6 +758,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         </div>
       )}
 
+      {!holidayForDay && (
+      <>
       {/* 2. How to record it */}
       <div role="radiogroup" aria-label="How to take attendance" className="inline-flex overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         {(
@@ -732,12 +789,11 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           batchId={effectiveBatchId}
           sessionDate={effectiveDate}
           missing={rosterMissingText}
-          taken={alreadyTaken}
+          blockedReason={holidayConflict || timeConflict}
           onValidate={requireTimes}
           submitting={submitting}
           submitError={submitError}
           errorMessage={attendanceErrorMessage}
-          onTaken={markTakenFrom}
           onSubmit={(entries) => void submitInApp(entries)}
         />
       )}
@@ -816,7 +872,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
                 onClick={() => {
                   if (requireTimes()) fileInputRef.current?.click();
                 }}
-                disabled={!scopeValid || previewing || takenBlocked}
+                disabled={!scopeValid || previewing || takenBlocked || Boolean(timeConflict)}
                 className="mt-3 h-9 px-3.5 text-[13px] font-medium"
               >
                 <UploadCloud className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -834,6 +890,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           </p>
         )}
       </section>
+      )}
+      </>
       )}
 
       {/* 3. Preview */}

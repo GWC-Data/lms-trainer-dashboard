@@ -280,10 +280,9 @@ export function CoursesPage() {
     [batches]
   );
 
-  // "" = All institutions. A saved/typed value that is no longer one of the trainer's institutions falls back to All;
-  // a trainer with a single institution is always scoped to it.
+  // "" = All institutions (the default). A saved/typed value that is no longer one of the trainer's institutions falls
+  // back to All.
   const institutionFilter = useMemo(() => {
-    if (institutions.length === 1) return institutions[0].id;
     return institutionPick && institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   }, [institutions, institutionPick]);
 
@@ -619,16 +618,7 @@ export function CoursesPage() {
             </div>
           }
         >
-          {institutions.length === 1 ? (
-            <div
-              aria-label="Institution"
-              title={institutions[0].name}
-              className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] max-sm:min-h-11 sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px] sm:min-w-[240px] sm:max-w-[380px]"
-            >
-              <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
-              <span className="truncate font-medium">{institutions[0].name}</span>
-            </div>
-          ) : institutions.length > 1 ? (
+          {institutions.length > 0 ? (
             <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={selectedInstitutionName}>
               <DropdownSelect
                 aria-label="Filter by institution"

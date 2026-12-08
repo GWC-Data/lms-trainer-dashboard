@@ -5,18 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
-  BookOpen,
-  Building2,
-  CalendarDays,
+  CalendarOff,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Plus,
-  RefreshCw,
-  UserRound,
-  Users,
-  Video,
+  ShieldCheck,
+  Trash2,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   addDays,
   addMonths,
@@ -32,32 +28,37 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { useElementWidth } from "@/hooks/useElementWidth";
-import { formatTime12 } from "@/components/ui/time-input";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
-import { onDataChanged } from "@/lib/dataEvents";
+import { fireThemeAlert, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
+import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
 import { cn } from "@/lib/utils";
-import { getCalendarSessionsApi } from "@/services/api/trainerCalendarApi";
+import { deleteHolidayApi, getCalendarSessionsApi, getHolidaysApi } from "@/services/api/trainerCalendarApi";
 import { getTrainerFiltersApi } from "@/services/api/trainerCoursesApi";
-import type { CalendarSession } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession, Holiday } from "@/services/types/trainerCalendar.types";
 import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
 import { cleanDisplayString } from "@/lib/utils";
 import {
+  ADMIN_STYLES,
   PHASE_STYLES,
+  barClass,
   byTime,
   createPath,
   editPath,
-  sourceLabel,
+  eventClass,
+  groupHolidays,
+  isAdminSession,
+  startLabel,
   timeRange,
   todayYmd,
+  type HolidayGroup,
 } from "./calendarUi";
+import { HolidayDialog } from "./HolidayDialog";
 import { SessionDetailDialog } from "./SessionDetailDialog";
 import { cancelSessionFlow, deleteSessionFlow, type SessionActionOutcome } from "./sessionActions";
 import { WeekGrid } from "./WeekGrid";
 
 const ALL = "all";
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 const toYmd = (d: Date) => format(d, "yyyy-MM-dd");
@@ -68,6 +69,7 @@ interface Loaded {
   start: string;
   end: string;
   items: CalendarSession[];
+  holidays: Holiday[];
 }
 
 /** Trainer scheduling workspace: filters, month/week calendar (70%) and the selected day's agenda (30%). */
@@ -93,29 +95,20 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [workspaceRef, workspaceWidth] = useElementWidth<HTMLDivElement>();
+  const [holidayOpen, setHolidayOpen] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
   // Direction of the last navigation, used only to pick a short CSS transition for the calendar body.
   const [motion, setMotion] = useState<"" | "next" | "prev" | "fade">("");
 
   // ---- Scope filters (shared, cached by the API layer) ----------------------------------------------------------
-  const defaulted = useRef(false);
   const loadFilters = useCallback(() => {
     setFiltersState("loading");
     getTrainerFiltersApi()
       .then((res) => {
         setCourses(res.courses);
         setBatches(res.batches);
-        // Every assigned batch is listed (ended and completed ones included, so history stays reachable). When there
-        // is only one institution, and then only one course, select it for the trainer, once.
-        if (!defaulted.current) {
-          defaulted.current = true;
-          const institutions = [...new Set(res.batches.map((b) => b.institutionId).filter(Boolean) as string[])];
-          if (institutions.length === 1) {
-            setInstitutionId(institutions[0]);
-            const ids = [...new Set(res.batches.map((b) => String(b.courseId ?? "")).filter(Boolean))];
-            if (ids.length === 1) setCourseId(ids[0]);
-          }
-        }
+        // Every assigned batch is listed (ended and completed ones included, so history stays reachable). Nothing is
+        // pre-selected: institution, course and batch all start on "All" and the trainer narrows down from there.
         setFiltersState("ready");
       })
       .catch(() => setFiltersState("error"));
@@ -143,10 +136,14 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     const id = ++requestId.current;
     setLoading(true);
     setError(null);
-    getCalendarSessionsApi({ startDate: range.start, endDate: range.end })
-      .then((items) => {
+    // Holidays are secondary: if they cannot be loaded the sessions still show.
+    Promise.all([
+      getCalendarSessionsApi({ startDate: range.start, endDate: range.end }),
+      getHolidaysApi({ startDate: range.start, endDate: range.end }).catch((): Holiday[] => []),
+    ])
+      .then(([items, holidays]) => {
         if (id !== requestId.current) return;
-        const entry = { start: range.start, end: range.end, items };
+        const entry = { start: range.start, end: range.end, items, holidays };
         cache.current = [...cache.current.filter((c) => !(c.start >= entry.start && c.end <= entry.end)), entry];
         setLoaded(entry);
       })
@@ -233,6 +230,45 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     return map;
   }, [visibleSessions]);
 
+  const batchCourse = useMemo(() => new Map(batches.map((b) => [b.id, String(b.courseId ?? "")])), [batches]);
+  const holidaysByDate = useMemo(() => {
+    const visible = (loaded?.holidays ?? []).filter(
+      (h) =>
+        h.holidayDate >= range.start &&
+        h.holidayDate <= range.end &&
+        (institutionId === ALL || h.institutionId === institutionId) &&
+        (batchId === ALL || h.batchId === batchId) &&
+        (courseId === ALL || batchCourse.get(h.batchId) === courseId)
+    );
+    return groupHolidays(visible);
+  }, [loaded, range.start, range.end, institutionId, batchId, courseId, batchCourse]);
+  const dayHolidays = holidaysByDate.get(selected) ?? [];
+
+  const removeHoliday = async (g: HolidayGroup) => {
+    const target = g.items.find((i) => i.canDelete);
+    if (!target) return;
+    const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+    const manageable = g.items.filter((i) => i.canDelete).length;
+    const result = await fireThemeAlert({
+      title: "Remove this holiday?",
+      html: `<div style="text-align:left"><p style="margin:0 0 8px">Sessions and attendance will be allowed again on that day.</p><p style="margin:0"><strong style="color:#142B49">${esc(g.title)}</strong><br/>${manageable} ${manageable === 1 ? "batch" : "batches"}</p></div>`,
+      showCancelButton: true,
+      confirmButtonText: "Remove holiday",
+      cancelButtonText: "Keep it",
+      reverseButtons: true,
+      focusCancel: true,
+      width: 440,
+    });
+    if (!result.isConfirmed) return;
+    try {
+      await deleteHolidayApi(target.id, "GROUP");
+      emitDataChanged("/attendance/calendar");
+      toast.success("Holiday removed.");
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause, "Unable to remove this holiday."));
+    }
+  };
+
   const daySessions = byDate.get(selected) ?? [];
   const dayTotal = inRange.filter((s) => s.sessionDate === selected).length;
   const detail = detailId ? (loaded?.items.find((s) => s.id === detailId) ?? null) : null;
@@ -287,12 +323,20 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
 
   const selectedDate = fromYmd(selected);
   const selectedWeekday = format(selectedDate, "EEEE");
-  const selectedLong = format(selectedDate, "d MMMM yyyy");
+  const selectedDayTitle = format(selectedDate, "d MMMM");
   const canCreateOnSelected = selected >= today;
-  const sideBySide = workspaceWidth >= 1024;
   const motionClass = motion === "next" ? "cal-next" : motion === "prev" ? "cal-prev" : motion === "fade" ? "cal-fade" : "";
 
   const selectClass = "h-9 rounded-[6px] text-[14px]";
+
+  const selectDay = (ymd: string, focusPanel = false) => {
+    setSelected(ymd);
+    if (focusPanel && typeof window !== "undefined" && window.innerWidth < 1024) {
+      window.requestAnimationFrame(() => {
+        panelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    }
+  };
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
@@ -300,22 +344,16 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         title="Calendar"
         subtitle="Manage your teaching schedule and batch sessions."
         action={
-          <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-nowrap">
-            <Button type="button" variant="outline" onClick={goToday} className="px-4 active:translate-y-px motion-reduce:active:translate-y-0">
-              Today
-            </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               type="button"
               variant="outline"
-              size="icon"
-              aria-label="Refresh calendar"
-              onClick={refresh}
-              disabled={loading}
-              className="active:translate-y-px motion-reduce:active:translate-y-0"
+              onClick={() => setHolidayOpen(true)}
+              className="gap-1.5 px-4 active:translate-y-px motion-reduce:active:translate-y-0"
             >
-              <RefreshCw className={cn("h-4 w-4 text-[#64748B]", loading && "animate-spin motion-reduce:animate-none")} aria-hidden="true" />
+              <CalendarOff className="h-4 w-4" aria-hidden="true" /> Holiday
             </Button>
-            <Button asChild className="ml-auto gap-1.5 px-4 active:translate-y-px sm:ml-0 motion-reduce:active:translate-y-0">
+            <Button asChild className="gap-1.5 px-4 active:translate-y-px motion-reduce:active:translate-y-0">
               <Link href={createPath(canCreateOnSelected ? selected : undefined)}>
                 <Plus className="h-4 w-4" aria-hidden="true" /> Create session
               </Link>
@@ -324,12 +362,12 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         }
       />
 
-      {/* One workspace: filters, calendar | agenda, legend */}
+      {/* One workspace: filters + calendar grid + right day panel */}
       <div className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         {/* Filters: Institution -> Course -> Batch */}
         <div className="border-b border-[#E5E7EB] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-full sm:w-[230px]" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
+            <div className="w-full min-w-0 sm:w-[200px] sm:min-w-[160px] sm:max-w-[260px]" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by institution"
@@ -340,7 +378,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 options={[{ value: ALL, label: "All institutions" }, ...institutionOptions]}
               />
             </div>
-            <div className="w-full sm:w-[210px]" title={courseOptions.find((o) => o.value === courseId)?.label}>
+            <div className="w-full min-w-0 sm:w-[200px] sm:min-w-[160px] sm:max-w-[260px]" title={courseOptions.find((o) => o.value === courseId)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by course"
@@ -351,7 +389,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 options={[{ value: ALL, label: "All courses" }, ...courseOptions]}
               />
             </div>
-            <div className="w-full sm:w-[230px]" title={batchOptions.find((o) => o.value === batchId)?.label}>
+            <div className="w-full min-w-0 sm:w-[200px] sm:min-w-[160px] sm:max-w-[260px]" title={batchOptions.find((o) => o.value === batchId)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by batch"
@@ -362,10 +400,25 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                 options={[{ value: ALL, label: "All batches" }, ...batchOptions]}
               />
             </div>
+            <ul aria-label="Legend" className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#64748B] max-lg:hidden">
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px] bg-[#3B82F6]" /> Your sessions
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className={cn("h-2.5 w-2.5 rounded-[3px]", ADMIN_STYLES.bar)} /> Scheduled by admin
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px] bg-[#F59E0B]" /> Holiday
+              </li>
+            </ul>
             {hasFilters && (
-              <Button type="button" variant="ghost" onClick={clearFilters} className="px-3 form-reveal">
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="form-reveal rounded-[4px] px-2 py-1 text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+              >
                 Clear filters
-              </Button>
+              </button>
             )}
           </div>
           {filtersState === "error" && (
@@ -378,21 +431,20 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
           )}
         </div>
 
-        <div
-          ref={workspaceRef}
-          className="grid items-start"
-          style={sideBySide ? { gridTemplateColumns: "minmax(0,1fr) clamp(300px,28%,380px)" } : undefined}
-        >
+        <div className="grid grid-cols-1 items-stretch lg:grid-cols-[minmax(0,1fr)_minmax(260px,26%)]">
           {/* ---- Calendar ---- */}
           <section aria-label="Calendar" className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E5E7EB] px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2.5 max-md:w-full">
+                <h2 className="min-w-0 text-2xl font-semibold leading-8 tracking-tight text-[#142B49] max-md:w-full" aria-live="polite">
+                  {rangeLabel}
+                </h2>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => step(-1)}
                     aria-label={view === "month" ? "Previous month" : "Previous week"}
-                    className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F8FAFC] hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 max-sm:h-11 max-sm:w-11"
+                    className="flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F8FAFC] hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
                   >
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -400,25 +452,55 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                     type="button"
                     onClick={() => step(1)}
                     aria-label={view === "month" ? "Next month" : "Next week"}
-                    className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F8FAFC] hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 max-sm:h-11 max-sm:w-11"
+                    className="flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#E5E7EB] bg-white text-[#64748B] transition-[background-color,color,transform] duration-150 hover:bg-[#F8FAFC] hover:text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
                   >
                     <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={goToday}
+                    className="ml-1 h-8 px-3 text-[13px] font-medium text-[#142B49] active:translate-y-px motion-reduce:active:translate-y-0"
+                  >
+                    Today
+                  </Button>
                 </div>
-                <h2 className="ml-1 min-w-0 text-[18px] font-semibold leading-7 tracking-tight text-[#142B49]" aria-live="polite">
-                  {rangeLabel}
-                </h2>
+                <div
+                  role="group"
+                  aria-label="Calendar view"
+                  className="relative ml-auto inline-flex h-8 rounded-[6px] border border-[#E5E7EB] bg-[#F1F5F9] p-0.5 md:hidden"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0.5 top-0.5 h-[26px] w-[64px] rounded-[4px] bg-white shadow-xs transition-transform duration-150 ease-out motion-reduce:transition-none"
+                    style={{ transform: `translateX(${view === "month" ? 0 : 64}px)` }}
+                  />
+                  {(["month", "week"] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={view === v}
+                      onClick={() => switchView(v)}
+                      className={cn(
+                        "relative z-10 w-[64px] rounded-[4px] text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                        view === v ? "text-[#B45339]" : "text-[#64748B] hover:text-[#142B49]"
+                      )}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div
                 role="group"
                 aria-label="Calendar view"
-                className="relative inline-flex h-9 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-0.5"
+                className="relative hidden h-8 rounded-[6px] border border-[#E5E7EB] bg-[#F1F5F9] p-0.5 md:inline-flex"
               >
                 <span
                   aria-hidden="true"
-                  className="absolute left-0.5 top-0.5 h-[30px] w-[72px] rounded-[4px] bg-white shadow-xs ring-1 ring-[#E5E7EB] transition-transform duration-150 ease-out motion-reduce:transition-none"
-                  style={{ transform: `translateX(${view === "month" ? 0 : 72}px)` }}
+                  className="absolute left-0.5 top-0.5 h-[26px] w-[68px] rounded-[4px] bg-white shadow-xs transition-transform duration-150 ease-out motion-reduce:transition-none"
+                  style={{ transform: `translateX(${view === "month" ? 0 : 68}px)` }}
                 />
                 {(["month", "week"] as const).map((v) => (
                   <button
@@ -427,8 +509,8 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                     aria-pressed={view === v}
                     onClick={() => switchView(v)}
                     className={cn(
-                      "relative z-10 w-[72px] rounded-[4px] text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                      view === v ? "text-[#8C4438]" : "text-[#64748B] hover:text-[#142B49]"
+                      "relative z-10 w-[68px] rounded-[4px] text-[13px] font-medium capitalize transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                      view === v ? "text-[#B45339]" : "text-[#64748B] hover:text-[#142B49]"
                     )}
                   >
                     {v}
@@ -451,14 +533,11 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                   {view === "month" ? (
                     <>
                       <div className="grid grid-cols-7 border-b border-[#E5E7EB] bg-[#F8FAFC]" role="row">
-                        {WEEKDAYS.map((d, i) => (
+                        {WEEKDAYS.map((d) => (
                           <div
                             key={d}
                             role="columnheader"
-                            className={cn(
-                              "px-2 py-2 text-center text-[12px] font-medium uppercase tracking-wide",
-                              i === 0 || i === 6 ? "text-[#94A3B8]" : "text-[#64748B]"
-                            )}
+                            className="px-1.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-[#64748B]"
                           >
                             <span className="sm:hidden">{d.slice(0, 1)}</span>
                             <span className="max-sm:hidden">{d}</span>
@@ -471,13 +550,13 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                             key={toYmd(day)}
                             day={day}
                             sessions={byDate.get(toYmd(day)) ?? []}
+                            holidays={holidaysByDate.get(toYmd(day)) ?? []}
                             inMonth={day.getMonth() === anchor.getMonth()}
                             isToday={toYmd(day) === today}
                             isSelected={toYmd(day) === selected}
-                            isWeekend={day.getDay() === 0 || day.getDay() === 6}
                             canCreate={toYmd(day) >= today}
                             lastRow={i >= range.days.length - 7}
-                            onSelect={() => setSelected(toYmd(day))}
+                            onSelect={() => selectDay(toYmd(day), true)}
                             onOpen={(s) => {
                               setSelected(s.sessionDate);
                               setDetailId(s.id);
@@ -491,9 +570,10 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
                     <WeekGrid
                       days={range.days}
                       byDate={byDate}
+                      holidaysByDate={holidaysByDate}
                       today={today}
                       selected={selected}
-                      onSelect={setSelected}
+                      onSelect={(ymd) => selectDay(ymd, true)}
                       onOpen={(s) => setDetailId(s.id)}
                       onCreateAt={(ymd, time) => router.push(createPath(ymd, time))}
                     />
@@ -508,76 +588,74 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
             )}
           </section>
 
-          {/* ---- Daily agenda ---- */}
+          {/* ---- Right day panel ---- */}
           <section
+            ref={panelRef}
             aria-label="Daily schedule"
-            className={cn("flex min-w-0 flex-col bg-white", sideBySide ? "border-l border-[#E5E7EB]" : "border-t border-[#E5E7EB]")}
+            className="relative min-w-0 border-t border-[#E5E7EB] bg-white lg:min-h-[480px] lg:border-l lg:border-t-0"
           >
-            <div className="flex shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-[#F1F5F9] px-4 py-3.5">
-              <div className="min-w-0 flex-1 basis-40">
-                <p className="text-[12px] font-medium uppercase tracking-wide text-[#8C4438]">{selectedWeekday}</p>
-                <h2 className="break-words text-[16px] font-semibold leading-6 text-[#142B49]">{selectedLong}</h2>
-                <p className="mt-0.5 text-[13px] text-[#64748B]" aria-live="polite">
-                  {loading ? "Loading…" : `${daySessions.length} ${daySessions.length === 1 ? "session" : "sessions"}`}
-                </p>
-              </div>
-              {canCreateOnSelected && (
-                <Button asChild variant="outline" className="shrink-0 gap-1.5 px-3 active:translate-y-px motion-reduce:active:translate-y-0">
-                  <Link href={createPath(selected)}>
-                    <Plus className="h-4 w-4" aria-hidden="true" /> Add session
-                  </Link>
-                </Button>
-              )}
+            {/* On wide screens the panel is exactly as tall as the calendar beside it and its list scrolls inside, so many sessions never stretch the page. */}
+            <div className="flex min-h-0 flex-col lg:absolute lg:inset-0">
+            <div className="shrink-0 border-b border-[#E5E7EB] px-4 py-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#B45339]">{selectedWeekday}</p>
+              <h2 className="mt-0.5 break-words text-xl font-semibold leading-7 text-[#142B49]">{selectedDayTitle}</h2>
+              <p className="mt-0.5 text-[13px] text-[#64748B]" aria-live="polite">
+                {loading
+                  ? "Loading…"
+                  : `${daySessions.length} scheduled ${daySessions.length === 1 ? "session" : "sessions"}${dayHolidays.length > 0 ? " · Holiday" : ""}`}
+              </p>
             </div>
 
-            <div key={selected} className={cn("form-reveal p-3", sideBySide && "max-h-[640px] overflow-y-auto")}>
+            <div key={selected} className="form-reveal min-h-0 flex-1 p-4 lg:overflow-y-auto [scrollbar-width:thin]">
               {loading && !loaded ? (
                 <div className="space-y-2.5" aria-busy="true">
                   {[1, 2].map((i) => (
-                    <Skeleton key={i} className="h-[84px] w-full rounded-[6px]" />
+                    <Skeleton key={i} className="h-[112px] w-full rounded-xl" />
                   ))}
                 </div>
               ) : error ? (
                 <p className="py-6 text-center text-[13px] text-[#64748B]">The schedule couldn’t be loaded.</p>
-              ) : daySessions.length === 0 ? (
-                <div className="flex flex-col items-center gap-1 px-3 py-8 text-center">
-                  <span className="mb-1.5 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
-                    <CalendarDays className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
-                  </span>
-                  <p className="text-[14px] font-semibold text-[#142B49]">
-                    {dayTotal > 0 ? "No sessions match your filters" : "No sessions scheduled"}
+              ) : daySessions.length === 0 && dayHolidays.length === 0 ? (
+                <div className="py-4">
+                  <p className="text-[13px] text-[#64748B]">
+                    {dayTotal > 0 ? "No matching sessions" : "No sessions"}
                   </p>
-                  <p className="max-w-[240px] text-[13px] leading-5 text-[#64748B]">
-                    {dayTotal > 0
-                      ? `${dayTotal} ${dayTotal === 1 ? "session is" : "sessions are"} hidden by the filters above.`
-                      : "Nothing is planned for this day."}
-                  </p>
+                  {canCreateOnSelected && (
+                    <Link
+                      href={createPath(selected)}
+                      className="mt-1.5 inline-block text-[13px] font-medium text-[#B45339] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                    >
+                      Create session
+                    </Link>
+                  )}
                 </div>
               ) : (
-                <ul className="space-y-2">
+                <>
+                {dayHolidays.length > 0 && (
+                  <ul className="mb-4 space-y-3" aria-label="Holidays">
+                    {dayHolidays.map((g) => (
+                      <HolidayCard key={g.key} g={g} onRemove={() => void removeHoliday(g)} />
+                    ))}
+                  </ul>
+                )}
+                {daySessions.length === 0 && (
+                  <p className="text-[13px] text-[#64748B]">{dayTotal > 0 ? "No matching sessions" : "No sessions on this day."}</p>
+                )}
+                <ul className="space-y-4">
                   {daySessions.map((s, i) => (
                     <AgendaItem
                       key={s.id}
                       s={s}
                       index={i}
                       onView={() => setDetailId(s.id)}
-                      onCancel={() => void handleCancel(s)}
                     />
                   ))}
                 </ul>
+                </>
               )}
             </div>
+            </div>
           </section>
-        </div>
-
-        {/* Legend */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E5E7EB] bg-[#FCFCFD] px-4 py-2.5 text-[12.5px] text-[#64748B]">
-          {(Object.keys(PHASE_STYLES) as Array<keyof typeof PHASE_STYLES>).map((k) => (
-            <span key={k} className="inline-flex items-center gap-1.5">
-              <span className={cn("h-2.5 w-2.5 rounded-full", PHASE_STYLES[k].bar)} aria-hidden="true" />
-              {PHASE_STYLES[k].label}
-            </span>
-          ))}
         </div>
       </div>
 
@@ -586,6 +664,14 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         onOpenChange={(open) => !open && setDetailId(null)}
         onCancel={(s) => void handleCancel(s)}
         onDelete={(s) => void handleDelete(s)}
+      />
+
+      <HolidayDialog
+        open={holidayOpen}
+        onOpenChange={setHolidayOpen}
+        batches={batches}
+        defaultDate={canCreateOnSelected ? selected : undefined}
+        onCreated={refresh}
       />
     </div>
   );
@@ -601,12 +687,17 @@ function Chip({ s, onOpen }: { s: CalendarSession; onOpen: (s: CalendarSession) 
       }}
       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
       className={cn(
-        "flex w-full min-w-0 items-center gap-1 rounded-[6px] border-l-[3px] px-1.5 py-[3px] text-left text-[12px] leading-4 transition-[background-color,transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-[0_2px_6px_rgba(20,43,73,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none motion-reduce:hover:translate-y-0",
-        PHASE_STYLES[s.phase].event
+        "flex w-full min-w-0 flex-col rounded-[4px] border-l-[3px] px-1.5 py-1 text-left transition-[background-color,box-shadow] duration-150 hover:shadow-[0_1px_4px_rgba(20,43,73,0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+        eventClass(s)
       )}
     >
-      <span className="shrink-0 font-semibold tabular-nums">{formatTime12(s.startTime).replace(":00", "")}</span>
-      <span className="min-w-0 truncate">{s.title}</span>
+      <span className="block truncate text-[11px] leading-tight text-[#64748B] tabular-nums">
+        {startLabel(s)}
+      </span>
+      <span className="flex min-w-0 items-center gap-1 text-xs font-semibold leading-tight">
+        {isAdminSession(s) && <ShieldCheck className="h-3 w-3 shrink-0" aria-label="Scheduled by admin" />}
+        <span className="truncate">{s.title}</span>
+      </span>
     </button>
   );
 }
@@ -614,10 +705,10 @@ function Chip({ s, onOpen }: { s: CalendarSession; onOpen: (s: CalendarSession) 
 function DayCell({
   day,
   sessions,
+  holidays,
   inMonth,
   isToday,
   isSelected,
-  isWeekend,
   canCreate,
   lastRow,
   onSelect,
@@ -626,17 +717,18 @@ function DayCell({
 }: {
   day: Date;
   sessions: CalendarSession[];
+  holidays: HolidayGroup[];
   inMonth: boolean;
   isToday: boolean;
   isSelected: boolean;
-  isWeekend: boolean;
   canCreate: boolean;
   lastRow: boolean;
   onSelect: () => void;
   onOpen: (s: CalendarSession) => void;
   onCreate: () => void;
 }) {
-  const shown = sessions.slice(0, 2);
+  const hasHoliday = holidays.length > 0;
+  const shown = sessions.slice(0, hasHoliday ? 1 : 2);
   const more = sessions.length - shown.length;
   return (
     <div
@@ -644,12 +736,20 @@ function DayCell({
       aria-selected={isSelected}
       onClick={onSelect}
       className={cn(
-        "group relative flex min-h-[64px] cursor-pointer flex-col gap-1 border-b border-r border-[#F1F5F9] p-1.5 transition-colors duration-150 motion-reduce:transition-none sm:min-h-[100px] [&:nth-child(7n)]:border-r-0",
+        "group relative flex min-h-[58px] min-w-0 cursor-pointer flex-col gap-1 border-b border-r border-[#E5E7EB] p-1.5 transition-colors duration-150 motion-reduce:transition-none md:min-h-[76px] [&:nth-child(7n)]:border-r-0",
         lastRow && "border-b-0",
-        isSelected ? "bg-[#FDF6F3]" : inMonth ? (isWeekend ? "bg-[#FCFCFD] hover:bg-[#F8FAFC]" : "bg-white hover:bg-[#F8FAFC]") : "bg-[#FAFAFB] hover:bg-[#F8FAFC]"
+        isToday
+          ? "bg-[#FDF3F0]"
+          : hasHoliday && inMonth
+            ? "bg-[#FFFBEB] hover:bg-[#FEF3C7]/70"
+            : !inMonth
+            ? "bg-[#F8FAFC] hover:bg-[#F1F5F9]"
+            : isSelected
+              ? "bg-[#F8FAFC]/80 ring-1 ring-inset ring-[#DE896A]/45"
+              : "bg-white hover:bg-[#F8FAFC]"
       )}
     >
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-1">
         <button
           type="button"
           onClick={(e) => {
@@ -659,14 +759,14 @@ function DayCell({
           aria-label={`${format(day, "EEEE, d MMMM yyyy")}, ${sessions.length} ${sessions.length === 1 ? "session" : "sessions"}`}
           aria-current={isToday ? "date" : undefined}
           className={cn(
-            "flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-[13px] tabular-nums transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none max-sm:h-8 max-sm:min-w-8",
+            "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] tabular-nums transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
             isToday
               ? "bg-[#DE896A] font-semibold text-white"
               : isSelected
-                ? "font-semibold text-[#8C4438] ring-1 ring-[#DE896A]/50"
+                ? "font-semibold text-[#8C4438]"
                 : inMonth
                   ? "font-medium text-[#142B49]"
-                  : "text-[#94A3B8]"
+                  : "font-normal text-[#94A3B8]"
           )}
         >
           {format(day, "d")}
@@ -679,13 +779,25 @@ function DayCell({
               onCreate();
             }}
             aria-label={`Create session on ${format(day, "d MMMM")}`}
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#64748B] opacity-0 transition-opacity duration-150 hover:bg-white hover:text-[#8C4438] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] group-hover:opacity-100 [@media(hover:none)]:opacity-100 max-sm:hidden"
+            className="flex h-6 w-6 items-center justify-center rounded-[5px] text-[#64748B] opacity-0 transition-opacity duration-150 hover:bg-white hover:text-[#B45339] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] group-hover:opacity-100 [@media(hover:none)]:opacity-100 max-md:hidden"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
       </div>
-      <div className="hidden min-w-0 flex-col gap-1 sm:flex">
+
+      {/* Desktop >= md: 2-line tinted chips with 3px coloured left border */}
+      <div className="hidden min-w-0 flex-col gap-1 md:flex">
+        {holidays.slice(0, 1).map((g) => (
+          <span
+            key={g.key}
+            title={`Holiday: ${g.title} (${g.items.length} ${g.items.length === 1 ? "batch" : "batches"})`}
+            className="flex min-w-0 items-center gap-1 rounded-[4px] border-l-[3px] border-l-[#F59E0B] bg-[#FEF3C7] px-1.5 py-1 text-[11px] font-semibold leading-tight text-[#92400E]"
+          >
+            <CalendarOff className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{g.title}</span>
+          </span>
+        ))}
         {shown.map((s) => (
           <Chip key={s.id} s={s} onOpen={onOpen} />
         ))}
@@ -696,94 +808,146 @@ function DayCell({
               e.stopPropagation();
               onSelect();
             }}
-            className="w-fit rounded-[4px] px-1 text-left text-[12px] font-medium text-[#8C4438] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+            className="w-fit rounded-[4px] px-1 text-left text-[11px] font-medium text-[#64748B] hover:text-[#142B49] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
           >
             +{more} more
           </button>
         )}
       </div>
-      {sessions.length > 0 && (
-        <span className="mt-auto flex gap-0.5 sm:hidden" aria-hidden="true">
-          {sessions.slice(0, 3).map((s) => (
-            <span key={s.id} className={cn("h-1.5 w-1.5 rounded-full", PHASE_STYLES[s.phase].bar)} />
+
+      {/* Mobile < md: coloured dot + time only */}
+      {(sessions.length > 0 || hasHoliday) && (
+        <div className="flex min-w-0 flex-col gap-0.5 md:hidden" aria-hidden="true">
+          {hasHoliday && (
+            <span className="flex min-w-0 items-center gap-1 text-[10px] font-medium leading-tight text-[#92400E]">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F59E0B]" />
+              <span className="truncate">Holiday</span>
+            </span>
+          )}
+          {shown.map((s) => (
+            <span key={s.id} className="flex min-w-0 items-center gap-1 text-[10px] leading-tight text-[#475569]">
+              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", barClass(s))} />
+              <span className="truncate tabular-nums">{startLabel(s)}</span>
+            </span>
           ))}
-        </span>
+          {more > 0 && <span className="text-[10px] font-medium text-[#64748B]">+{more} more</span>}
+        </div>
       )}
     </div>
   );
 }
 
-/** Compact chronological agenda entry: time rail, status accent, title, scope and the same actions as before. */
-function AgendaItem({ s, index, onView, onCancel }: { s: CalendarSession; index: number; onView: () => void; onCancel: () => void }) {
+/** Timeline agenda item matching the right day panel: vertical grey rail + dot + time range + white card. */
+function AgendaItem({ s, index, onView }: { s: CalendarSession; index: number; onView: () => void }) {
   const phase = PHASE_STYLES[s.phase];
+  const admin = isAdminSession(s);
   return (
     <li
       style={{ animationDelay: `${Math.min(index, 6) * 30}ms` }}
-      className="form-reveal flex overflow-hidden rounded-[6px] border border-[#E5E7EB] bg-white transition-[border-color,box-shadow] duration-150 hover:border-[#CBD5E1] hover:shadow-[0_2px_8px_rgba(20,43,73,0.06)] motion-reduce:transition-none"
+      className="form-reveal relative pl-5"
     >
-      <span className={cn("w-1 shrink-0", phase.bar)} aria-hidden="true" />
-      <div className="min-w-0 flex-1 px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="inline-flex items-center gap-1 text-[13px] font-semibold tabular-nums text-[#142B49]">
-            <Clock className="h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
-            {timeRange(s)}
-          </span>
-          <span className={cn("inline-flex h-5 items-center rounded-[4px] border px-1.5 text-[11.5px] font-medium", phase.badge)}>{phase.label}</span>
+      <span
+        aria-hidden="true"
+        className="absolute left-[4.5px] top-3 bottom-0 w-px bg-[#E2E8F0]"
+      />
+      <span
+        aria-hidden="true"
+        className={cn("absolute left-0 top-1.5 h-2.5 w-2.5 rounded-full", admin ? ADMIN_STYLES.bar : "bg-[#94A3B8]")}
+      />
+      <p className="text-xs font-normal leading-4 tabular-nums text-[#64748B]">
+        {timeRange(s)}
+      </p>
+      <div
+        className={cn(
+          "mt-2 rounded-xl border p-3.5 transition-shadow duration-150 hover:shadow-[0_2px_8px_rgba(20,43,73,0.06)] motion-reduce:transition-none",
+          admin ? cn(ADMIN_STYLES.card, "border-l-[3px] border-l-[#7C3AED]") : "border-[#E5E7EB] bg-white"
+        )}
+      >
+        <h3 className="break-words text-[15px] font-semibold leading-5 text-[#142B49]">
+          {s.title}
+        </h3>
+        <div className="mt-1.5">
           <span
             className={cn(
-              "inline-flex h-5 items-center rounded-[4px] px-1.5 text-[11.5px] font-medium",
-              s.source === "SELF" ? "bg-[#FDF3F0] text-[#8C4438]" : s.source === "ADMIN" ? "bg-[#EEF2FF] text-[#3730A3]" : "bg-[#F1F5F9] text-[#475569]"
+              "inline-flex items-center rounded-[5px] border px-2 py-0.5 text-[11px] font-medium",
+              phase.badge
             )}
           >
-            {s.source === "SELF" ? "You" : s.source === "ADMIN" ? "Admin" : "Trainer"}
+            {phase.label}
           </span>
+          {s.source !== "SELF" && (
+            <span
+              className={cn(
+                "ml-1.5 inline-flex items-center gap-1 rounded-[5px] border px-2 py-0.5 text-[11px] font-medium",
+                admin ? ADMIN_STYLES.badge : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]"
+              )}
+            >
+              {s.source === "ADMIN" && <ShieldCheck className="h-3 w-3" aria-hidden="true" />}
+              {s.source === "ADMIN" ? "Admin" : s.createdByName || "Trainer"}
+            </span>
+          )}
         </div>
-        <h3 className={cn("mt-1 break-words text-[14px] font-semibold leading-5 text-[#142B49]", s.phase === "CANCELLED" && "line-through decoration-[#991B1B]/40")}>{s.title}</h3>
-        <dl className="mt-1 space-y-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
-          <div className="flex items-start gap-1.5">
-            <Users className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <dd className="min-w-0 break-words">
-              <span className="font-medium text-[#475569]">{s.batchName}</span>
-              {s.groupSize > 1 && <span className="ml-1 text-[#8C4438]">· shared with {s.groupSize - 1} more</span>}
-            </dd>
-          </div>
-          <div className="flex items-start gap-1.5">
-            <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <dd className="min-w-0 break-words">{s.institutionName}</dd>
-          </div>
-          <div className="flex items-start gap-1.5">
-            <BookOpen className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <dd className="min-w-0 break-words">{s.courseName}</dd>
-          </div>
-          <div className="flex items-start gap-1.5">
-            <UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <dd className={cn("min-w-0 break-words", s.source === "SELF" ? "font-medium text-[#8C4438]" : undefined)}>{sourceLabel(s)}</dd>
-          </div>
-        </dl>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Button type="button" variant="outline" size="sm" className="px-2.5" onClick={onView}>
-            View
-          </Button>
+        <p className="mt-2 break-words text-[13px] text-[#64748B]">
+          {s.courseName} · {s.batchName}
+        </p>
+        <div className="my-2.5 border-t border-[#E5E7EB]/80" />
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={onView}
+            className="text-[13px] font-medium text-[#B45339] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+          >
+            View details
+          </button>
           {s.canEdit && (
-            <Button asChild variant="outline" size="sm" className="px-2.5">
-              <Link href={editPath(s.id)}>Edit</Link>
-            </Button>
+            <Link
+              href={editPath(s.id)}
+              className="text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#142B49] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+            >
+              Edit
+            </Link>
           )}
-          {s.canCancel && (
-            <Button type="button" variant="ghost" size="sm" className="px-2.5 text-[#B91C1C] hover:bg-red-50 hover:text-[#B91C1C]" onClick={onCancel}>
-              Cancel
-            </Button>
-          )}
-          {s.meetingLink && s.phase !== "CANCELLED" && s.phase !== "ENDED" && (
-            <Button asChild size="sm" className="ml-auto gap-1 px-2.5">
-              <a href={s.meetingLink} target="_blank" rel="noopener noreferrer">
-                <Video className="h-3.5 w-3.5" aria-hidden="true" /> Join
-              </a>
-            </Button>
-          )}
-          {s.venue && <span className="ml-auto inline-flex items-center gap-1 text-[12.5px] text-[#64748B]">{s.venue}</span>}
         </div>
       </div>
+    </li>
+  );
+}
+
+/** A holiday on the selected day: set by the trainer (removable) or by an administrator (read-only). */
+function HolidayCard({ g, onRemove }: { g: HolidayGroup; onRemove: () => void }) {
+  const names = g.items.map((i) => `${i.institutionName} · ${i.batchName}`);
+  const shown = names.slice(0, 2);
+  const rest = names.length - shown.length;
+  return (
+    <li className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-[#FEF3C7] text-[#B45309]">
+            <CalendarOff className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="break-words text-[15px] font-semibold leading-5 text-[#78350F]">{g.title}</h3>
+            <p className="mt-0.5 text-[12px] font-medium text-[#B45309]">
+              Holiday · {g.byOthers ? "Set by admin" : "Set by you"}
+            </p>
+          </div>
+        </div>
+        {g.canDelete && (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove holiday ${g.title}`}
+            title="Remove holiday"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[#B45309] transition-colors hover:bg-[#FEF3C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <p className="mt-2 break-words text-[12.5px] text-[#92400E]/90">
+        {shown.join(", ")}
+        {rest > 0 ? ` +${rest} more` : ""}
+      </p>
     </li>
   );
 }

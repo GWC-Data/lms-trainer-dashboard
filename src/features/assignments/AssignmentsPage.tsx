@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, MapPin, CheckCircle2, ClipboardCheck, ClipboardList, FileText, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardCheck, ClipboardList, FileText, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
@@ -120,9 +120,8 @@ export function AssignmentsListPanel({
         .sort((x, y) => x.name.localeCompare(y.name)),
     [live]
   );
-  // "" = All institutions (default with 2+); a single institution is always selected.
-  const institutionId =
-    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+  // "" = All institutions (the default).
+  const institutionId = institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   const showInstitution = !institutionId && institutions.length > 1;
   const courses = useMemo(
     () =>
@@ -311,16 +310,7 @@ export function AssignmentsListPanel({
           </Tooltip>
         }
       >
-        {institutions.length === 1 ? (
-          <div
-            aria-label="Institution"
-            title={institutions[0].name}
-            className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
-          >
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-            <span className="truncate font-medium">{institutions[0].name}</span>
-          </div>
-        ) : institutions.length > 1 ? (
+        {institutions.length > 0 ? (
           <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={institutions.find((i) => i.id === institutionId)?.name}>
             <DropdownSelect
               aria-label="Institution filter"

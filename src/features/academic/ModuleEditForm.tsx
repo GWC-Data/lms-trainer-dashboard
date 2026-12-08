@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { FormCard } from "@/components/forms/FormCard";
@@ -15,6 +15,7 @@ import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { emitDataChanged } from "@/lib/dataEvents";
 import { getModule } from "@/services/api/moduleViewerApi";
+import ModuleAttachmentsEditor, { type ModuleAttachmentsHandle } from "./ModuleAttachmentsEditor";
 import { useAppSelector } from "@/store/hooks";
 
 interface EditValues {
@@ -61,6 +62,8 @@ export default function ModuleEditForm({
   const [loadError, setLoadError] = useState<{ message: string; notFound: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const [saving, setSaving] = useState(false);
+  const attachmentsRef = useRef<ModuleAttachmentsHandle>(null);
+  const [attachmentsDirty, setAttachmentsDirty] = useState(false);
 
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
 
@@ -103,12 +106,9 @@ export default function ModuleEditForm({
     mod && canUpdate && mod.batchId && String(mod.createdBy ?? "") === currentUserId
   );
 
-  const dirty = Boolean(
-    canEditModule &&
-      (values.title !== initial.title ||
-        values.description !== initial.description ||
-        values.sequence !== initial.sequence)
-  );
+  const moduleFieldsDirty =
+    values.title !== initial.title || values.description !== initial.description || values.sequence !== initial.sequence;
+  const dirty = Boolean(canEditModule && (moduleFieldsDirty || attachmentsDirty));
 
   useEffect(() => {
     onDirtyChange?.(dirty && !saving);
@@ -189,39 +189,59 @@ export default function ModuleEditForm({
     return next;
   };
 
+  const handleSaveError = (cause: unknown) => {
+    const parsed = parseApiError(cause, "Could not update this module.");
+    const message = apiErrorMessage(cause, "Could not update this module.");
+    toast.error(message);
+    setErrors({
+      ...(parsed.fieldErrors.title ? { title: parsed.fieldErrors.title } : {}),
+      ...(parsed.fieldErrors.sequence ? { sequence: parsed.fieldErrors.sequence } : {}),
+      ...(parsed.fieldErrors.description ? { description: parsed.fieldErrors.description } : {}),
+      form: message,
+    });
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
 
     const validation = validate();
-    if (Object.keys(validation).length > 0) {
+    const attachmentsValid = attachmentsRef.current?.validate() ?? true;
+    if (Object.keys(validation).length > 0 || !attachmentsValid) {
       setErrors(validation);
       return;
     }
 
     setSaving(true);
     setErrors({});
+    let moduleSaved = false;
     try {
-      const payload: Record<string, unknown> = {
-        title: values.title.trim(),
-        description: values.description.trim(),
-        sequence: Number(values.sequence.trim()),
-      };
-      await mutate("put", `/modules/${encodeURIComponent(moduleId)}`, payload);
+      // The module's own fields go first; the attachments are separate records with their own endpoints.
+      if (moduleFieldsDirty) {
+        const payload: Record<string, unknown> = {
+          title: values.title.trim(),
+          description: values.description.trim(),
+          sequence: Number(values.sequence.trim()),
+        };
+        await mutate("put", `/modules/${encodeURIComponent(moduleId)}`, payload);
+        moduleSaved = true;
+        setInitial(values);
+      }
+
+      const attachmentError = (await attachmentsRef.current?.save()) ?? null;
       emitDataChanged("/modules");
+      if (attachmentError) {
+        // What was saved stays saved; the page stays open so the failed change can be fixed.
+        toast.error(attachmentError);
+        setErrors({ form: attachmentError });
+        return;
+      }
       onDirtyChange?.(false);
       toast.success("Module updated");
       onSaved();
     } catch (cause) {
-      const parsed = parseApiError(cause, "Could not update this module.");
-      const message = apiErrorMessage(cause, "Could not update this module.");
-      toast.error(message);
-      setErrors({
-        ...(parsed.fieldErrors.title ? { title: parsed.fieldErrors.title } : {}),
-        ...(parsed.fieldErrors.sequence ? { sequence: parsed.fieldErrors.sequence } : {}),
-        ...(parsed.fieldErrors.description ? { description: parsed.fieldErrors.description } : {}),
-        form: message,
-      });
+      if (moduleSaved) emitDataChanged("/modules");
+      handleSaveError(cause);
     } finally {
       setSaving(false);
     }
@@ -315,6 +335,14 @@ export default function ModuleEditForm({
           )}
         </FormField>
       </FormCard>
+
+      <ModuleAttachmentsEditor
+        ref={attachmentsRef}
+        moduleId={moduleId}
+        currentUserId={currentUserId}
+        disabled={saving}
+        onDirtyChange={setAttachmentsDirty}
+      />
 
       <div className="flex flex-wrap items-center justify-end gap-2.5">
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
