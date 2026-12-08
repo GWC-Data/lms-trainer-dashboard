@@ -1,5 +1,5 @@
 import { formatTime12 } from "@/components/ui/time-input";
-import { isBatchEligibleForNewContent, resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
+import { isBatchEligibleForNewContent, nowMinutesInBatchZone, resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import type { BatchFilterItem } from "@/services/types/trainerCourses.types";
 import type { CalendarSession, SessionPhase } from "@/services/types/trainerCalendar.types";
@@ -71,6 +71,7 @@ export const byTime = (a: CalendarSession, b: CalendarSession) =>
 
 /** Today's calendar date in Asia/Kolkata, the zone every session date is expressed in. */
 export const todayYmd = todayInBatchZone;
+export const nowMinutes = nowMinutesInBatchZone;
 
 export interface Eligibility {
   ok: boolean;

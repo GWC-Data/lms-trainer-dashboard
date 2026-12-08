@@ -4,10 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, ArrowLeft, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage } from "@/lib/apiErrors";
@@ -55,8 +53,6 @@ export function EditAttendance({
   const [loadError, setLoadError] = useState("");
   const [tick, setTick] = useState(0);
   const [search, setSearch] = useState("");
-  const [reasonOpen, setReasonOpen] = useState(false);
-  const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -109,15 +105,13 @@ export function EditAttendance({
   }, [entries]);
 
   const setEntry = (id: string, patch: Partial<Entry>) => setEntries((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
-  const reasonOk = reason.trim().length >= 3;
 
   const save = async () => {
-    if (!reasonOk || saving) return;
+    if (saving) return;
     setSaving(true);
     setSaveError("");
     try {
       const result = await correctSessionAttendance(sessionId, {
-        reason: reason.trim(),
         records: Object.entries(entries).map(([recordId, e]) => ({
           recordId,
           status: e.status,
@@ -125,7 +119,6 @@ export function EditAttendance({
         })),
       });
       toast.success(result.changed > 0 ? `Attendance updated for ${result.changed} trainee${result.changed === 1 ? "" : "s"}` : "No changes to save");
-      setReasonOpen(false);
       onSaved();
     } catch (cause) {
       setSaveError(apiErrorMessage(cause, "The changes could not be saved."));
@@ -148,7 +141,7 @@ export function EditAttendance({
           <div className="min-w-0">
             <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Edit attendance</h2>
             <p className="mt-0.5 text-[12.5px] text-[#64748B]">
-              Change the status or remarks of anyone on this session, then save with a reason. The date, batch and times cannot be changed here.
+              Change the status or remarks of anyone on this session, then save. The date, batch and times cannot be changed here.
             </p>
           </div>
           <Button type="button" variant="outline" onClick={onCancel} disabled={saving} className="h-9 px-3.5 text-[13px]">
@@ -291,7 +284,13 @@ export function EditAttendance({
               )}
             </div>
             <div className="flex flex-col gap-2 border-t border-[#E5E7EB] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <p className="text-[12px] text-[#64748B]">Every status change is recorded in the correction history with your reason.</p>
+              {saveError ? (
+                <p role="alert" className="text-[12.5px] text-red-700">
+                  {saveError}
+                </p>
+              ) : (
+                <p className="text-[12px] text-[#64748B]">Every status change is recorded in the correction history.</p>
+              )}
               <div className="flex gap-2">
                 <Button type="button" variant="outline" onClick={onCancel} disabled={saving} className="h-9 px-4 text-[13px]">
                   Cancel
@@ -299,10 +298,8 @@ export function EditAttendance({
                 <Button
                   type="button"
                   disabled={changedIds.length === 0 || saving}
-                  onClick={() => {
-                    setSaveError("");
-                    setReasonOpen(true);
-                  }}
+                  onClick={() => void save()}
+                  isLoading={saving}
                   className="h-9 px-4 text-[13px] font-medium"
                 >
                   Save changes
@@ -313,43 +310,6 @@ export function EditAttendance({
         )}
       </section>
 
-      <Dialog open={reasonOpen} onOpenChange={(open) => !saving && setReasonOpen(open)}>
-        <DialogContent className="max-w-[480px]">
-          <DialogHeader className="space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
-            <DialogTitle className="text-[16px] font-semibold text-[#142B49]">Reason for the change</DialogTitle>
-            <DialogDescription className="text-[12.5px] text-[#64748B]">
-              {changedIds.length} trainee{changedIds.length === 1 ? "" : "s"} will be updated. The reason is kept with each status change.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 px-5 py-4">
-            <label htmlFor="edit-att-reason" className="text-[13px] font-medium text-[#142B49]">
-              Reason
-            </label>
-            <Textarea
-              id="edit-att-reason"
-              value={reason}
-              maxLength={500}
-              rows={3}
-              placeholder="For example: marked present by mistake"
-              onChange={(e) => setReason(e.target.value)}
-              disabled={saving}
-            />
-            {saveError && (
-              <p role="alert" className="text-[12.5px] text-red-700">
-                {saveError}
-              </p>
-            )}
-          </div>
-          <DialogFooter className="border-t border-[#E5E7EB] px-5 py-3">
-            <Button type="button" variant="outline" onClick={() => setReasonOpen(false)} disabled={saving} className="h-9 px-4 text-[13px]">
-              Cancel
-            </Button>
-            <Button type="button" onClick={() => void save()} disabled={!reasonOk || saving} isLoading={saving} className="h-9 px-4 text-[13px] font-medium">
-              Save changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { History, RefreshCw, SearchX } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Eye, History, Pencil, RefreshCw, Search, SearchX, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -21,12 +21,8 @@ import { apiErrorMessage } from "@/lib/apiErrors";
 import { onDataChanged } from "@/lib/dataEvents";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import {
-  ATTENDANCE_STATUS_STYLES,
-  MUTED_NUMBER,
-  MUTED_TILE,
-  type AttendanceStatusKey,
-} from "./statusStyles";
+import { AttendanceTiles } from "./AttendanceTiles";
+import { ATTENDANCE_STATUS_STYLES } from "./statusStyles";
 import { apiClient } from "@/services/api/apiClient";
 import { useAppSelector } from "@/store/hooks";
 
@@ -343,29 +339,41 @@ export default function AttendanceHistory({
           setPage(1);
         }}
         footerClassName="min-h-[44px] px-3 py-2"
-        actionsWidth={onEdit && canCorrect ? 256 : 140}
-        actionsMinWidth={onEdit && canCorrect ? 248 : 132}
+        actionsWidth={onEdit && canCorrect ? 96 : 64}
+        actionsMinWidth={onEdit && canCorrect ? 92 : 60}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         actions={(row) =>
           String(row.status ?? "").toUpperCase() === "CANCELLED" ? null : (
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setViewing(row)}
-                className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-              >
-                View attendance
-              </Button>
+            <div className="flex items-center justify-end gap-1.5">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label="View attendance"
+                    onClick={() => setViewing(row)}
+                    className="h-8 w-8 rounded-[6px] p-0 text-[#475569] hover:text-[#142B49]"
+                  >
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>View attendance</TooltipContent>
+              </Tooltip>
               {onEdit && canCorrect && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onEdit(row)}
-                  className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
-                >
-                  Edit attendance
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label="Edit attendance"
+                      onClick={() => onEdit(row)}
+                      className="h-8 w-8 rounded-[6px] p-0 text-[#475569] hover:text-[#142B49]"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Edit attendance</TooltipContent>
+                </Tooltip>
               )}
             </div>
           )
@@ -422,11 +430,20 @@ function SessionRegisterDialog({
 
   useEffect(() => (sessionId ? onDataChanged(load, "/attendance/records") : undefined), [sessionId, load]);
 
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      (records ?? []).filter(
+        (r) => !needle || fullName(r).toLowerCase().includes(needle) || String(r.registrationNumber ?? "").toLowerCase().includes(needle)
+      ),
+    [records, needle]
+  );
   const hasCorrections = (records ?? []).some((r) => num(r.correctionCount) > 0);
-  const totalPages = Math.max(1, Math.ceil((records?.length ?? 0) / pageSize));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * pageSize;
-  const pageRecords = (records ?? []).slice(pageStart, pageStart + pageSize);
+  const pageRecords = filtered.slice(pageStart, pageStart + pageSize);
 
   const counts = useMemo(() => {
     const c = { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
@@ -438,59 +455,58 @@ function SessionRegisterDialog({
     return c;
   }, [records]);
 
+  const meta = session
+    ? [
+        { icon: CalendarDays, text: formatDateOnly(session.sessionDate) },
+        { icon: Clock, text: `${hm(session.startTime)}${session.endTime ? ` – ${hm(session.endTime)}` : ""}` },
+        ...(session.createdByName ? [{ icon: UserRound, text: `Submitted by ${String(session.createdByName)}` }] : []),
+      ]
+    : [];
+
   return (
     <>
       <Dialog open={Boolean(session)} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent className="min-h-[380px] max-h-[90dvh] w-[calc(100%-1rem)] max-w-[1040px] p-0 sm:w-[calc(100%-2rem)]">
-          <DialogHeader className="shrink-0 space-y-1 border-b border-[#E5E7EB] px-5 py-4 pr-14">
-            <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
-              {session ? String(session.batchName ?? "Attendance") : ""}
-            </DialogTitle>
-            <DialogDescription className="text-[12.5px] leading-5 text-[#64748B]">
-              {session
-                ? [
-                    String(session.institutionName ?? ""),
-                    String(session.courseName ?? ""),
-                    formatDateOnly(session.sessionDate),
-                    `${hm(session.startTime)}${session.endTime ? ` – ${hm(session.endTime)}` : ""}`,
-                    session.createdByName ? `Submitted by ${String(session.createdByName)}` : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : ""}
+        <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[min(88dvh,820px)] min-h-[320px] w-[calc(100vw-1.5rem)] max-w-[1000px] gap-0 rounded-[12px] p-0">
+          <DialogHeader className="shrink-0 space-y-2 border-b border-[#EEF1F5] px-5 pb-4 pt-5 pr-14 sm:px-6">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
+                {session ? String(session.batchName ?? "Attendance") : ""}
+              </DialogTitle>
+              <StatusBadge status={session?.status} />
+            </div>
+            <DialogDescription className="text-[13px] leading-5 text-[#64748B]">
+              {session ? [String(session.institutionName ?? ""), String(session.courseName ?? "")].filter(Boolean).join(" · ") : ""}
             </DialogDescription>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[#475569]">
+              {meta.map(({ icon: Icon, text }) => (
+                <span key={text} className="inline-flex items-center gap-1.5">
+                  <Icon className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
+                  {text}
+                </span>
+              ))}
+            </div>
           </DialogHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="flex flex-wrap items-center gap-2 border-b border-[#F1F5F9] px-5 py-3 text-[12.5px]">
-              <StatusBadge status={session?.status} />
-              {[
-                ["Total", counts.total, null],
-                ["Present", counts.present, ATTENDANCE_STATUS_STYLES.PRESENT],
-                ["Absent", counts.absent, ATTENDANCE_STATUS_STYLES.ABSENT],
-                ["Late", counts.late, ATTENDANCE_STATUS_STYLES.LATE],
-                ["Excused", counts.excused, ATTENDANCE_STATUS_STYLES.EXCUSED],
-              ].map(([label, value, tone]) => {
-                const style = tone as (typeof ATTENDANCE_STATUS_STYLES)[AttendanceStatusKey] | null;
-                const zero = value === 0;
-                return (
-                  <span
-                    key={String(label)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-[6px] border border-l-[3px] px-2.5 py-1 text-[#475569]",
-                      !style ? "border-[#EEF1F5] border-l-[#94A3B8] bg-[#F8FAFC]" : zero ? MUTED_TILE : style.tile
-                    )}
-                  >
-                    {style && !zero && <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", style.dot)} />}
-                    {label as string}{" "}
-                    <b className={cn("ml-0.5 tabular-nums", !style ? "text-[#142B49]" : zero ? MUTED_NUMBER : style.text)}>{value as number}</b>
-                  </span>
-                );
-              })}
+          <div className="shrink-0 space-y-3 border-b border-[#EEF1F5] bg-[#FAFBFC] px-5 py-3.5 sm:px-6">
+            <AttendanceTiles counts={counts} />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+              <Input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search trainee or registration no."
+                aria-label="Search trainees"
+                className="h-9 bg-white pl-9 text-[13px]"
+              />
             </div>
+          </div>
 
+          <div className="min-h-0 flex-1 overflow-auto">
             {error ? (
-              <div role="alert" className="flex items-center gap-3 px-5 py-6 text-[13px] text-destructive">
+              <div role="alert" className="flex items-center gap-3 px-6 py-6 text-[13px] text-destructive">
                 {error}
                 <Button variant="outline" size="sm" onClick={load}>
                   Retry
@@ -499,63 +515,69 @@ function SessionRegisterDialog({
             ) : records === null ? (
               <div className="space-y-2 p-5" role="status" aria-label="Loading register">
                 {[0, 1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-9 w-full rounded-[6px]" />
+                  <Skeleton key={i} className="h-10 w-full rounded-[8px]" />
                 ))}
               </div>
             ) : records.length === 0 ? (
-              <p className="px-5 py-10 text-center text-[13px] text-[#64748B]">No attendance was recorded for this session.</p>
+              <p className="px-6 py-12 text-center text-[13px] text-[#64748B]">No attendance was recorded for this session.</p>
+            ) : filtered.length === 0 ? (
+              <p className="px-6 py-12 text-center text-[13px] text-[#64748B]">No trainees match your search.</p>
             ) : (
-              <table className="w-full min-w-[640px] table-fixed text-left text-[13px]">
-                <colgroup>
-                  <col className="w-[56px]" />
-                  <col className="w-[26%]" />
-                  <col className="w-[18%]" />
-                  <col className="w-[120px]" />
-                  <col />
-                  {hasCorrections && <col className="w-[130px]" />}
-                </colgroup>
-                <thead className="sticky top-0 z-10 border-b border-[#E5E7EB] bg-[#F6F7F9] text-[12px] font-medium text-[#475569]">
+              <table className="w-full min-w-[560px] text-left text-[13px]">
+                <thead className="sticky top-0 z-10 bg-white text-[11.5px] font-medium uppercase tracking-wide text-[#64748B] shadow-[0_1px_0_#EEF1F5]">
                   <tr className="h-10">
-                    <th className="px-3 pl-5 font-medium">#</th>
+                    <th className="w-[52px] py-0 pl-5 pr-2 font-medium sm:pl-6">#</th>
                     <th className="px-3 font-medium">Trainee</th>
-                    <th className="px-3 font-medium">Registration no.</th>
-                    <th className="px-3 font-medium">Status</th>
-                    <th className={cn("px-3 font-medium", !hasCorrections && "pr-5")}>Remarks</th>
-                    {hasCorrections && <th className="px-3 pr-5 text-right font-medium">Corrections</th>}
+                    <th className="hidden px-3 font-medium md:table-cell">Registration no.</th>
+                    <th className="w-[120px] px-3 font-medium">Status</th>
+                    <th className="px-3 font-medium">Remarks</th>
+                    {hasCorrections && <th className="w-[120px] px-3 pr-5 text-right font-medium sm:pr-6">History</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {pageRecords.map((record, index) => {
                     const corrections = num(record.correctionCount);
+                    const name = fullName(record);
                     return (
-                      <tr key={String(record.id)} className="min-h-[48px] border-t border-[#F1F5F9] align-middle">
-                        <td className="py-2 pl-5 pr-3 tabular-nums text-[#64748B]">{pageStart + index + 1}</td>
-                        <td className="px-3 py-2">
-                          <span className="line-clamp-2 break-words font-medium text-[#142B49]">{fullName(record)}</span>
+                      <tr key={String(record.id)} className="border-t border-[#F1F5F9] transition-colors hover:bg-[#FAFBFC]">
+                        <td className="py-2.5 pl-5 pr-2 tabular-nums text-[#94A3B8] sm:pl-6">{pageStart + index + 1}</td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              aria-hidden="true"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FBEDE8] text-[11.5px] font-semibold text-[#B45339]"
+                            >
+                              {initials(name)}
+                            </span>
+                            <div className="min-w-0">
+                              <span className="block truncate font-medium text-[#142B49]">{name}</span>
+                              <span className="block truncate text-[11.5px] tabular-nums text-[#94A3B8] md:hidden">
+                                {String(record.registrationNumber ?? "")}
+                              </span>
+                            </div>
+                          </div>
                         </td>
-                        <td className="px-3 py-2 tabular-nums text-[#334155]">
-                          <span className="block truncate">{String(record.registrationNumber ?? "—")}</span>
+                        <td className="hidden px-3 py-2.5 tabular-nums text-[#475569] md:table-cell">
+                          {String(record.registrationNumber ?? "—")}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2.5">
                           <StatusBadge status={record.status} className="text-[11.5px]" />
                         </td>
-                        <td className={cn("px-3 py-2 text-[12.5px] text-[#475569]", !hasCorrections && "pr-5")}>
+                        <td className="max-w-[260px] px-3 py-2.5 text-[12.5px] text-[#475569]">
                           <span className="line-clamp-2 break-words">{String(record.remarks ?? "") || "—"}</span>
                         </td>
                         {hasCorrections && (
-                          <td className="px-3 py-2 pr-5">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {corrections > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setHistoryFor(record)}
-                                  className="rounded-[5px] bg-amber-50 px-1.5 py-0.5 text-[11.5px] font-medium text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-                                  aria-label={`View ${corrections} correction${corrections === 1 ? "" : "s"} for ${fullName(record)}`}
-                                >
-                                  {corrections} corrected
-                                </button>
-                              )}
-                            </div>
+                          <td className="px-3 py-2.5 pr-5 text-right sm:pr-6">
+                            {corrections > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setHistoryFor(record)}
+                                className="rounded-full bg-amber-50 px-2 py-0.5 text-[11.5px] font-medium text-amber-800 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                                aria-label={`View ${corrections} correction${corrections === 1 ? "" : "s"} for ${name}`}
+                              >
+                                {corrections} edited
+                              </button>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -567,39 +589,75 @@ function SessionRegisterDialog({
           </div>
 
           {records !== null && records.length > 0 && (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-white px-5 py-2.5 text-[12.5px] text-[#64748B]">
-              <span className="tabular-nums">
-                {pageStart + 1}–{Math.min(pageStart + pageSize, records.length)} of {records.length} trainees
-              </span>
-              <div className="flex items-center gap-2">
-                <label htmlFor="register-page-size" className="text-[12px]">
-                  Rows
-                </label>
-                <select
-                  id="register-page-size"
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setPage(1);
-                  }}
-                  className="h-8 rounded-[6px] border border-[#E5E7EB] bg-white px-2 text-[12.5px] text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
-                >
-                  {[10, 25, 50, 100].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-[#EEF1F5] bg-white px-5 py-3 text-[12.5px] text-[#64748B] sm:px-6">
+              <div className="flex items-center gap-3">
                 <span className="tabular-nums">
-                  Page {currentPage} of {totalPages}
+                  {filtered.length === 0 ? 0 : pageStart + 1}–{Math.min(pageStart + pageSize, filtered.length)} of {filtered.length}
                 </span>
-                <Button type="button" variant="outline" size="sm" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="h-8 px-3 text-[12.5px]">
-                  Previous
-                </Button>
-                <Button type="button" variant="outline" size="sm" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className="h-8 px-3 text-[12.5px]">
-                  Next
-                </Button>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-[12px]">Rows</span>
+                  <select
+                    aria-label="Rows per page"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="h-8 rounded-[6px] border border-[#E5E7EB] bg-white px-1.5 text-[12.5px] text-[#142B49] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                  >
+                    {[10, 25, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
+              <nav aria-label="Register pages" className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Previous page"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage(currentPage - 1)}
+                  className="h-8 w-8 rounded-[6px] p-0"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </Button>
+                {pageWindow(currentPage, totalPages).map((entry, i) =>
+                  entry === null ? (
+                    <span key={`gap-${i}`} className="px-1 text-[#94A3B8]" aria-hidden="true">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={entry}
+                      type="button"
+                      onClick={() => setPage(entry)}
+                      aria-label={`Page ${entry}`}
+                      aria-current={entry === currentPage ? "page" : undefined}
+                      className={cn(
+                        "h-8 min-w-8 rounded-[6px] px-2 text-[12.5px] font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
+                        entry === currentPage ? "bg-[#DE896A] text-white" : "text-[#475569] hover:bg-[#F1F5F9]"
+                      )}
+                    >
+                      {entry}
+                    </button>
+                  )
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Next page"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage(currentPage + 1)}
+                  className="h-8 w-8 rounded-[6px] p-0"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </nav>
             </div>
           )}
         </DialogContent>
@@ -609,6 +667,27 @@ function SessionRegisterDialog({
     </>
   );
 }
+
+const initials = (name: string): string =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "?";
+
+/** Page numbers to show: first, last, and a window around the current page; null marks a gap. */
+const pageWindow = (current: number, total: number): Array<number | null> => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  const sorted = [...pages].filter((n) => n >= 1 && n <= total).sort((x, y) => x - y);
+  const out: Array<number | null> = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push(null);
+    out.push(n);
+  });
+  return out;
+};
 
 function CorrectionHistoryDialog({ record, onClose }: { record: Row | null; onClose: () => void }) {
   const [items, setItems] = useState<Row[] | null>(null);

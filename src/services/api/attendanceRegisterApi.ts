@@ -189,8 +189,8 @@ export async function submitInAppAttendance(body: InAppRegisterBody): Promise<Re
 }
 
 export interface SessionCorrectionBody {
-  /** One reason for the whole edit (3 to 500 characters); every changed status carries it in the audit trail. */
-  reason: string;
+  /** Optional note for the whole edit (3 to 500 characters); a default is recorded when omitted. */
+  reason?: string;
   records: Array<{ recordId: string; status: RegisterStatus; remarks?: string }>;
 }
 

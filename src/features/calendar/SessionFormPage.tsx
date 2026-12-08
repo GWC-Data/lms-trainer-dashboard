@@ -32,7 +32,7 @@ import type {
 } from "@/services/types/trainerCalendar.types";
 import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
 import { useSessionConflict } from "./useSessionConflict";
-import { CALENDAR_PATH, batchEligibility, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
+import { CALENDAR_PATH, batchEligibility, nowMinutes, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
 import { SessionScopePicker, defaultScope, institutionKey, type ScopeValue } from "./SessionScopePicker";
 
 const FORM_ID = "calendar-session-form";
@@ -153,6 +153,20 @@ const endBeforeStart = (start: string, end: string): boolean => {
   const s = toMinutes(start);
   const e = toMinutes(end);
   return s !== null && e !== null && e <= s;
+};
+
+/**
+ * A session scheduled for today cannot sit in the past: with an end time the session must not have already ended,
+ * with only a start time the start must not have already passed. Other dates are checked by the date rules.
+ */
+const pastTimeErrors = (date: string, start: string, end: string, today: string): { startTime?: string; endTime?: string } => {
+  if (!date || date !== today) return {};
+  const now = nowMinutes();
+  const s = toMinutes(start);
+  const e = toMinutes(end);
+  if (e !== null && e <= now) return { endTime: "This time has already ended. Choose a later time." };
+  if (e === null && s !== null && s < now) return { startTime: "This time has already passed. Choose a later time." };
+  return {};
 };
 
 /** Whole minutes between two HH:MM values, or null when either is missing or the range is not forward. */
@@ -526,6 +540,9 @@ function validate(values: Values, checkSchedule: boolean, today: string): Errors
     const s = toMinutes(values.startTime);
     const e = toMinutes(values.endTime);
     if (s !== null && e !== null && e <= s) errors.endTime = "The end time must be after the start time.";
+    const past = pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today);
+    if (!errors.startTime && past.startTime) errors.startTime = past.startTime;
+    if (!errors.endTime && past.endTime) errors.endTime = past.endTime;
   }
   if (values.meetingLink.trim() && !isHttpUrl(values.meetingLink.trim())) {
     errors.meetingLink = "Enter a valid link starting with http:// or https://.";
@@ -621,7 +638,12 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   });
   // Shown as soon as both times are set, not only on save: an end time must come after the start time.
   const liveEnd = endBeforeStart(values.startTime, values.endTime) ? "The end time must be after the start time." : undefined;
-  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined, endTime: errors.endTime ?? liveEnd };
+  const past = pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today);
+  const scheduleErrors: Errors = {
+    ...errors,
+    startTime: errors.startTime ?? past.startTime ?? conflict ?? undefined,
+    endTime: errors.endTime ?? liveEnd ?? past.endTime,
+  };
 
   // Submission needs at least one batch that can take a session on the chosen date.
   const hasEligible = useMemo(
@@ -772,7 +794,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
               submitLabel="Create session"
               savingLabel="Scheduling…"
               saving={saving}
-              submitDisabled={saving || loading || Boolean(loadError) || !hasEligible || Boolean(liveEnd)}
+              submitDisabled={saving || loading || Boolean(loadError) || !hasEligible || Boolean(liveEnd) || Boolean(past.startTime || past.endTime)}
               onCancel={() => void leave()}
             />
             <LocationCard values={values} errors={scheduleErrors} set={set} />
@@ -938,7 +960,12 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   });
   // Shown as soon as both times are set, not only on save: an end time must come after the start time.
   const liveEnd = endBeforeStart(values.startTime, values.endTime) ? "The end time must be after the start time." : undefined;
-  const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined, endTime: errors.endTime ?? liveEnd };
+  const past = scheduleChanged ? pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today) : {};
+  const scheduleErrors: Errors = {
+    ...errors,
+    startTime: errors.startTime ?? past.startTime ?? conflict ?? undefined,
+    endTime: errors.endTime ?? liveEnd ?? past.endTime,
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -1204,7 +1231,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
               submitLabel="Save changes"
               savingLabel="Saving…"
               saving={saving}
-              submitDisabled={saving || Boolean(liveEnd)}
+              submitDisabled={saving || Boolean(liveEnd) || Boolean(past.startTime || past.endTime)}
               onCancel={() => void leave()}
             />
             <LocationCard values={values} errors={scheduleErrors} set={set} />
