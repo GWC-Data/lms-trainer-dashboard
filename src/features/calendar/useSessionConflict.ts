@@ -58,14 +58,16 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
                 return s < oe && os < myEnd;
               })
             : undefined;
+          // A batch can have several sessions a day (timed ones may not overlap, checked above); only a second session
+          // without a time on the same batch + day is refused.
           const batchDayClash =
-            selectedBatches.size > 0 ? dayRows.find((r) => selectedBatches.has(r.batchId)) : undefined;
+            !hasTime && selectedBatches.size > 0 ? dayRows.find((r) => !r.startTime && selectedBatches.has(r.batchId)) : undefined;
           setResult({
             key,
             message: timeClash
               ? `You already have a session at ${timeClash.startTime}${timeClash.endTime ? `–${timeClash.endTime}` : ""} on ${date} (${timeClash.institutionName} · ${timeClash.batchName}).`
               : batchDayClash
-                ? `${batchDayClash.institutionName} · ${batchDayClash.batchName} already has a session on ${date}.`
+                ? `${batchDayClash.institutionName} · ${batchDayClash.batchName} already has a session without a time on ${date}. Give this one a time.`
                 : null,
           });
         })

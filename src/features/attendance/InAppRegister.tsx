@@ -40,26 +40,21 @@ export function InAppRegister({
   batchId,
   sessionDate,
   missing,
-  taken,
   onValidate,
   submitting,
   submitError,
   errorMessage,
-  onTaken,
   onSubmit,
 }: {
   batchId: string;
   sessionDate: string;
   /** What is still to be chosen before the roster can load ("Select a batch"); empty when it can. */
   missing: string;
-  /** Attendance is already taken for this batch and day: the page shows its banner, so this card stays out of the way. */
-  taken: boolean;
   /** Called on Submit: checks the start / end time (shows inline errors under them) and returns true when they are fine. */
   onValidate: () => boolean;
   submitting: boolean;
   submitError: string;
   errorMessage: (cause: unknown, fallback?: string) => string;
-  onTaken: (cause: unknown) => boolean;
   onSubmit: (entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>) => void;
 }) {
   const [roster, setRoster] = useState<InAppRoster | null>(null);
@@ -70,7 +65,7 @@ export function InAppRegister({
   const [search, setSearch] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const disabled = Boolean(missing) || taken;
+  const disabled = Boolean(missing);
   const key = `${batchId}|${sessionDate}`;
   useEffect(() => {
     setRoster(null);
@@ -88,7 +83,6 @@ export function InAppRegister({
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
-        if (onTaken(cause)) return;
         setLoadError(errorMessage(cause, "The trainee roster could not be loaded."));
       })
       .finally(() => {
@@ -119,8 +113,6 @@ export function InAppRegister({
   const markAllPresent = () => setEntries((prev) => Object.fromEntries(Object.entries(prev).map(([id, e]) => [id, { ...e, status: "PRESENT" as RegisterStatus }])));
 
   const summaryText = REGISTER_STATUSES.map((s) => `${counts[s]} ${ATTENDANCE_STATUS_STYLES[s as AttendanceStatusKey].label}`).join(" · ");
-
-  if (taken) return null;
 
   if (missing) {
     return (
