@@ -2,20 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Density tokens (16px root so rem values map cleanly 1:1 to px). */
+/* Density tokens (15px root for crisp, compact SaaS typography across rem utilities). */
 :root {
-  --control-height: 36px;
-  --control-height-sm: 32px;
-  --dialog-padding: 20px;
+  --control-height: 34px;
+  --control-height-sm: 30px;
+  --dialog-padding: 18px;
   --field-gap: 12px;
-  --page-title-size: 22px;
+  --page-title-size: 20px;
   --page-title-color: #141413;
-  --page-subtitle-size: 13px;
+  --page-subtitle-size: 12.5px;
   --page-subtitle-color: #64748B;
-  --section-heading-size: 16px;
+  --section-heading-size: 15px;
   --section-heading-color: #141413;
-  --welcome-title-size: 26px;
-  --card-heading-size: 14px;
+  --welcome-title-size: 23px;
+  --card-heading-size: 13.5px;
 
   /* Reference brand & TN Government theme CSS variables */
   --color-brand: #DE896A;
@@ -24,7 +24,7 @@
   --color-tn-amber: #F59E0B;
 }
 html {
-  font-size: 16px;
+  font-size: 15px;
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -112,7 +112,7 @@ html {
   }
 
   body {
-    @apply bg-[#FDF1EE] text-[#141413] text-[13px] leading-[1.45] antialiased min-h-screen overscroll-none selection:bg-brand-100 selection:text-brand-900;
+    @apply bg-[#FDF1EE] text-[#141413] text-[12.5px] leading-[1.45] antialiased min-h-screen overscroll-none selection:bg-brand-100 selection:text-brand-900;
   }
 
   th,
@@ -134,7 +134,7 @@ html {
   .page-title {
     font-size: var(--page-title-size);
     font-weight: 600;
-    line-height: 28px;
+    line-height: 26px;
     letter-spacing: -0.015em;
     color: var(--page-title-color);
   }
@@ -142,14 +142,14 @@ html {
   .page-subtitle {
     font-size: var(--page-subtitle-size);
     font-weight: 400;
-    line-height: 18px;
+    line-height: 17px;
     color: var(--page-subtitle-color);
   }
 
   .section-heading {
     font-size: var(--section-heading-size);
     font-weight: 600;
-    line-height: 22px;
+    line-height: 20px;
     color: var(--section-heading-color);
   }
 
@@ -157,7 +157,7 @@ html {
   .welcome-title {
     font-size: var(--welcome-title-size);
     font-weight: 600;
-    line-height: 32px;
+    line-height: 28px;
     letter-spacing: -0.02em;
     color: var(--page-title-color);
   }
@@ -165,7 +165,7 @@ html {
   .card-heading {
     font-size: var(--card-heading-size);
     font-weight: 600;
-    line-height: 20px;
+    line-height: 19px;
     color: var(--section-heading-color);
   }
 }

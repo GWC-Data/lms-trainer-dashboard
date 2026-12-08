@@ -26,17 +26,17 @@ const config: Config = {
       },
     },
     extend: {
-      // Typography and density tokens (px, consistent with 16px root).
+      // Typography and density tokens (px, scaled slightly down for compact SaaS density).
       fontSize: {
-        "page-title": ["22px", { lineHeight: "28px", letterSpacing: "-0.015em", fontWeight: "600" }],
-        "modal-title": ["18px", { lineHeight: "24px", fontWeight: "600" }],
-        section: ["15.5px", { lineHeight: "22px", fontWeight: "600" }],
-        label: ["12.5px", { lineHeight: "18px", fontWeight: "500" }],
-        control: ["13px", { lineHeight: "18px" }],
-        th: ["12.5px", { lineHeight: "16px", fontWeight: "500" }],
-        helper: ["12px", { lineHeight: "16px" }],
+        "page-title": ["20px", { lineHeight: "26px", letterSpacing: "-0.015em", fontWeight: "600" }],
+        "modal-title": ["16.5px", { lineHeight: "22px", fontWeight: "600" }],
+        section: ["15px", { lineHeight: "20px", fontWeight: "600" }],
+        label: ["12px", { lineHeight: "17px", fontWeight: "500" }],
+        control: ["12.5px", { lineHeight: "18px" }],
+        th: ["12px", { lineHeight: "16px", fontWeight: "500" }],
+        helper: ["11.5px", { lineHeight: "16px" }],
       },
-      height: { control: "36px", "control-sm": "32px" },
+      height: { control: "34px", "control-sm": "30px" },
       minHeight: { row: "44px" },
 
       colors: {

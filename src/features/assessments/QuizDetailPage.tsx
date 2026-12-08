@@ -93,9 +93,9 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
   const backLink = (
     <Link
       href={BACK}
-      className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+      className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[12.5px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
     >
-      <ArrowLeft className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none" aria-hidden="true" />
+      <ArrowLeft className="h-3.5 w-3.5 transition-transform duration-150 group-hover:-translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:transform-none" aria-hidden="true" />
       Back to quizzes
     </Link>
   );
@@ -167,19 +167,19 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
   ];
 
   const published = quiz.status.toUpperCase() === "PUBLISHED";
-  const actionBtn = "h-10 gap-2 rounded-lg px-4 text-[14px] font-medium";
+  const actionBtn = "h-8 gap-1.5 rounded-[6px] px-3 text-[12.5px] font-medium";
 
   return (
-    <div className="flex min-w-0 flex-col gap-6 pb-4">
-      <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-4 pb-4">
+      <div className="flex flex-col gap-2">
         {backLink}
-        <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="min-w-0 break-words text-3xl font-bold leading-9 tracking-[-0.02em] text-[#142B49]">{quiz.title}</h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="min-w-0 break-words text-[20px] font-semibold leading-[26px] tracking-[-0.015em] text-[#142B49] sm:text-[22px] sm:leading-[28px]">{quiz.title}</h1>
               {published ? (
-                <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-[14px] font-medium text-emerald-700">
-                  <CheckCircle2 className="h-4 w-4 fill-emerald-600 text-white" aria-hidden="true" />
+                <span className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-emerald-200 bg-emerald-50 px-2 text-[12px] font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5 fill-emerald-600 text-white" aria-hidden="true" />
                   Published
                 </span>
               ) : (
@@ -188,11 +188,11 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
             </div>
             {meta.length > 0 && (
               // Each item draws its own left divider; items that wrap to a new line have it pushed out of view by the clipping parent.
-              <div className="mt-2 overflow-hidden">
-                <ul className="-ml-4 flex flex-wrap gap-y-1 text-[14px] text-[#64748B]">
+              <div className="mt-1.5 overflow-hidden">
+                <ul className="-ml-4 flex flex-wrap gap-y-1 text-[12.5px] text-[#64748B]">
                   {meta.map(({ icon: Icon, text }) => (
-                    <li key={text} className="relative flex min-w-0 items-center gap-2 pl-4 before:absolute before:bottom-0.5 before:left-0 before:top-0.5 before:w-px before:bg-[#CBD5E1]">
-                      <Icon className="h-4 w-4 shrink-0 text-[#94A3B8]" aria-hidden="true" />
+                    <li key={text} className="relative flex min-w-0 items-center gap-1.5 pl-4 before:absolute before:bottom-0.5 before:left-0 before:top-0.5 before:w-px before:bg-[#CBD5E1]">
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
                       <span className="min-w-0 break-words pr-3">{text}</span>
                     </li>
                   ))}
@@ -200,39 +200,39 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
               </div>
             )}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button type="button" variant="outline" className={actionBtn} onClick={() => router.push(editHref)}>
-              <Eye className="h-4 w-4" aria-hidden="true" />
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               View quiz
             </Button>
             {canUpdate && (
               <Button type="button" variant="outline" className={actionBtn} onClick={() => router.push(editHref)}>
-                <Pencil className="h-4 w-4" aria-hidden="true" />
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 Edit
               </Button>
             )}
             <Button type="button" className={actionBtn} onClick={() => router.push(editHref)}>
-              <ListChecks className="h-4 w-4" aria-hidden="true" />
+              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
               Manage questions
             </Button>
           </div>
         </header>
       </div>
 
-      <section aria-labelledby="quiz-details-heading" className="rounded-xl border border-[#E5E7EB] bg-white shadow-sm">
-        <h2 id="quiz-details-heading" className="flex items-center gap-2.5 border-b border-[#EEF0F3] px-4 py-3.5 text-[17px] font-semibold text-[#142B49]">
-          <ClipboardCheck className="h-5 w-5 text-[#DE896A]" aria-hidden="true" />
+      <section aria-labelledby="quiz-details-heading" className="rounded-[8px] border border-[#E5E7EB] bg-white shadow-sm">
+        <h2 id="quiz-details-heading" className="flex items-center gap-2 border-b border-[#EEF0F3] px-4 py-2.5 text-[14px] font-semibold text-[#142B49]">
+          <ClipboardCheck className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
           Quiz details
         </h2>
-        <dl className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-[minmax(0,2.3fr)_repeat(4,minmax(0,1fr))] xl:gap-0">
+        <dl className="grid grid-cols-1 gap-3.5 p-3.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-[minmax(0,2.3fr)_repeat(4,minmax(0,1fr))] xl:gap-0">
           {info.map((item, index) => {
             const Icon = item.icon;
             return (
-              <div key={item.label} className={cn("flex min-w-0 items-start gap-3", index > 0 && "xl:border-l xl:border-[#EEF0F3]", index > 0 && "xl:pl-5", index < info.length - 1 && "xl:pr-5")}>
-                <Icon className="mt-0.5 h-5 w-5 shrink-0 stroke-[1.6] text-[#94A3B8]" aria-hidden="true" />
+              <div key={item.label} className={cn("flex min-w-0 items-start gap-2.5", index > 0 && "xl:border-l xl:border-[#EEF0F3]", index > 0 && "xl:pl-4", index < info.length - 1 && "xl:pr-4")}>
+                <Icon className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.6] text-[#94A3B8]" aria-hidden="true" />
                 <div className="min-w-0">
-                  <dt className="text-[12.5px] font-normal leading-4 text-[#64748B]">{item.label}</dt>
-                  <dd className={cn("mt-1 break-words text-[15px] font-semibold leading-5 text-[#142B49]", item.wide && "2xl:whitespace-nowrap")}>{item.value}</dd>
+                  <dt className="text-[11.5px] font-normal leading-4 text-[#64748B]">{item.label}</dt>
+                  <dd className={cn("mt-0.5 break-words text-[13px] font-semibold leading-[18px] text-[#142B49]", item.wide && "2xl:whitespace-nowrap")}>{item.value}</dd>
                 </div>
               </div>
             );
@@ -240,31 +240,31 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
         </dl>
       </section>
 
-      <section aria-labelledby="quiz-participation-heading" className="flex flex-col gap-4">
-        <h2 id="quiz-participation-heading" className="flex items-center gap-2.5 text-[20px] font-semibold leading-7 text-[#142B49]">
-          <BarChart3 className="h-5 w-5 text-[#DE896A]" aria-hidden="true" />
+      <section aria-labelledby="quiz-participation-heading" className="flex flex-col gap-3">
+        <h2 id="quiz-participation-heading" className="flex items-center gap-2 text-[15.5px] font-semibold leading-6 text-[#142B49]">
+          <BarChart3 className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
           Participation overview
         </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
           {stats.map(({ label, value, icon: Icon, card, box, pending }) => (
-            <div key={label} className={cn("flex min-w-0 items-center gap-4 rounded-xl border p-4", card)}>
-              <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-xl", box)} aria-hidden="true">
-                <Icon className="h-6 w-6 stroke-[1.7]" />
+            <div key={label} className={cn("flex min-w-0 items-center gap-3 rounded-[8px] border p-3.5", card)}>
+              <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px]", box)} aria-hidden="true">
+                <Icon className="h-5 w-5 stroke-[1.7]" />
               </span>
               <div className="min-w-0">
-                <p className="text-[14px] leading-5 text-[#64748B]">{label}</p>
-                {pending ? <Skeleton className="mt-1 h-9 w-14 rounded-[6px]" /> : <p className="text-3xl font-bold leading-9 tabular-nums text-[#142B49]">{value}</p>}
+                <p className="text-[12.5px] leading-4 text-[#64748B]">{label}</p>
+                {pending ? <Skeleton className="mt-1 h-7 w-12 rounded-[6px]" /> : <p className="mt-0.5 text-[22px] font-semibold leading-7 tabular-nums text-[#142B49]">{value}</p>}
               </div>
             </div>
           ))}
         </div>
       </section>
 
-      <section aria-labelledby="quiz-submissions-heading" className="flex flex-col gap-4">
-        <h2 id="quiz-submissions-heading" className="flex items-center gap-2.5 text-[20px] font-semibold leading-7 text-[#142B49]">
-          <FileText className="h-5 w-5 text-[#DE896A]" aria-hidden="true" />
+      <section aria-labelledby="quiz-submissions-heading" className="flex flex-col gap-3">
+        <h2 id="quiz-submissions-heading" className="flex items-center gap-2 text-[15.5px] font-semibold leading-6 text-[#142B49]">
+          <FileText className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
           Submissions
-          <span className="rounded-full bg-[#FDF3F0] px-2.5 py-0.5 text-[13px] font-semibold leading-5 text-[#8C4438] tabular-nums">{summary?.total ?? 0}</span>
+          <span className="rounded-full bg-[#FDF3F0] px-2 py-0.5 text-[12px] font-semibold leading-4 text-[#8C4438] tabular-nums">{summary?.total ?? 0}</span>
         </h2>
         <QuizSubmissionsPanel quizId={quiz.id} onSummary={setSummary} />
       </section>
