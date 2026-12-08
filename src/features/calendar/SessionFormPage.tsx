@@ -156,17 +156,26 @@ const endBeforeStart = (start: string, end: string): boolean => {
 };
 
 /**
- * A session scheduled for today cannot sit in the past: with an end time the session must not have already ended,
- * with only a start time the start must not have already passed. Other dates are checked by the date rules.
+ * A session scheduled for today cannot be placed in the past: a start time that has already passed is refused (unless
+ * it is the session's own unchanged start, so an in-progress session can still be edited) and so is an end time that has
+ * already passed. Other dates are checked by the date rules.
  */
-const pastTimeErrors = (date: string, start: string, end: string, today: string): { startTime?: string; endTime?: string } => {
+const pastTimeErrors = (
+  date: string,
+  start: string,
+  end: string,
+  today: string,
+  original?: { date: string; start: string }
+): { startTime?: string; endTime?: string } => {
   if (!date || date !== today) return {};
   const now = nowMinutes();
   const s = toMinutes(start);
   const e = toMinutes(end);
-  if (e !== null && e <= now) return { endTime: "This time has already ended. Choose a later time." };
-  if (e === null && s !== null && s < now) return { startTime: "This time has already passed. Choose a later time." };
-  return {};
+  const startChanged = !original || original.date !== date || original.start !== start;
+  const errors: { startTime?: string; endTime?: string } = {};
+  if (startChanged && s !== null && s < now) errors.startTime = "This time has already passed. Choose a later time.";
+  if (e !== null && e <= now) errors.endTime = "This time has already ended. Choose a later time.";
+  return errors;
 };
 
 /** Whole minutes between two HH:MM values, or null when either is missing or the range is not forward. */
@@ -529,7 +538,7 @@ function SessionSummaryCard({
   );
 }
 
-function validate(values: Values, checkSchedule: boolean, today: string): Errors {
+function validate(values: Values, checkSchedule: boolean, today: string, original?: { date: string; start: string }): Errors {
   const errors: Errors = {};
   if (values.title.trim().length < 2) errors.title = "Enter a session title (at least 2 characters).";
   if (checkSchedule) {
@@ -540,7 +549,7 @@ function validate(values: Values, checkSchedule: boolean, today: string): Errors
     const s = toMinutes(values.startTime);
     const e = toMinutes(values.endTime);
     if (s !== null && e !== null && e <= s) errors.endTime = "The end time must be after the start time.";
-    const past = pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today);
+    const past = pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today, original);
     if (!errors.startTime && past.startTime) errors.startTime = past.startTime;
     if (!errors.endTime && past.endTime) errors.endTime = past.endTime;
   }
@@ -960,7 +969,8 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   });
   // Shown as soon as both times are set, not only on save: an end time must come after the start time.
   const liveEnd = endBeforeStart(values.startTime, values.endTime) ? "The end time must be after the start time." : undefined;
-  const past = scheduleChanged ? pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today) : {};
+  const originalSchedule = session ? { date: session.sessionDate, start: session.startTime ?? "" } : undefined;
+  const past = scheduleChanged ? pastTimeErrors(values.sessionDate, values.startTime, values.endTime, today, originalSchedule) : {};
   const scheduleErrors: Errors = {
     ...errors,
     startTime: errors.startTime ?? past.startTime ?? conflict ?? undefined,
@@ -970,7 +980,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (submittingRef.current || !session) return;
-    const found = validate(values, scheduleChanged || scopeChanged, today);
+    const found = validate(values, scheduleChanged || scopeChanged, today, originalSchedule);
     if (!attendanceTaken) {
       if (!scope.courseId) found.courseId = "Choose a course.";
       if (scope.batchIds.length === 0) found.batchIds = "Select at least one batch.";
