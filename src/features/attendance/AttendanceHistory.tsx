@@ -466,8 +466,8 @@ function SessionRegisterDialog({
   return (
     <>
       <Dialog open={Boolean(session)} onOpenChange={(open) => !open && onClose()}>
-        <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[min(88dvh,820px)] min-h-[320px] w-[calc(100vw-1.5rem)] max-w-[1000px] gap-0 rounded-[12px] p-0">
-          <DialogHeader className="shrink-0 space-y-2 border-b border-[#EEF1F5] px-5 pb-4 pt-5 pr-14 sm:px-6">
+        <DialogContent onOpenAutoFocus={(e) => e.preventDefault()} className="max-h-[min(88dvh,820px)] min-h-[320px] w-[calc(100%-2rem)] max-w-[820px] sm:max-w-[820px] gap-0 rounded-[12px] p-0">
+          <DialogHeader className="shrink-0 space-y-1.5 border-b border-[#EEF1F5] px-5 pb-3.5 pt-4 pr-14 sm:px-6">
             <div className="flex flex-wrap items-center gap-2.5">
               <DialogTitle className="text-[18px] font-semibold leading-6 text-[#142B49]">
                 {session ? String(session.batchName ?? "Attendance") : ""}
@@ -487,7 +487,7 @@ function SessionRegisterDialog({
             </div>
           </DialogHeader>
 
-          <div className="shrink-0 space-y-3 border-b border-[#EEF1F5] bg-[#FAFBFC] px-5 py-3.5 sm:px-6">
+          <div className="shrink-0 space-y-2.5 border-b border-[#EEF1F5] bg-[#FAFBFC] px-5 py-3 sm:px-6">
             <AttendanceTiles counts={counts} />
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
@@ -523,15 +523,15 @@ function SessionRegisterDialog({
             ) : filtered.length === 0 ? (
               <p className="px-6 py-12 text-center text-[13px] text-[#64748B]">No trainees match your search.</p>
             ) : (
-              <table className="w-full min-w-[560px] text-left text-[13px]">
+              <table className="w-full text-left text-[13px] md:min-w-[560px]">
                 <thead className="sticky top-0 z-10 bg-white text-[11.5px] font-medium uppercase tracking-wide text-[#64748B] shadow-[0_1px_0_#EEF1F5]">
                   <tr className="h-10">
-                    <th className="w-[52px] py-0 pl-5 pr-2 font-medium sm:pl-6">#</th>
+                    <th className="w-[44px] py-0 pl-5 pr-2 font-medium sm:pl-6">#</th>
                     <th className="px-3 font-medium">Trainee</th>
                     <th className="hidden px-3 font-medium md:table-cell">Registration no.</th>
-                    <th className="w-[120px] px-3 font-medium">Status</th>
+                    <th className="w-[104px] px-3 font-medium sm:w-[120px]">Status</th>
                     <th className="px-3 font-medium">Remarks</th>
-                    {hasCorrections && <th className="w-[120px] px-3 pr-5 text-right font-medium sm:pr-6">History</th>}
+                    {hasCorrections && <th className="w-[110px] px-3 pr-5 text-right font-medium sm:pr-6">History</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -541,20 +541,12 @@ function SessionRegisterDialog({
                     return (
                       <tr key={String(record.id)} className="border-t border-[#F1F5F9] transition-colors hover:bg-[#FAFBFC]">
                         <td className="py-2.5 pl-5 pr-2 tabular-nums text-[#94A3B8] sm:pl-6">{pageStart + index + 1}</td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              aria-hidden="true"
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FBEDE8] text-[11.5px] font-semibold text-[#B45339]"
-                            >
-                              {initials(name)}
+                        <td className="min-w-0 px-3 py-2.5">
+                          <div className="min-w-0">
+                            <span className="block truncate font-medium text-[#142B49]">{name}</span>
+                            <span className="block truncate text-[11.5px] tabular-nums text-[#94A3B8] md:hidden">
+                              {String(record.registrationNumber ?? "")}
                             </span>
-                            <div className="min-w-0">
-                              <span className="block truncate font-medium text-[#142B49]">{name}</span>
-                              <span className="block truncate text-[11.5px] tabular-nums text-[#94A3B8] md:hidden">
-                                {String(record.registrationNumber ?? "")}
-                              </span>
-                            </div>
                           </div>
                         </td>
                         <td className="hidden px-3 py-2.5 tabular-nums text-[#475569] md:table-cell">
@@ -667,14 +659,6 @@ function SessionRegisterDialog({
     </>
   );
 }
-
-const initials = (name: string): string =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("") || "?";
 
 /** Page numbers to show: first, last, and a window around the current page; null marks a gap. */
 const pageWindow = (current: number, total: number): Array<number | null> => {
