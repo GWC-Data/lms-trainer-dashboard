@@ -191,7 +191,6 @@ const buildHierarchyPath = (
   return nodes;
 };
 
-/** Soft tint per level: card surface and border, icon colour. */
 const TONES: Record<Tone, { card: string; icon: string }> = {
   platform: { card: "border-[#F8DECF] bg-[#FFF8F4]", icon: "text-[#DE896A]" },
   org: { card: "border-[#D8E5FF] bg-[#EEF4FF]", icon: "text-[#2F5BD3]" },
@@ -205,7 +204,6 @@ function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
   const Glyph = node.icon;
   const isYou = node.tone === "you";
   const isInstitution = node.tone === "institution";
-  // The institution's city is not on the card; it is part of the tooltip.
   const tooltip = isYou ? undefined : [node.name, node.meta].filter(Boolean).join(" · ");
 
   return (
@@ -250,7 +248,6 @@ function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
   );
 }
 
-/** Decorative link between two cards: a thin line with a round chevron button; a down chevron when stacked. */
 function PathConnector() {
   return (
     <span aria-hidden="true" className="relative flex h-9 shrink-0 items-center justify-center sm:h-auto sm:w-9">
@@ -263,10 +260,6 @@ function PathConnector() {
   );
 }
 
-/**
- * The reporting path. A single row when it fits; from 640px the same row scrolls horizontally with faded edges when the
- * cards would drop below their minimum width; under 640px the cards stack with down connectors.
- */
 function ReportingPath({ nodes, label }: { nodes: PathNode[]; label: string }) {
   return (
     <div
@@ -386,7 +379,6 @@ export function MyHierarchy({
 }: {
   trainerName: string;
   platformName?: string;
-  /** Accepted for compatibility; the reporting path no longer shows an avatar. */
   photoSrc?: string;
 }) {
   const [state, setState] = useState<{ data: MyHierarchyData | null; error: string; loading: boolean }>({
@@ -423,7 +415,6 @@ export function MyHierarchy({
     [active, trainerName, platformName]
   );
 
-  // Changes only when the real path changes, so the entrance animation replays for new data but not for a no-op refresh.
   const pathSignature = nodes.map((node) => `${node.key}:${node.name}`).join("|");
 
   const toolbar = (
@@ -454,7 +445,6 @@ export function MyHierarchy({
     <section aria-label="Organisational hierarchy and teaching assignments" className="min-w-0 space-y-4">
       <style>{MOTION_CSS}</style>
 
-      {/* Section header: the institution selected here scopes both the path and the assignments below */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-semibold leading-6 text-[#142B49]">Organisational hierarchy</h2>

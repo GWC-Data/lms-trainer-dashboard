@@ -106,7 +106,6 @@ const courseVisual = (name: string, index: number): CourseVisualStyle => {
   };
 };
 
-/** Counts up once when real values first arrive; afterwards (filtering, refresh) values update instantly. */
 function useCountUp(target: number, ready: boolean, doneRef: { current: boolean }) {
   const [value, setValue] = useState(target);
   useEffect(() => {
@@ -158,7 +157,6 @@ export function CoursesPage() {
   const [tick, setTick] = useState(0);
   const forceNextFetchRef = useRef(false);
 
-  // Sync URL ?institutionId=... when navigating back from Course Details.
   useEffect(() => {
     if (queryInstitutionId) {
       setInstitutionPick(queryInstitutionId);
@@ -208,8 +206,6 @@ export function CoursesPage() {
         setAllCourses(courseRows);
         setBatches(activeBatches);
 
-        // Fetch module details only for courses taught across >1 institution so per-institution
-        // module counts exclude batch-specific modules from other institutions.
         if (!canReadModules) {
           setModulesByCourse({});
           return;
@@ -265,7 +261,6 @@ export function CoursesPage() {
     };
   }, [canRead, canReadModules, tick]);
 
-  // All eligible institutions populated dynamically from the trainer's assigned batches.
   const institutions = useMemo(
     () =>
       Array.from(
@@ -280,8 +275,6 @@ export function CoursesPage() {
     [batches]
   );
 
-  // "" = All institutions. A saved/typed value that is no longer one of the trainer's institutions falls back to All;
-  // a trainer with a single institution is always scoped to it.
   const institutionFilter = useMemo(() => {
     if (institutions.length === 1) return institutions[0].id;
     return institutionPick && institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
@@ -292,12 +285,10 @@ export function CoursesPage() {
     [institutions, institutionFilter]
   );
 
-  // Persist the pick (including "All" = nothing stored) so navigating to Course Details and back keeps context.
   useEffect(() => {
     if (institutions.length > 0) writeStoredInstitution(institutionFilter);
   }, [institutionFilter, institutions.length]);
 
-  // Scope courses strictly to the selected institution with exact per-institution batch & module counts.
   const scopedCourses = useMemo<Row[]>(() => {
     const batchesByCourse = new Map<string, Set<string>>();
     const institutionsByCourse = new Map<string, Set<string>>();
@@ -337,7 +328,6 @@ export function CoursesPage() {
           ...r,
           batchCount: instBatchIds.size,
           moduleCount: scopedModuleCount,
-          // In "All institutions" a course taught in two institutions lists both, so no row hides where it runs.
           institutionName: institutionFilter
             ? selectedInstitutionName
             : Array.from(institutionsByCourse.get(cId) ?? []).sort((x, y) => x.localeCompare(y)).join(", "),
@@ -389,7 +379,6 @@ export function CoursesPage() {
     [visibleRows, safePage]
   );
 
-  // KPIs reflect all courses/batches for the selected institution.
   const assignedCount = scopedCourses.length;
   const activeCount = useMemo(
     () => scopedCourses.filter((r) => String(r.status ?? "").trim().toUpperCase() === "ACTIVE").length,
@@ -432,11 +421,9 @@ export function CoursesPage() {
     Boolean
   ).length;
 
-  // Skeletons only on the very first load; a refresh keeps the current content on screen.
   const showSkeleton = loading && allCourses.length === 0;
   const animateIntro = !introDone;
 
-  // Columns follow the real content width (sidebar excluded), 1-4 columns of at least ~290px.
   const columns = gridWidth > 0 ? Math.max(1, Math.min(4, Math.floor((gridWidth + 16) / (290 + 16)))) : 1;
   const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
 
@@ -467,7 +454,6 @@ export function CoursesPage() {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-4">
-      {/* 1. Editorial banner: existing image blended into the surface */}
       <section
         aria-label="Courses workspace banner"
         className={`relative flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white sm:h-[132px] sm:flex-row sm:items-center ${styles.bannerEnter}`}
@@ -506,7 +492,6 @@ export function CoursesPage() {
         </div>
       </section>
 
-      {/* 2. KPI cards (scoped to selected institution) */}
       <section aria-label="Course summary metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {kpis.map(({ label, value, Icon }, i) => (
           <div
@@ -534,7 +519,6 @@ export function CoursesPage() {
         ))}
       </section>
 
-      {/* 3. Unified toolbar */}
       <div className="flex flex-col gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
         <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
           <label htmlFor="courses-search" className="sr-only">
@@ -684,7 +668,6 @@ export function CoursesPage() {
         </ResponsiveFilters>
       </div>
 
-      {/* 4. Courses content (measured wrapper drives the column count) */}
       <div ref={gridRef} className="min-w-0">
         {showSkeleton ? (
           viewMode === "grid" ? (
@@ -967,7 +950,6 @@ export function CoursesPage() {
         )}
       </div>
 
-      {/* Pagination */}
       {!error && totalPages > 1 && (
         <div className="flex items-center justify-between rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3 text-xs text-[#64748B]">
           <span className="tabular-nums">

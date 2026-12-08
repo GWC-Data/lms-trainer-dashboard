@@ -37,7 +37,6 @@ export function SessionDetailDialog({
   const [siblings, setSiblings] = useState<CalendarSession[]>([]);
   const [siblingsState, setSiblingsState] = useState<"idle" | "loading" | "error">("idle");
 
-  // Batches that share this session are fetched only when the dialog is opened for a grouped session.
   useEffect(() => {
     setSiblings([]);
     if (!session || session.groupSize <= 1) {

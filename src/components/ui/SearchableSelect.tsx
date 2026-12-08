@@ -11,7 +11,6 @@ export interface SearchableOption {
   label: string;
 }
 
-/** Single-select Popover + Command combobox with type-ahead search. */
 export function SearchableSelect({
   id,
   value,
@@ -35,7 +34,6 @@ export function SearchableSelect({
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
-  /** Extra classes for the trigger button (e.g. a different height). */
   className?: string;
 }) {
   const [open, setOpen] = useState(false);

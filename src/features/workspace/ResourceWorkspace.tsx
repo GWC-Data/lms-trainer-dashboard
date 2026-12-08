@@ -59,20 +59,15 @@ function IconButton({ title, onClick, className, disabled, children }: { title: 
 }
 
 export interface WorkspaceExtras {
-  /** Treat the page as dedicated to one section: never show the Section switcher. */
   lockSection?: boolean;
-  /** Preselect the parent record (e.g. the assessment whose questions are listed). */
   parentId?: string;
-  /** Human-readable parent assessment title for question dialogs. */
   assessmentTitle?: string;
   title?: string;
   subtitle?: string;
   createLabel?: string;
   emptyTitle?: string;
   emptyHint?: string;
-  /** Question paper is locked (the parent quiz is no longer a draft): view only. */
   questionsReadOnly?: boolean;
-  /** Word used for the parent record in the UI, e.g. 'Quiz'. */
   assessmentNoun?: string;
 }
 

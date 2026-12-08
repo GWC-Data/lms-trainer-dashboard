@@ -104,7 +104,6 @@ export function TrainerSidebar() {
 
   const trainerName = [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Trainer";
   const trainerInitials = getInitials(trainerName);
-  /** Desktop icon-rail: collapsed and not the mobile drawer. */
   const railMode = isCollapsed && !isMobileOpen;
   const trainerRole = user?.role || "TRAINER";
   const isProfileActive =
@@ -120,7 +119,6 @@ export function TrainerSidebar() {
     dispatch(setMobileDrawerOpen(false));
   }, [dispatch]);
 
-  // Tablet widths start with the compact icon-only rail; the user can still expand it.
   const tabletCheckedRef = useRef(false);
   useEffect(() => {
     if (tabletCheckedRef.current) return;
@@ -130,7 +128,6 @@ export function TrainerSidebar() {
     }
   }, [dispatch]);
 
-  // The nav scrolls (hidden scrollbar) on short screens: keep the current page's item visible above the footer.
   useEffect(() => {
     asideRef.current
       ?.querySelector<HTMLElement>('nav [aria-current="page"]')
@@ -183,7 +180,6 @@ export function TrainerSidebar() {
 
   return (
     <>
-      {/* Mobile backdrop */}
       {isMobileOpen && (
         <div
           onClick={closeMobile}
@@ -205,7 +201,6 @@ export function TrainerSidebar() {
           isCollapsed ? "md:w-[76px]" : "md:w-[240px]"
         )}
       >
-        {/* Brand Header: on desktop the logo itself is the collapse / expand control */}
         <div
           className={cn(
             "flex h-12 shrink-0 items-center px-4",
@@ -243,7 +238,6 @@ export function TrainerSidebar() {
                   className="group relative hidden h-9 shrink-0 cursor-pointer items-center rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 md:flex"
                 >
                   <BrandLogo collapsed={railMode} height={railMode ? 28 : 26} accent="coral" />
-                  {/* Covers only the brand mark (left-most square), so the wordmark stays and nothing shifts. */}
                   <span
                     aria-hidden="true"
                     className={cn(
@@ -265,7 +259,6 @@ export function TrainerSidebar() {
           )}
         </div>
 
-        {/* Navigation items area */}
         <nav className={cn("min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden px-3 pb-3 pt-1 [&::-webkit-scrollbar]:hidden [scrollbar-width:none]", railMode && "md:space-y-2")}>
           {NAV_SECTIONS.map((section, idx) => (
             <div key={idx} className={cn(railMode && idx > 0 && "md:border-t md:border-[#F1F5F9] md:pt-2")}>
@@ -320,7 +313,6 @@ export function TrainerSidebar() {
           ))}
         </nav>
 
-        {/* Trainer Profile Footer */}
         <div className={cn("shrink-0 px-3 pb-3 pt-2", railMode && "md:px-3")}>
           <div
             className={cn(
@@ -415,7 +407,6 @@ export function TrainerSidebar() {
         </div>
       </aside>
 
-      {/* Log out Confirmation Dialog */}
       <Dialog
         open={showLogoutConfirm}
         onOpenChange={(open) => {
@@ -456,7 +447,6 @@ export function TrainerSidebar() {
               </div>
             </div>
 
-            {/* Active user summary chip */}
             <div className="mt-4 flex items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5">
               <Avatar
                 initials={trainerInitials}
@@ -474,7 +464,6 @@ export function TrainerSidebar() {
               </div>
             </div>
 
-            {/* Optional all-devices session sign-out */}
             <div className="mt-3.5 flex items-start gap-2.5 px-0.5">
               <Checkbox
                 id="logout-all-devices"

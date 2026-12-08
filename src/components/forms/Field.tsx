@@ -2,7 +2,6 @@ import * as React from "react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
-/** Label + control + hint + field-level error, wired with aria-describedby. */
 export function Field({
   id,
   label,

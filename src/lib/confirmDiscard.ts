@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Swal, { type SweetAlertOptions } from "sweetalert2";
 
-/** Shared theme-styled SweetAlert2 modal matching #DE896A, #142B49, #FFFFFF and 8px radius. */
 const THEME_CLASSES = {
   popup: "!rounded-[8px] !border !border-[#E5E7EB] !bg-white !p-5 !shadow-lg",
   title: "!p-0 !text-left !text-[16px] !font-semibold !leading-6 !text-[#142B49]",
@@ -37,7 +36,6 @@ export function fireThemeAlert(options: SweetAlertOptions) {
   });
 }
 
-/** Branded SweetAlert2 confirmation for a destructive action. Resolves true only when the user confirms. */
 export async function confirmDestructiveAction({
   title,
   text,
@@ -68,17 +66,12 @@ export async function confirmDestructiveAction({
   return result.isConfirmed;
 }
 
-/**
- * Branded SweetAlert2 confirmation when leaving a form with unsaved changes.
- * Returns true if the user chooses "Discard changes", false for "Keep editing" or dismiss.
- */
 export async function confirmDiscardChanges(): Promise<boolean> {
   const result = await fireThemeAlert({
     title: "Discard unsaved changes?",
     text: "You have unsaved changes. Leaving this page will discard your progress.",
     customClass: {
       ...THEME_CLASSES,
-      // The destructive action is visually distinct from the safe "Keep editing" default.
       confirmButton: THEME_CLASSES.confirmButton
         .replace("bg-[#DE896A]", "bg-[#DC2626]")
         .replace("hover:bg-[#ce7758]", "hover:bg-[#B91C1C]")
@@ -93,10 +86,6 @@ export async function confirmDiscardChanges(): Promise<boolean> {
   return result.isConfirmed;
 }
 
-/**
- * Intercepts in-app link navigation while `dirtyRef.current` is true and asks via SweetAlert2
- * instead of triggering native browser beforeunload or window.confirm alerts.
- */
 export function useSweetLinkGuard(dirtyRef: { current: boolean }) {
   const router = useRouter();
   const promptingRef = useRef(false);
@@ -133,11 +122,6 @@ export function useSweetLinkGuard(dirtyRef: { current: boolean }) {
   }, [dirtyRef, router]);
 }
 
-/**
- * Browser Back while a form is dirty. A history entry carrying the current Next.js state is pushed when the form
- * first becomes dirty; Back then lands on the same page, the (capture-phase) event is withheld from the router, and
- * SweetAlert2 asks. "Discard" clears the dirty state and goes back for real; "Keep editing" re-arms the guard.
- */
 export function useBackNavigationGuard(dirty: boolean, dirtyRef: { current: boolean }) {
   const armedRef = useRef(false);
   const promptingRef = useRef(false);
@@ -174,7 +158,6 @@ export function useBackNavigationGuard(dirty: boolean, dirtyRef: { current: bool
   }, [dirtyRef]);
 }
 
-/** Native tab-close / refresh / external-navigation prompt (the browser does not allow a custom dialog here). */
 export function useBeforeUnloadGuard(dirtyRef: { current: boolean }) {
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -187,11 +170,6 @@ export function useBeforeUnloadGuard(dirtyRef: { current: boolean }) {
   }, [dirtyRef]);
 }
 
-/**
- * One call for a form page: SweetAlert2 guard for in-app links and browser Back, native prompt for tab close.
- * `setDirty` is referentially stable and safe to pass as the form's `onDirtyChange`.
- * `leave(path)` asks first when dirty, then navigates; `leaveClean(path)` navigates without asking (after saving).
- */
 export function useLeaveGuard() {
   const router = useRouter();
   const dirtyRef = useRef(false);

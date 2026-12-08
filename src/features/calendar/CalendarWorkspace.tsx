@@ -70,7 +70,6 @@ interface Loaded {
   items: CalendarSession[];
 }
 
-/** Trainer scheduling workspace: filters, month/week calendar (70%) and the selected day's agenda (30%). */
 export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const router = useRouter();
   const today = todayYmd();
@@ -94,10 +93,8 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const [tick, setTick] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [workspaceRef, workspaceWidth] = useElementWidth<HTMLDivElement>();
-  // Direction of the last navigation, used only to pick a short CSS transition for the calendar body.
   const [motion, setMotion] = useState<"" | "next" | "prev" | "fade">("");
 
-  // ---- Scope filters (shared, cached by the API layer) ----------------------------------------------------------
   const defaulted = useRef(false);
   const loadFilters = useCallback(() => {
     setFiltersState("loading");
@@ -105,8 +102,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
       .then((res) => {
         setCourses(res.courses);
         setBatches(res.batches);
-        // Every assigned batch is listed (ended and completed ones included, so history stays reachable). When there
-        // is only one institution, and then only one course, select it for the trainer, once.
         if (!defaulted.current) {
           defaulted.current = true;
           const institutions = [...new Set(res.batches.map((b) => b.institutionId).filter(Boolean) as string[])];
@@ -122,7 +117,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   }, []);
   useEffect(loadFilters, [loadFilters]);
 
-  // ---- Visible range -> one request per range, reused while it still covers what is on screen -------------------
   const range = useMemo(() => {
     const first = view === "month" ? startOfWeek(startOfMonth(anchor)) : startOfWeek(anchor);
     const last = view === "month" ? endOfWeek(endOfMonth(anchor)) : endOfWeek(anchor);
@@ -159,10 +153,8 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     setTick((n) => n + 1);
   }, []);
 
-  // A write from another screen (e.g. attendance) can change what is shown here.
   useEffect(() => onDataChanged(refresh, "/attendance"), [refresh]);
 
-  // ---- Filters (client-side: changing them never costs a request) ----------------------------------------------
   const institutionOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const b of batches) if (b.institutionId) seen.set(b.institutionId, cleanDisplayString(b.institutionName || "Institution"));
@@ -237,7 +229,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const dayTotal = inRange.filter((s) => s.sessionDate === selected).length;
   const detail = detailId ? (loaded?.items.find((s) => s.id === detailId) ?? null) : null;
 
-  // ---- Navigation ----------------------------------------------------------------------------------------------
   const step = (dir: 1 | -1) => {
     setMotion(dir === 1 ? "next" : "prev");
     if (view === "month") {
@@ -267,7 +258,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
       ? format(anchor, "MMMM yyyy")
       : `${format(startOfWeek(anchor), "d MMM")} – ${format(endOfWeek(anchor), "d MMM yyyy")}`;
 
-  // Close any open detail dialog before firing SweetAlert2 so Radix clears body pointer-events:none; reopen on "Keep it".
   const runSessionAction = async (
     s: CalendarSession,
     flow: (session: CalendarSession) => Promise<SessionActionOutcome>
@@ -324,9 +314,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
         }
       />
 
-      {/* One workspace: filters, calendar | agenda, legend */}
       <div className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
-        {/* Filters: Institution -> Course -> Batch */}
         <div className="border-b border-[#E5E7EB] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="w-full sm:w-[230px]" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
@@ -383,7 +371,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
           className="grid items-start"
           style={sideBySide ? { gridTemplateColumns: "minmax(0,1fr) clamp(300px,28%,380px)" } : undefined}
         >
-          {/* ---- Calendar ---- */}
           <section aria-label="Calendar" className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E5E7EB] px-4 py-3">
               <div className="flex min-w-0 items-center gap-2">
@@ -508,7 +495,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
             )}
           </section>
 
-          {/* ---- Daily agenda ---- */}
           <section
             aria-label="Daily schedule"
             className={cn("flex min-w-0 flex-col bg-white", sideBySide ? "border-l border-[#E5E7EB]" : "border-t border-[#E5E7EB]")}
@@ -570,7 +556,6 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
           </section>
         </div>
 
-        {/* Legend */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[#E5E7EB] bg-[#FCFCFD] px-4 py-2.5 text-[12.5px] text-[#64748B]">
           {(Object.keys(PHASE_STYLES) as Array<keyof typeof PHASE_STYLES>).map((k) => (
             <span key={k} className="inline-flex items-center gap-1.5">
@@ -713,7 +698,6 @@ function DayCell({
   );
 }
 
-/** Compact chronological agenda entry: time rail, status accent, title, scope and the same actions as before. */
 function AgendaItem({ s, index, onView, onCancel }: { s: CalendarSession; index: number; onView: () => void; onCancel: () => void }) {
   const phase = PHASE_STYLES[s.phase];
   return (

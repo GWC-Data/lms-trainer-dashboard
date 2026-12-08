@@ -45,10 +45,6 @@ export function formatQuestionType(type: unknown): string {
   return QUESTION_TYPE_LABELS[normalized] ?? labelFor(normalized.toLowerCase());
 }
 
-/**
- * Display whole-number marks cleanly (e.g. 1.00 -> 1) while preserving
- * fractional precision (e.g. 1.50 -> 1.5, 0.25 -> 0.25).
- */
 export function formatMarks(value: unknown): string {
   if (value == null || value === '') return '—';
   const parsed = Number(value);

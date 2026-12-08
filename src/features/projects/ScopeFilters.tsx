@@ -4,10 +4,6 @@ import { MapPin } from "lucide-react";
 import { DropdownSelect } from "@/components/ui/Select";
 import { ALL, type useBatchScope } from "./useBatchScope";
 
-/**
- * Institution / Course / Batch filter cells for the Projects toolbars. Renders three grid cells (a fragment), so the
- * parent toolbar grid decides the layout; both tabs use it so the filters behave identically.
- */
 export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope> }) {
   const { institutions, courses, scopedBatches, effectiveInstitution, effectiveCourse, effectiveBatch, state } = scope;
   return (

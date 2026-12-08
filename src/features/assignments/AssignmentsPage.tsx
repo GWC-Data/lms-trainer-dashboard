@@ -33,17 +33,11 @@ const STATUS_OPTIONS = [
 
 const centered = "[&_.ag-header-cell-label]:justify-center";
 
-/**
- * Trainer Assignments: classroom assignments (not online submissions). The list is scoped on the server to the trainer's
- * batches; the filters narrow it by institution / course / batch / status / title before paging.
- */
 export function AssignmentsListPanel({
   embedded = false,
   onBatchChange,
 }: {
-  /** The page header (title, Create button) and tabs are rendered by the parent. */
   embedded?: boolean;
-  /** Reports the selected batch so the parent's Create button can pre-select it. */
   onBatchChange?: (batchId: string) => void;
 } = {}) {
   const router = useRouter();
@@ -65,7 +59,6 @@ export function AssignmentsListPanel({
   const [status, setStatus] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [term, setTerm] = useState("");
-  // Page is tied to the filters it was chosen under, so changing a filter resets it in the same render (no second request).
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [size, setSize] = useState(10);
   const [tick, setTick] = useState(0);
@@ -76,8 +69,6 @@ export function AssignmentsListPanel({
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  // The trainer's authorised batches (GET /batches is scoped to their assignments) feed Institution -> Course -> Batch.
-  // Loading and a failed request are tracked apart from a genuinely empty assignment.
   const [batchesState, setBatchesState] = useState<"loading" | "error" | "ready">("loading");
   const [batchesError, setBatchesError] = useState("");
   const [batchesTick, setBatchesTick] = useState(0);
@@ -110,7 +101,6 @@ export function AssignmentsListPanel({
 
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/assignments"), []);
 
-  // Dependent filters from the trainer's own batches (by id).
   const live = useMemo(() => batches.filter((b) => !isBatchCancelled(b)), [batches]);
   const institutions = useMemo(
     () =>
@@ -120,7 +110,6 @@ export function AssignmentsListPanel({
         .sort((x, y) => x.name.localeCompare(y.name)),
     [live]
   );
-  // "" = All institutions (default with 2+); a single institution is always selected.
   const institutionId =
     institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   const showInstitution = !institutionId && institutions.length > 1;
@@ -152,7 +141,6 @@ export function AssignmentsListPanel({
 
   useEffect(() => {
     if (!canRead) return;
-    // Wait for the batches so the first request already carries the selected institution (no unscoped duplicate).
     if (batchesState === "loading") return;
     if (batchesState === "error") {
       setRows([]);
@@ -407,7 +395,6 @@ export function AssignmentsListPanel({
           ]}
         />
         <DataTable<AssignmentRecord>
-          // Whole-row click opens the detail page; a click on the Evaluated cell lands on its Marks register. Ctrl/Cmd+click opens a new tab.
           onRowClick={(row, event) => {
             const target = event?.target;
             const onEvaluated = target instanceof Element && target.closest('[col-id="evaluated"]') !== null && row.status !== "DRAFT";

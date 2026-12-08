@@ -8,13 +8,10 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/utils";
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
-/** Documents open at 100%. This is the CSS zoom only: canvas resolution is scaled separately by devicePixelRatio. */
 export const DEFAULT_ZOOM = 1;
-/** Below this container width (phones) the page is fitted to the width instead, but never above DEFAULT_ZOOM. */
 const PHONE_WIDTH = 768;
 const PAGE_GAP = 12;
 const GUTTER = 24;
-/** Pages within this distance of the viewport keep a rendered canvas; others are released. */
 const RENDER_MARGIN = "1200px 0px";
 const MAX_CANVAS_PIXELS = 16_000_000;
 
@@ -53,7 +50,6 @@ function PdfPage({
       ([entry]) => setNear(entry.isIntersecting),
       { rootMargin: RENDER_MARGIN }
     );
-    // Thin "reading line" near the upper-middle of the viewport decides the current page.
     const activeObserver = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) onActive(pageNumber);
@@ -73,7 +69,6 @@ function PdfPage({
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (!near) {
-      // Release bitmap memory for pages far from the viewport.
       canvas.width = 0;
       canvas.height = 0;
       return;
@@ -105,7 +100,6 @@ function PdfPage({
       cancelled = true;
       task?.cancel();
     };
-    // size intentionally excluded: it only corrects placeholder dimensions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [near, doc, pageNumber, scale]);
 
@@ -121,15 +115,11 @@ function PdfPage({
   );
 }
 
-/**
- * In-layout PDF reader (pdf.js). Pages are normal-flow elements, so the surrounding page scrolls
- * naturally through the whole document; only pages near the viewport hold a rendered canvas.
- */
 export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState("");
   const [baseSize, setBaseSize] = useState<PageSize | null>(null);
-  const [zoom, setZoom] = useState<number | null>(null); // null = the default zoom (100%, fit-to-width capped at 100% on phones)
+  const [zoom, setZoom] = useState<number | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [current, setCurrent] = useState(1);
   const [draft, setDraft] = useState("1");

@@ -152,7 +152,6 @@ export default function AttendancePage() {
   const [countsFailed, setCountsFailed] = useState(false);
   const [countsTick, setCountsTick] = useState(0);
 
-  // Class sessions tab state
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sessionSearch, setSessionSearch] = useState("");
@@ -160,7 +159,6 @@ export default function AttendancePage() {
   const [sessionBatchFilter, setSessionBatchFilter] = useState("");
   const [sessionStatusFilter, setSessionStatusFilter] = useState("");
 
-  // Attendance records tab state
   const [rPage, setRPage] = useState(1);
   const [rSize, setRSize] = useState(10);
   const [search, setSearch] = useState("");
@@ -234,7 +232,6 @@ export default function AttendancePage() {
         return;
       }
 
-      // Matches trainerDashboard calculation: (PRESENT + LATE) / non-EXCUSED marked records.
       const denominator = markedRecords - excusedCount;
       const attendanceRate =
         denominator > 0 ? Math.round(((presentCount + lateCount) / denominator) * 100) : null;

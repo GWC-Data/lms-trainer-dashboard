@@ -1,6 +1,5 @@
 import { apiClient } from "./apiClient";
 
-/** One quiz attempt in the cross-quiz Submissions list (GET /assessment-submissions). */
 export interface QuizSubmissionRow {
   id: string;
   assessmentId: string;
@@ -38,7 +37,6 @@ export interface QuizSubmissionQuery {
   includeSummary?: boolean;
 }
 
-/** Submitted quiz attempts across the trainer's batches; the server applies the batch scope before paging. */
 export async function listQuizSubmissions(query: QuizSubmissionQuery, signal?: AbortSignal) {
   const response = await apiClient.get<{
     data: QuizSubmissionRow[];
@@ -68,7 +66,6 @@ export async function listQuizSubmissions(query: QuizSubmissionQuery, signal?: A
   };
 }
 
-/** One trainee's mark (or pending slot) on one assignment (GET /assignment-marks). */
 export interface AssignmentMarkRow {
   assignmentId: string;
   assignmentTitle: string;
@@ -87,7 +84,6 @@ export interface AssignmentMarkRow {
   remarks: string | null;
   status: "EVALUATED" | "PENDING";
   evaluatedAt: string | null;
-  /** The evaluation version to send back as expectedVersion when saving (0 = not evaluated yet). */
   version?: number;
 }
 

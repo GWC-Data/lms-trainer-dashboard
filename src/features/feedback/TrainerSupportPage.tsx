@@ -4,7 +4,6 @@ import React from "react";
 import { ShieldCheck } from "lucide-react";
 import FeedbackReceivedPage from "./FeedbackReceivedPage";
 
-/** Trainer feedback: anonymous learner ratings and feedback for completed course deliveries. */
 const TrainerSupportPage: React.FC = () => {
   return (
     <div className="form-enter flex min-w-0 flex-col gap-4">

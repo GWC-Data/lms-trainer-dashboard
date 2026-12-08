@@ -13,17 +13,11 @@ const isOverflowing = (root: HTMLElement): boolean => {
   return false;
 };
 
-/**
- * Single tooltip mechanism for truncated table-cell content.
- * Uses the shared shadcn/Radix Tooltip and only opens when the cell content actually overflows,
- * so native `title` attributes and AG Grid's built-in tooltips are not needed (and must not be combined with it).
- */
 export function OverflowTooltip({
   text,
   className,
   children,
 }: {
-  /** Full value to display; falls back to the rendered text of the cell. */
   text?: string;
   className?: string;
   children: React.ReactNode;
@@ -54,8 +48,6 @@ export function OverflowTooltip({
   React.useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
-    // Also close when the user starts interacting elsewhere (e.g. opens a filter dropdown), so a
-    // stale hover tooltip never sits on top of an open menu.
     window.addEventListener("scroll", close, true);
     window.addEventListener("pointerdown", close, true);
     window.addEventListener("keydown", close, true);

@@ -1,20 +1,6 @@
 import { apiClient } from "@/services/api/apiClient";
 import { emitDataChanged } from "@/lib/dataEvents";
 
-/**
- * Classroom assignments (backend: modules/assignments, migration 0032). Trainees submit nothing: the trainer records the
- * marks. Everything is scoped to one authorised batch on the server.
- *
- *   GET  /assignments                              list (+ meta.summary KPIs)
- *   POST /assignments  (multipart, optional file)  create for one batch
- *   PUT  /assignments/:id (multipart)              edit / publish / close
- *   GET  /assignments/:id/marks                    complete roster with evaluations
- *   PUT  /assignments/:id/marks                    save marks (manual and Excel confirm share this)
- *   GET  /assignments/:id/marks/template           .xlsx template
- *   POST /assignments/:id/marks/preview            validate a completed template (writes nothing)
- *   GET  /reports/batches/:batchId/assignments[/export]
- */
-
 export type AssignmentStatus = "DRAFT" | "PUBLISHED" | "CLOSED";
 
 export interface AssignmentRecord {
@@ -28,7 +14,6 @@ export interface AssignmentRecord {
   batchId: string;
   batchName: string;
   batchCode: string;
-  /** Effective lifecycle status of the batch (ACTIVE, PLANNED, ENDED, COMPLETED, CANCELLED). */
   batchStatus?: string;
   courseId: string;
   courseName: string;
@@ -88,7 +73,6 @@ export interface AssignmentFormValues {
   title: string;
   description: string;
   maxMarks: string;
-  /** Local date-time (YYYY-MM-DDTHH:mm) or "". */
   scheduledStart: string;
   scheduledEnd: string;
   status: AssignmentStatus;
@@ -109,7 +93,6 @@ function toFormData(values: Partial<AssignmentFormValues>, file: File | null, in
   return form;
 }
 
-/** Upload progress (0-100) reporter for the multipart requests below. */
 const progressHandler = (onProgress?: (percent: number) => void) =>
   onProgress
     ? (event: { loaded: number; total?: number }) => {
@@ -256,10 +239,6 @@ export async function previewMarks(id: string, file: File): Promise<MarksPreview
   });
   return response.data.data;
 }
-
-// ---------------------------------------------------------------------------
-// Assignment report
-// ---------------------------------------------------------------------------
 
 export type AssignmentState = "EVALUATED" | "PENDING";
 

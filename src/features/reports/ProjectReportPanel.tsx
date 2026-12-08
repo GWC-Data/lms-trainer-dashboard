@@ -62,7 +62,6 @@ function Chip({ status, children }: { status: ProjectCellStatus; children?: Reac
   );
 }
 
-/** One trainee x project cell: the mark when graded, otherwise the submission chip with its date. */
 function Cell({ cell, onOpen }: { cell: ProjectReportCell; onOpen: (submissionId: string) => void }) {
   if (cell.status === "PENDING" || !cell.submissionId) return <Chip status="PENDING" />;
   const label =
@@ -104,7 +103,6 @@ export function ProjectReportPanel({
   batchesError?: string;
   onRetryBatches?: () => void;
   refreshKey: number;
-  /** Opens the existing project viewer for a submission. */
   onOpenSubmission: (submissionId: string) => void;
 }) {
   const [institutionId, setInstitutionId] = useState("");
@@ -119,7 +117,6 @@ export function ProjectReportPanel({
   const [tick, setTick] = useState(0);
   const [restored, setRestored] = useState(false);
 
-  // Filters survive a visit to the project viewer (same mechanism as the Quiz tab).
   useEffect(() => {
     if (shouldRestoreReports()) {
       const saved = readJson<{ institutionId?: string; courseId?: string; batchId?: string; assignmentId?: string; status?: string; search?: string }>(PANEL_STATE_KEY);

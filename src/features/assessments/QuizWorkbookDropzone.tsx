@@ -12,16 +12,12 @@ interface QuizWorkbookDropzoneProps {
   file: File | null;
   disabled?: boolean;
   error?: string;
-  /** Compact summary appended beside file size (e.g. "7 questions · 7 marks"). */
   summaryMeta?: string;
   onFileSelected: (file: File) => void;
   onError: (message: string) => void;
   onRemove: () => void;
 }
 
-/**
- * Compact .xlsx workbook upload control for Step 2 of the Create Quiz flow.
- */
 export function QuizWorkbookDropzone({
   file,
   disabled = false,

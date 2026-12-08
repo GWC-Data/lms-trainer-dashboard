@@ -24,7 +24,6 @@ export function ReportKpiStrip({
 }) {
   if (!loading && items.length === 0) return null;
 
-  // Compact two-column grid on phones (an odd last card spans the row), natural columns from 640px.
   const colsClass =
     items.length === 5
       ? "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 [&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:last-child:nth-child(odd)]:col-span-1"

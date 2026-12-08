@@ -1,7 +1,3 @@
-/**
- * Reports page state that survives a visit to the dedicated Quiz review page (sessionStorage, this tab only).
- * The flag is set when the user comes back from a review, so a fresh visit to Reports starts clean.
- */
 export const REPORTS_RESTORE_FLAG = "trainer.reports.restore";
 export const REPORTS_STATE_KEY = "trainer.reports.state";
 export const REPORTS_QUIZ_TABLE_KEY = "trainer.reports.quizTable";
@@ -31,7 +27,6 @@ export const shouldRestoreReports = (): boolean => {
   }
 };
 
-/** Cleared shortly after mount (not immediately) so React strict-mode double effects can both restore. */
 export const scheduleRestoreFlagClear = (): void => {
   window.setTimeout(() => {
     try {

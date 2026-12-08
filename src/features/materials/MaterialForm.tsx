@@ -56,7 +56,6 @@ interface Values {
 
 type Errors = Partial<Record<keyof Values | "institutionIds" | "batchId" | "file" | "form", string>>;
 
-/** Matches backend `DOCUMENT_MIME_TYPES` & `EXTENSION_MIME_MAP` in `src/middleware/uploadConfig.ts`. */
 const ACCEPTED_MIME_TO_EXT: Record<string, string[]> = {
   "application/pdf": [".pdf"],
   "application/msword": [".doc"],
@@ -122,27 +121,16 @@ export interface MaterialLockedContext {
   courseModuleId: string;
   moduleTitle: string;
   moduleSequence?: number;
-  /** A customised copy belongs to one batch: when given, the material can only be added to that batch. */
   batchId?: string;
 }
 
 export interface MaterialFormProps {
-  /** Existing material when editing; omit (or null) to create a new one. */
   row?: Row | null;
-  /** Cancel pressed (or an in-flight upload aborted). The parent decides where to go. */
   onCancel: () => void;
-  /** A create or save succeeded. `material` is the created record (undefined after an edit). */
   onSaved: (material?: Row) => void;
-  /** Must be referentially stable. Reports whether unsaved changes exist. */
   onDirtyChange?: (dirty: boolean) => void;
-  /**
-   * When given, Cancel and the submit button render into this element (e.g. the page header) instead of an inline
-   * bar under the form. The buttons are tied to the form through the `form` attribute.
-   */
   actionsContainer?: HTMLElement | null;
-  /** Optional initial institution hint; never restricts eligible institutions. */
   institutionId?: string;
-  /** Locks Course and Module when used from Module Details while keeping Institution/Batch scoped. */
   lockedContext?: MaterialLockedContext;
 }
 
@@ -177,10 +165,6 @@ const initialValues = (row: Row | null, lockedContext: MaterialLockedContext | u
         courseModuleId: lockedContext?.courseModuleId ?? "",
       };
 
-/**
- * Page-level Add / Edit learning material form using a 55:45 layout, simplified Resource details,
- * and cascading Course -> Institutions -> Batches -> Module academic scope.
- */
 export default function MaterialForm({
   row = null,
   onCancel,
@@ -211,7 +195,6 @@ export default function MaterialForm({
   const [optionsError, setOptionsError] = useState("");
   const [optionsTick, setOptionsTick] = useState(0);
 
-  // Load all active assigned batches across institutions; never filtered by the URL institutionId param.
   useEffect(() => {
     let cancelled = false;
     setLoadingOptions(true);
@@ -242,7 +225,6 @@ export default function MaterialForm({
     };
   }, [editing, lockedContext?.courseId, lockedContext?.batchId, optionsTick]);
 
-  // Courses the trainer teaches, keyed strictly by courseId.
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const batch of batches) {
@@ -259,7 +241,6 @@ export default function MaterialForm({
     return courseOptions.some((c) => c.id === values.courseId) ? values.courseId : "";
   }, [lockedContext, editing, courseOptions, values.courseId]);
 
-  // All institutions & batches where the trainer is assigned to the selected course.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
@@ -268,7 +249,6 @@ export default function MaterialForm({
       const instId = String(b.institutionId ?? "");
       const batchId = String(b.id ?? "");
       if (!instId || !batchId) continue;
-      // Edit: the material's own batch is its current assignment (shown separately); only OTHER batches can be added.
       if (editing && batchId === String(row?.batchId ?? "")) continue;
       let group = map.get(instId);
       if (!group) {
@@ -289,7 +269,6 @@ export default function MaterialForm({
   const [sharedModuleId, setSharedModuleId] = useState("");
   const [batchModuleIds, setBatchModuleIds] = useState<Record<string, string>>({});
 
-  // Pre-seed initial institution from query param if present without restricting multi-institution choice.
   useEffect(() => {
     if (editing || institutionPresetRef.current || !institutionId || courseInstitutions.length <= 1) return;
     if (!courseInstitutions.some((i) => i.id === institutionId)) return;
@@ -297,7 +276,6 @@ export default function MaterialForm({
     setSelectedInstitutionIds((prev) => (prev.length > 0 ? prev : [institutionId]));
   }, [editing, institutionId, courseInstitutions]);
 
-  // Auto-select the institution when only one is available for the selected course.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -314,13 +292,11 @@ export default function MaterialForm({
     [visibleInstitutions]
   );
 
-  // Only batches within the selected institutions that have not been added yet are targeted.
   const targetIds = useMemo(
     () => selectedIds.filter((id) => visibleBatchIds.includes(id) && !added.includes(id)),
     [selectedIds, visibleBatchIds, added]
   );
 
-  // Auto-select sole eligible batch when the course only has one batch total.
   useEffect(() => {
     const allIds = courseInstitutions.flatMap((i) => i.batches.map((b) => b.id));
     if (editing || allIds.length !== 1) return;
@@ -328,7 +304,6 @@ export default function MaterialForm({
     setSelectedIds((prev) => (prev.length > 0 || added.includes(only) ? prev : [only]));
   }, [editing, courseInstitutions, added]);
 
-  // Fetch modules per selected batch (shared modules + each batch's own modules).
   const [modulesByBatch, setModulesByBatch] = useState<Record<string, Row[]>>({});
   const [loadingModules, setLoadingModules] = useState(false);
   const editBatchKey = String(row?.batchId ?? "");
@@ -431,8 +406,6 @@ export default function MaterialForm({
     targetIds.length,
   ]);
 
-  // Dirty means "differs from what the form shows untouched": a locked or single course, a sole institution and a
-  // sole batch are defaults, and putting any field back to its default makes the form clean again.
   const allCourseBatchIds = useMemo(() => courseInstitutions.flatMap((i) => i.batches.map((b) => b.id)), [courseInstitutions]);
   const defaultCourse = lockedContext?.courseId ?? (courseOptions.length === 1 ? courseOptions[0].id : "");
   const defaultInstitutions =
@@ -657,7 +630,6 @@ export default function MaterialForm({
           ...(trimmedUrl ? { externalUrl: trimmedUrl } : {}),
           ...(trimmedDesc ? { description: trimmedDesc } : {}),
           ...(values.courseModuleId ? { courseModuleId: values.courseModuleId } : {}),
-          // New assignments are saved in the same transaction as the edit; existing ones are never removed here.
           ...(targetIds.length > 0 ? { addBatchIds: targetIds } : {}),
         });
         onDirtyChange?.(false);
@@ -670,7 +642,6 @@ export default function MaterialForm({
         return;
       }
 
-      // Automatically determine backend material type from Resource source.
       const resolvedType = values.source === "UPLOAD" ? "DOCUMENT" : "LINK";
 
       setFailures({});
@@ -786,7 +757,6 @@ export default function MaterialForm({
     </>
   );
 
-  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
   const fieldText = "text-[14px]";
 
   const linkField = (label: string, optionalLink: boolean, bare = false) => (
@@ -824,7 +794,6 @@ export default function MaterialForm({
     }));
   };
 
-  // Radiogroup keyboard model: arrows move the selection (and focus) between the two options.
   const onSourceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
     if (!keys.includes(event.key)) return;
@@ -1173,7 +1142,6 @@ export default function MaterialForm({
           scopePanels
         ) : null}
 
-        {/* Module: one grouped dropdown for a single batch; shared module + optional overrides for several */}
         {lockedContext ? (
           <ModuleChoice
             loading={false}
@@ -1288,7 +1256,6 @@ export default function MaterialForm({
           </div>
         )}
 
-        {/* One compact workspace for Add and Edit: details, academic scope, resource. */}
         <div className="flex min-w-0 flex-col gap-4">
           {detailsCard}
           <FormCard

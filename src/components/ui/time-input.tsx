@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** "HH:MM" (24h, what the backend stores) to "10:00 AM". */
 export const formatTime12 = (value?: string | null): string => {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(value ?? ""));
   if (!match) return "";
@@ -17,7 +16,7 @@ export const formatTime12 = (value?: string | null): string => {
 
 export interface TimeInputProps {
   id?: string;
-  value: string; // "HH:MM" 24h or ""
+  value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   invalid?: boolean;
@@ -25,9 +24,7 @@ export interface TimeInputProps {
   label: string;
   placeholder?: string;
   clearable?: boolean;
-  /** Extra classes for the field (e.g. a different height). */
   className?: string;
-  /** Where the clock icon sits; the default is the left edge. */
   iconPosition?: "left" | "right";
 }
 
@@ -37,11 +34,6 @@ const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const BASE_MINUTES = Array.from({ length: 12 }, (_, i) => pad(i * 5));
 const MERIDIEMS = ["AM", "PM"] as const;
 
-/**
- * Single outlined time field showing "09 : 00 AM". Hour, minute and AM/PM are separate segments; each opens its own
- * compact list directly below it (shadcn Popover: click-outside and Escape dismiss, keyboard navigable).
- * Emits and consumes 24-hour "HH:MM" strings, so Attendance and Assignments keep their wire format.
- */
 export function TimeInput({
   id,
   value,
@@ -63,7 +55,6 @@ export function TimeInput({
   const meridiem: "AM" | "PM" | "" = h24 === null ? "" : h24 >= 12 ? "PM" : "AM";
   const hour12 = h24 === null ? "" : String(h24 % 12 === 0 ? 12 : h24 % 12);
 
-  // Every 5 minutes, plus the stored minute when it is not on that grid (minute precision is never lost).
   const minuteOptions = React.useMemo(
     () => (minute && !BASE_MINUTES.includes(minute) ? [...BASE_MINUTES, minute].sort() : BASE_MINUTES),
     [minute]
@@ -82,7 +73,6 @@ export function TimeInput({
   const optionsOf = (seg: Segment): readonly string[] => (seg === "hour" ? HOURS_12 : seg === "minute" ? minuteOptions : MERIDIEMS);
   const currentOf = (seg: Segment) => (seg === "hour" ? hour12 : seg === "minute" ? minute : meridiem);
 
-  // ArrowUp / ArrowDown on a closed segment steps its value without opening the list.
   const step = (seg: Segment, dir: 1 | -1) => {
     const options = optionsOf(seg);
     const at = options.indexOf(currentOf(seg));
@@ -134,7 +124,6 @@ export function TimeInput({
           sideOffset={4}
           collisionPadding={8}
           data-select-portal="true"
-          // Focus lands on the selected option so the list can be driven from the keyboard.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             const list = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[role="listbox"]');
@@ -217,7 +206,6 @@ export function TimeInput({
           {segmentButton("meridiem", meridiem || "--")}
         </>
       ) : (
-        // Nothing chosen yet: a single placeholder that opens the hour list (a first pick defaults to :00 AM).
         <>
           {segmentButton("hour", empty, id)}
           <span className="ml-auto" />

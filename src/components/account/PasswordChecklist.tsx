@@ -5,23 +5,16 @@ import { Check, Eye, EyeOff, X } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
 
-/** Backend limit (`Field.password()`): at most 128 characters, so the inputs stop there. */
 export const PASSWORD_MAX = 128;
 
 export interface PasswordRule {
   label: string;
   test: (next: string, current: string) => boolean;
-  /** Rules that describe the new password itself drive the 4-segment strength bar. */
   strength: boolean;
-  /** Optional: true when the typed values actively break the rule (shown in red with `violationLabel`, not as a grey dot). */
   violated?: (next: string, current: string) => boolean;
   violationLabel?: string;
 }
 
-/**
- * Mirror of the server's `Field.password()` (backend `src/core/validate.ts`, `Field.password`): 8-128 characters, a lowercase
- * letter, an uppercase letter and a digit. POST /auth/change-password, /auth/reset-password and /auth/accept-invite all use it.
- */
 export const PASSWORD_RULES: PasswordRule[] = [
   { label: "At least 8 characters", test: (v) => v.length >= 8 && v.length <= PASSWORD_MAX, strength: true },
   { label: "One uppercase letter", test: (v) => /[A-Z]/.test(v), strength: true },
@@ -29,7 +22,6 @@ export const PASSWORD_RULES: PasswordRule[] = [
   { label: "One numeric digit", test: (v) => /\d/.test(v), strength: true },
 ];
 
-/** change-password only: the service rejects a new password equal to the current one. */
 export const DIFFERENT_FROM_CURRENT_RULE: PasswordRule = {
   label: "Different from current password",
   test: (v, current) => v.length > 0 && current.length > 0 && v !== current,
@@ -40,7 +32,6 @@ export const DIFFERENT_FROM_CURRENT_RULE: PasswordRule = {
 
 const STRENGTH_COLOURS = ["bg-[#E5E7EB]", "bg-[#EF4444]", "bg-[#F59E0B]", "bg-[#84CC16]", "bg-[#22C55E]"];
 
-/** Evaluates every rule; `allMet` is what gates the submit button. */
 export function evaluatePasswordRules(rules: PasswordRule[], next: string, current = "") {
   const results = rules.map((rule) => rule.test(next, current));
   const metCount = results.filter(Boolean).length;
@@ -48,7 +39,6 @@ export function evaluatePasswordRules(rules: PasswordRule[], next: string, curre
   return { results, metCount, strengthCount, allMet: metCount === rules.length };
 }
 
-/** First unmet complexity rule as a sentence (the same wording the server would answer with), or null. */
 export const validatePassword = (password: string): string | null => {
   if (password.length < 8) return "Password must be at least 8 characters long.";
   if (password.length > PASSWORD_MAX) return `Password must be ${PASSWORD_MAX} characters or fewer.`;
@@ -111,7 +101,6 @@ export function PasswordInput({
   );
 }
 
-/** Live "Password requirements" block: met counter, 4-segment strength bar and the tick list. */
 export function PasswordRequirements({
   id,
   rules,
@@ -120,13 +109,11 @@ export function PasswordRequirements({
   className,
   compact = false,
 }: {
-  /** Prefix for the element ids; the list is `${id}-rules` so the input can reference it with aria-describedby. */
   id: string;
   rules: PasswordRule[];
   password: string;
   current?: string;
   className?: string;
-  /** Tighter spacing for cards that must fit one screen (the signed-out pages). */
   compact?: boolean;
 }) {
   const { results, metCount, strengthCount } = evaluatePasswordRules(rules, password, current);
@@ -185,7 +172,6 @@ export function PasswordRequirements({
   );
 }
 
-/** "Passwords match" / "Passwords do not match" line under the confirm field (hidden while it is empty). */
 export function PasswordMatchStatus({ id, password, confirm }: { id: string; password: string; confirm: string }) {
   const matches = confirm.length > 0 && confirm === password;
   return (

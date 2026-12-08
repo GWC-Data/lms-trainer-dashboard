@@ -1,14 +1,5 @@
 import { apiClient } from "@/services/api/apiClient";
 
-/**
- * Trainee questions addressed to the signed-in trainer (backend_lms/src/modules/questions).
- *  GET   /trainer/questions?page&limit&status  threads addressed to the caller
- *  GET   /trainer/questions/:id                thread with messages (the question first, then replies, oldest first)
- *  POST  /trainer/questions/:id/replies        { message, clientRequestId } -> thread (status becomes ANSWERED)
- *  PATCH /trainer/questions/:id/status         { status: "RESOLVED" } -> thread
- * The server pins every statement to trainer_id = the caller and lets a trainer reply only while still assigned to the
- * batch. Until the questions migration is applied the routes answer 503 QUESTIONS_NOT_AVAILABLE ({ available: false }).
- */
 export type QuestionStatus = "OPEN" | "ANSWERED" | "RESOLVED";
 export const STATUS_LABEL: Record<QuestionStatus, string> = { OPEN: "Pending", ANSWERED: "Answered", RESOLVED: "Resolved" };
 export const REPLY_MAX = 4000;
@@ -112,7 +103,6 @@ export async function resolveQuestion(id: string): Promise<TrainerQuestionThread
   return toThread((await apiClient.patch(`/trainer/questions/${encodeURIComponent(id)}/status`, { status: "RESOLVED" })).data);
 }
 
-/** A v4 id for idempotent replies (crypto.randomUUID needs a secure context, so fall back to getRandomValues). */
 export const newRequestId = (): string => {
   const c = globalThis.crypto;
   if (c && typeof c.randomUUID === "function") return c.randomUUID();

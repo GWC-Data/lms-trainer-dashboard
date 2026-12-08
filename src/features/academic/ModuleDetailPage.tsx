@@ -40,16 +40,10 @@ import styles from "./ModuleDetailPage.module.css";
 
 export { MaterialViewer, formatSize, kindOf };
 
-/**
- * Trainer module workspace: one container with the module contents on the left and the selected content (overview or
- * a learning material, read inline) on the right. The page itself scrolls; nothing here has a fixed height.
- */
-
 const OVERVIEW = "overview";
 const LIST_PATH = "/trainer/content/modules";
 
 function BackLink() {
-  // Opened from the course page (?from=/trainer/courses/<id>)? Go back there; otherwise the modules list.
   const from = safeFromPath(useSearchParams().get("from"));
   const label = from?.startsWith("/trainer/courses/") ? "Back to Course" : "Back to Modules";
   return (
@@ -107,7 +101,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
         setModule(row);
         try {
           const list = await listModuleMaterials(moduleId);
-          // Shared materials the trainer removed for this batch, kept for the "Hidden for this batch" Restore list.
           const hidden = row.isCustom
             ? await listAll("/materials", { moduleId, status: "ACTIVE", includeHidden: "true" }).catch(() => [])
             : [];
@@ -324,7 +317,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
       )}
 
       {active ? (
-        /* A selected material is read inline; "Back to module" returns to the overview below. */
         <div className={`${styles.panelFade} min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white`}>
           <MaterialViewer
             key={String(active.id)}
@@ -339,7 +331,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
         </div>
       ) : (
         <>
-          {/* Module information strip */}
           <section aria-label="Module information" className="min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white">
             <dl className="grid grid-cols-2 min-[900px]:grid-cols-4">
               {stats.map(({ label, value, note, icon: Icon }, index) => (

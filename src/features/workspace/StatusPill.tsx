@@ -29,7 +29,6 @@ const TONES: Record<string, string> = {
   FLAGGED: 'bg-red-50 text-red-700 ring-red-600/20',
 };
 
-/** Coloured pill for a status value. Unknown values fall back to neutral grey. */
 export function StatusPill({ value }: { value: unknown }) {
   const text = String(value ?? '').trim();
   if (!text) return <span className="text-slate-400">—</span>;

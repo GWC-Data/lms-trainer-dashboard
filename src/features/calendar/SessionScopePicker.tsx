@@ -10,7 +10,6 @@ import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainer
 import { batchEligibility } from "./calendarUi";
 
 export interface ScopeValue {
-  /** Selected institutions (empty = every institution). */
   institutionIds: string[];
   courseId: string;
   batchIds: string[];
@@ -20,7 +19,6 @@ export const institutionKey = (b: BatchFilterItem) => b.institutionId || b.insti
 const batchLabel = (b: BatchFilterItem) => cleanDisplayString(b.batchName || b.name || "Batch");
 const institutionLabel = (b: BatchFilterItem) => cleanDisplayString(b.institutionName || "Institution");
 
-/** Default selection: a lone institution, and then a lone course, are chosen for the trainer. */
 export const defaultScope = (batches: BatchFilterItem[]): ScopeValue => {
   const institutions = [...new Set(batches.map(institutionKey).filter(Boolean))];
   const institutionIds = institutions.length === 1 ? institutions : [];
@@ -29,11 +27,6 @@ export const defaultScope = (batches: BatchFilterItem[]): ScopeValue => {
   return { institutionIds, courseId: courses.length === 1 ? courses[0] : "", batchIds: [] };
 };
 
-/**
- * Academic scope: Institutions (multi) -> Course (single) -> Batches (multi, grouped by institution).
- * Every batch assigned to the trainer is listed; those that can't take a session on the chosen date are disabled with
- * the reason, so the lists are never mysteriously empty. The backend re-checks eligibility on submit.
- */
 export function SessionScopePicker({
   courses,
   batches,

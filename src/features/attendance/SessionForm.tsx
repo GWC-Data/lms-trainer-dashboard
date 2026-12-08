@@ -60,12 +60,6 @@ const formatDuration = (startHHMM: string, endHHMM: string): string | null => {
   return `${mins} ${mins === 1 ? "min" : "mins"}`;
 };
 
-/**
- * Create / edit a class session: POST /attendance/sessions {batchId, sessionDate YYYY-MM-DD, startTime HH:MM,
- * endTime? HH:MM, topic? 1-300} and PUT /attendance/sessions/:id {endTime, topic, status OPEN|CLOSED}.
- * Times are stored exactly as entered (no timezone conversion): the session belongs to a calendar day and a
- * wall-clock time at the institution.
- */
 export default function SessionForm({
   row,
   open,
@@ -221,7 +215,6 @@ export default function SessionForm({
         )}
       >
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {/* Header */}
           <DialogHeader className="shrink-0 border-b border-[#E5E7EB] bg-white px-4 py-3.5 pr-12 sm:px-5 sm:py-4">
             <div className="flex items-start gap-2.5">
               <span
@@ -243,7 +236,6 @@ export default function SessionForm({
             </div>
           </DialogHeader>
 
-          {/* Body (scrolls only when viewport height constrains content) */}
           <DialogBody className="min-h-0 flex-1 space-y-3.5 px-4 py-3.5 sm:px-5 sm:py-4">
             {errors.form && (
               <p
@@ -262,7 +254,6 @@ export default function SessionForm({
               </p>
             )}
 
-            {/* Section 1: Session details */}
             <fieldset className="space-y-3">
               <legend className="text-[15.5px] font-semibold leading-[20px] tracking-tight text-[#142B49]">
                 Session details
@@ -340,7 +331,6 @@ export default function SessionForm({
               </Field>
             </fieldset>
 
-            {/* Section 2: Schedule */}
             <div className="border-t border-[#F1F5F9]" />
             <fieldset className="space-y-3">
               <legend className="text-[15.5px] font-semibold leading-[20px] tracking-tight text-[#142B49]">
@@ -435,7 +425,6 @@ export default function SessionForm({
               )}
             </fieldset>
 
-            {/* Edit-only Session Status */}
             {editing && (
               <>
                 <div className="border-t border-[#F1F5F9]" />
@@ -469,7 +458,6 @@ export default function SessionForm({
             )}
           </DialogBody>
 
-          {/* Footer */}
           <DialogFooter className="shrink-0 border-t border-[#E5E7EB] bg-white px-4 py-3 sm:px-5 sm:py-3.5">
             <Button
               type="button"

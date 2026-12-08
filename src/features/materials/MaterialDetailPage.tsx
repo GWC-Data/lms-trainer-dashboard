@@ -27,11 +27,6 @@ import { getModule } from "@/services/api/moduleViewerApi";
 import { useAppSelector } from "@/store/hooks";
 import styles from "./MaterialViewer.module.css";
 
-/**
- * Learning material workspace (/trainer/content/documents/[materialId]).
- * Prioritises the inline document reader while keeping material metadata compact and structured.
- * Reuses GET /materials/:id, GET /modules/:id, and the shared MaterialViewer component.
- */
 export default function MaterialDetailPage({ materialId }: { materialId: string }) {
   const router = useRouter();
   const authUser = useAppSelector((state) => state.auth.user);
@@ -85,7 +80,6 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
     };
   }, [materialId, tick]);
 
-  // Filters on the Materials page are restored when returning (flag read there).
   const back = (
     <Link
       href="/trainer/content/documents"
@@ -189,7 +183,6 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
 
   return (
     <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-2.5 pb-2 lg:pb-0")}>
-      {/* Compact Page Header */}
       <div className="flex shrink-0 flex-col gap-1.5">
         {back}
 
@@ -291,7 +284,6 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
         </header>
       </div>
 
-      {/* Compact Structured Metadata Strip */}
       {info.length > 0 && (
         <dl className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-1.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-8 lg:gap-y-1.5">
           {info.map(({ label, value, wide }) => (
@@ -314,7 +306,6 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
         </dl>
       )}
 
-      {/* Full-Remaining-Height Document Reading Workspace */}
       <section
         aria-label={rawTitle}
         className="flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white"

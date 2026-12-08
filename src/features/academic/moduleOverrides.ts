@@ -1,16 +1,9 @@
 import { mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 
-/**
- * Module overrides ("copy on edit"). A SHARED module (no batch) is the admin's curriculum. A trainer never edits it:
- * the change is copied per batch (POST /modules/:id/customize), or the module is hidden for chosen batches
- * (/hide), and either can be undone (/reset). Materials of a shared module can be hidden per batch too.
- */
-
 export interface BatchRef {
   batchId: string;
   batchName: string;
-  /** Filled for batches the trainer can see (GET /batches); lets two same-named batches in different institutions be told apart. */
   institutionId?: string;
   institutionName?: string;
 }
@@ -35,7 +28,6 @@ export type ModuleBadgeKind = "admin" | "customised" | "trainer";
 export const moduleBadgeKind = (mod: Row): ModuleBadgeKind =>
   isSharedModule(mod) ? "admin" : isCustomisedCopy(mod) ? "customised" : "trainer";
 
-/** Batches where this row can be reset: where a shared module is customised or hidden, or the copy's own batch. */
 export const resettableBatches = (mod: Row): BatchRef[] => {
   if (isCustomisedCopy(mod) && mod.batchId) return [{ batchId: String(mod.batchId), batchName: String(mod.batchName ?? "Batch") }];
   const merged = new Map<string, BatchRef>();

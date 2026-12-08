@@ -10,14 +10,12 @@ export type ColumnKind = "text" | "status" | "date" | "time" | "percent" | "numb
 
 const DASH = <span className="text-muted-foreground">—</span>;
 
-/** "75.00" -> "75%", "62.5" -> "62.5%". */
 export const formatPercent = (value: unknown): string => {
   if (value == null || value === "") return "";
   const n = Number(value);
   return Number.isFinite(n) ? `${Number.isInteger(n) ? n : Number(n.toFixed(1))}%` : "";
 };
 
-/** One formatter per kind, shared by tables and detail summaries so values look the same everywhere. */
 export const formatValue = (kind: ColumnKind, row: Row, key: string): ReactNode => {
   const value = row[key];
   switch (kind) {
@@ -39,10 +37,6 @@ export const col = (key: string, header: string, kind: ColumnKind = "text"): Col
   cell: (row) => formatValue(kind, row, key),
 });
 
-/**
- * A text column whose value is a real link to the record (keyboard focus, middle-click and "open in new tab" work).
- * Clicking the rest of the row navigates too when the list is given `rowHref`; this link stays the accessible target.
- */
 export const linkCol = (key: string, header: string, hrefOf: (row: Row) => string): Column => ({
   key,
   header,

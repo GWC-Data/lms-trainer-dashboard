@@ -20,14 +20,9 @@ export interface ModuleMaterialUploadDialogProps {
   moduleSequence?: number;
   courseId: string;
   courseName: string;
-  /** Pin the material to one batch (a customised copy belongs to a single batch). */
   batchId?: string;
 }
 
-/**
- * Module-scoped dialog around the shared page-level MaterialForm.
- * Locks Course and Module to the active module while keeping Institution -> Batch scope validation.
- */
 export default function ModuleMaterialUploadDialog({
   open,
   onClose,

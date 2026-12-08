@@ -9,8 +9,8 @@ export interface Resource {
   updatePath?: string; deletePath?: string; createPath?: string; parent?: { label: string; source: string };
   updateMethod?: 'put' | 'patch';
   createPermission?: string; updatePermission?: string; deletePermission?: string;
-  /** Backend supports ?search= (min 2 chars) for this list. */ searchable?: boolean;
-  /** Dedicated detail page, :id is the row id. */ detailPath?: string;
+  searchable?: boolean;
+  detailPath?: string;
   noCreate?: boolean; noUpdate?: boolean; noDelete?: boolean; deleteStatus?: string;
   filters?: { key: string; label: string; source?: string; options?: readonly string[] }[];
 }

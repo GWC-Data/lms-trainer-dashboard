@@ -1,17 +1,8 @@
-/**
- * One place that turns any failed request into something safe to show:
- * a friendly message per status class, and field-level messages when the
- * backend sends validation details ({ error: { details: [{ field, message }] } }).
- * Raw backend internals, tokens and stack traces are never surfaced.
- */
 export interface ParsedApiError {
   status: number | null;
   code: string | null;
-  /** Safe, user-facing summary. */
   message: string;
-  /** field name (leaf of the backend path) -> message. */
   fieldErrors: Record<string, string>;
-  /** Every `error.details[].message`, in order and without duplicates (bare ids are left out). */
   details: string[];
   network: boolean;
 }
@@ -42,7 +33,6 @@ export function parseApiError(cause: unknown, fallback = "Something went wrong. 
   const details: string[] = [];
   for (const item of data?.error?.details ?? []) {
     if (!item?.message) continue;
-    // Some business-rule errors carry a record id as a detail (e.g. the existing session): not something to show.
     if (!UUID_ONLY.test(item.message) && !details.includes(item.message)) details.push(item.message);
     const leaf = String(item.field ?? "").split(/[.\[\]]+/).filter(Boolean).pop();
     if (leaf && !fieldErrors[leaf]) fieldErrors[leaf] = item.message;
@@ -51,23 +41,17 @@ export function parseApiError(cause: unknown, fallback = "Something went wrong. 
   if (status === null) {
     return { status, code: null, fieldErrors, details, network: true, message: "Cannot reach the server. Check your connection and try again." };
   }
-  // The backend's own message is written for users (business rules, validation) except for 5xx, which is generic.
   const backendMessage = status >= 500 ? "" : data?.message ?? "";
   const generic = status >= 500 ? "The server hit a problem. Please try again shortly." : STATUS_MESSAGES[status] ?? fallback;
   const message = backendMessage && backendMessage !== "Validation failed" ? backendMessage : generic;
   return { status, code: data?.error?.code ?? null, fieldErrors, details, network: false, message };
 }
 
-/**
- * The one message to show for a failed request: the backend's `error.details[].message` values joined with a space when
- * it sent any (that is the real reason behind a generic "Validation failed"), otherwise the summary message.
- */
 export const apiErrorMessage = (cause: unknown, fallback?: string): string => {
   const parsed = parseApiError(cause, fallback);
   return parsed.details.length ? parsed.details.join(" ") : parsed.message;
 };
 
-/** Backend codes for a reset / invitation link that cannot be used any more (401 on the public auth routes). */
 const LINK_ERROR_CODES = new Set(["INVALID_TOKEN", "TOKEN_EXPIRED", "TOKEN_USED"]);
 
 export const isInvalidLinkError = (cause: unknown): boolean => {

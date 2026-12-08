@@ -1,22 +1,13 @@
 import * as React from "react";
 
-/**
- * Organization view in the style of a company directory: compact people/unit cards joined by connector lines, the
- * signed-in user highlighted. It draws whatever tree it is given; the relationships come from real API data
- * (institutions, batches, trainers), never from this file. Course and batch links are LEARNING relationships, not
- * reporting lines, so those cards are labelled by what they are.
- */
 export interface OrgNode {
   id: string;
   title: string;
   subtitle?: string;
-  /** Short label for the kind of node, e.g. "Institution", "Primary trainer", "You". */
   tag: string;
-  /** Initials are shown in the avatar; units use a square avatar, people a round one. */
   person?: boolean;
   current?: boolean;
   children?: OrgNode[];
-  /** Shown under a node whose relationship has nothing to list (e.g. no trainer assigned). */
   emptyChildrenText?: string;
 }
 

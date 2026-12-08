@@ -31,7 +31,6 @@ interface Placed {
   lanes: number;
 }
 
-/** Greedy lane assignment so overlapping sessions sit side by side instead of on top of each other. */
 function layout(sessions: CalendarSession[], originMin: number): Placed[] {
   const items = sessions
     .map((s) => {
@@ -71,7 +70,6 @@ function layout(sessions: CalendarSession[], originMin: number): Placed[] {
   return placed;
 }
 
-/** Seven equal day columns on an hourly grid. Cards are positioned by real start/end; empty slots create a session. */
 export function WeekGrid({
   days,
   byDate,
@@ -98,7 +96,6 @@ export function WeekGrid({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Teaching hours by default, widened only as far as the scheduled sessions need.
   const { startHour, endHour, outside } = useMemo(() => {
     let lo = DEFAULT_START;
     let hi = DEFAULT_END;

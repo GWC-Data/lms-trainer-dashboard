@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ArrowRight, ClipboardCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 
-/** Submissions waiting for the trainer's marks (dashboard figure: submissionsAwaitingEvaluation). */
 export function PendingEvaluationsCard({ count }: { count: number }) {
   return (
     <Card className="flex h-full w-full min-w-0 max-w-full flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white shadow-none">

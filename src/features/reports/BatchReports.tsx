@@ -225,10 +225,6 @@ function usePaging(total: number, resetKey: string) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Progress
-// ---------------------------------------------------------------------------
-
 export function ProgressReportPanel({
   batches,
   batchesLoaded,
@@ -548,10 +544,6 @@ export function ProgressReportPanel({
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Certificates
-// ---------------------------------------------------------------------------
 
 export function CertificatesReportPanel({
   batches,

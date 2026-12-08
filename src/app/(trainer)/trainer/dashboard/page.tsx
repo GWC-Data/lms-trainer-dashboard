@@ -66,7 +66,6 @@ export default function TrainerDashboardPage() {
     dispatch(fetchTrainerDashboardThunk(true));
   };
 
-  // Merge institutions derived from assigned batches with profile metadata (`typeName`, `code`) from the signed-in user.
   const institutions = useMemo<DashboardInstitution[]>(() => {
     const authById = new Map((user?.institutions ?? []).map((i) => [i.id, i]));
     const batchInstitutions = data?.institutions ?? [];
@@ -100,7 +99,6 @@ export default function TrainerDashboardPage() {
     return merged.sort((a, b) => a.name.localeCompare(b.name));
   }, [data?.institutions, user?.institutions]);
 
-  // Keep selected institution valid; single-institution trainers always stay scoped to that institution.
   const effectiveInstitutionId = useMemo(() => {
     if (institutions.length === 1) return institutions[0].id;
     if (
@@ -132,8 +130,6 @@ export default function TrainerDashboardPage() {
     const allPending = data?.pendingSubmissions ?? [];
     const today = sessionDateToYmd(new Date().toISOString());
 
-    // Raw sessions are fetched only when the assigned batches span several institutions. Without them,
-    // scoping to the one institution that holds every batch is the whole view, unchanged.
     const scopeIsWholeView =
       !data?.recentSessions &&
       allBatches.length > 0 &&

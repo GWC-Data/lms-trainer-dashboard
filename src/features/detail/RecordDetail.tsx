@@ -17,10 +17,6 @@ import { formatValue, type ColumnKind } from "./columns";
 export interface SummaryField { key: string; label: string; kind?: ColumnKind; suffix?: string }
 export interface DetailTab { id: string; label: string; permission?: string; content: ReactNode }
 
-/**
- * Shared detail shell: loads one record (GET {path}/{id}), publishes its name for the breadcrumb, shows a
- * grouped summary and the related-record tabs the user may read. Ids stay in the URL and requests only.
- */
 export default function RecordDetail({ path, id, backHref, backLabel, titleKey, subtitleKeys, fields, tabs, resourceLabel = "record" }: {
   path: string; id: string; backHref: string; backLabel: string; titleKey: string; subtitleKeys?: string[];
   fields: SummaryField[]; tabs: DetailTab[]; resourceLabel?: string;

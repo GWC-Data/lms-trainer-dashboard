@@ -25,16 +25,12 @@ import { ProjectMarksRegisterCard } from "./ProjectMarksRegister";
 
 const BACK = "/trainer/projects";
 
-/**
- * /trainer/projects/assignments/[assignmentId]: project brief, assigned batches, counts and the inline Marks register.
- */
 export default function ProjectAssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
   const [detail, setDetail] = useState<ProjectAssignmentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; notFound: boolean; unavailable?: boolean } | null>(null);
   const [tick, setTick] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
-  // ?edit=1 (the "Edit project to set max marks" links) opens the edit dialog once the page has loaded.
   const editRequested = useRef(false);
   useEffect(() => {
     if (!detail || editRequested.current || typeof window === "undefined") return;

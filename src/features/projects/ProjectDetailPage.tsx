@@ -33,13 +33,8 @@ import { formatSubmittedAt } from "./format";
 
 const BACK = "/trainer/projects";
 
-/** Back target passed by the Submissions tab (it carries the tab and its filters). Only Projects pages are honoured. */
 const safeBack = (value: string | null): string | null => safeInternalPath(value, [BACK]);
 
-/**
- * Marks and remarks for this one trainee on the assigned project they answered: the same PUT /project-assignments/:id/marks
- * as the register, with the row's version as expectedVersion. Plain (unlinked) submissions have nothing to mark.
- */
 function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onDirty: (dirty: boolean) => void }) {
   const assignmentId = project.assignmentId ?? "";
   const canEvaluate = String(useAppSelector((state) => state.auth.user?.role) ?? "").toUpperCase() === "TRAINER";
@@ -158,11 +153,6 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
   );
 }
 
-/**
- * /trainer/projects/[projectId]. The record comes from the scoped GET /projects/:id (so a direct link or a refresh
- * works), and the document is streamed through GET /projects/:id/file only when it is previewed or downloaded.
- * PDFs render in the shared viewer; Word files are offered as a download.
- */
 export default function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectRecord | null>(null);
   const [loading, setLoading] = useState(true);

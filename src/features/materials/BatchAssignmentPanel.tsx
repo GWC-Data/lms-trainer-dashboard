@@ -37,33 +37,21 @@ export interface BatchModuleRow {
 }
 
 export interface BatchAssignmentPanelProps {
-  /** Eligible institutions for the chosen course, each with the trainer's own batches in it. */
   institutions: PanelInstitution[];
   selected: ReadonlySet<string>;
-  /** Batches that already received the item in an earlier (partly failed) attempt. */
   added: ReadonlySet<string>;
-  /** Failure message per batch from the last attempt. */
   failures: Readonly<Record<string, string>>;
-  /** Single selection (Module Details dialog), instead of any number of batches. */
   single?: boolean;
   disabled?: boolean;
-  /** Noun used in the empty-selection helper message (defaults to "material"). */
   noun?: string;
-  /** Hide repeated institution header when only one institution is visible (already shown above). */
   hideSingleInstitutionHeader?: boolean;
-  /** Optional short visibility note shown right after the single concise selection summary. */
   visibilityNote?: string;
-  /** Omit the built-in footer summary when the parent card renders its own summary footer. */
   hideFooterSummary?: boolean;
-  /** Optional max height class for the scrollable batch list container. */
   scrollAreaClassName?: string;
   onToggleBatch: (batchId: string, next: boolean) => void;
   onToggleInstitution: (institutionId: string, next: boolean) => void;
 }
 
-/**
- * Clean institution-grouped batch picker using Shadcn Checkbox, Command search (when large), and Tooltip.
- */
 export function BatchSelectionList({
   institutions,
   selected,
@@ -291,11 +279,6 @@ export function BatchSelectionList({
   );
 }
 
-/**
- * Module choice for the selected batches:
- * - Single batch: one unified Module dropdown grouping shared curriculum and that batch's own modules.
- * - Multiple batches: shared module selector plus optional per-batch overrides (hidden when none exist).
- */
 export function ModuleChoice({
   loading,
   disabled,
@@ -405,10 +388,6 @@ export function ModuleChoice({
   );
 }
 
-/**
- * Searchable multi-select Popover + Command + Checkbox picker for picking one or more institutions under a course.
- * Automatically renders as a single auto-selected institution pill with Tooltip when only one institution exists.
- */
 export function InstitutionMultiSelect({
   id,
   institutions,

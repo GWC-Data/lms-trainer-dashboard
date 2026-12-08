@@ -11,11 +11,6 @@ import { useUrlParams } from "@/lib/useUrlParams";
 import AssessmentsPage from "./AssessmentsPage";
 import { QuizSubmissionsPanel } from "./QuizSubmissionsPanel";
 
-/**
- * Trainer Quizzes. Two tabs, like Projects: "Quizzes" (the quiz list) and "Submissions" (every submitted attempt across the
- * trainer's batches). The selected tab and the Submissions filters live in the URL (?tab=submissions&quizId=...), so a
- * refresh, Back from an attempt review, or a shared link lands on the same view.
- */
 export default function QuizzesPage() {
   return (
     <Suspense fallback={null}>
@@ -49,7 +44,6 @@ function QuizzesTabs() {
       <Tabs
         value={tab}
         onValueChange={(next) =>
-          // Switching tabs drops the other tab's filters from the URL.
           url.set(
             next === "submissions"
               ? { tab: "submissions" }

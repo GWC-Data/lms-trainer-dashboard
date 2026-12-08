@@ -13,10 +13,6 @@ import { clearProjectEvaluation, saveProjectEvaluation, type AssignmentTrainee }
 
 const REMARKS_MAX = 1000;
 
-/**
- * Marks for one submission: 0..max with two decimals, optional remarks, Save / Clear. A resubmission by the trainee
- * replaces the submission and its marks, which is why the dialog says so.
- */
 export function ProjectEvaluationDialog({
   open,
   onOpenChange,

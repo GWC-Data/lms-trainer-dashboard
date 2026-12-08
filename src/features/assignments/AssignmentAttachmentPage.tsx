@@ -22,10 +22,6 @@ import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
 import { attachmentPath, getAssignment, type AssignmentRecord } from "@/services/api/assignmentsApi";
 
-/**
- * Inline assignment attachment preview workspace (/trainer/assignments/[assignmentId]/attachment).
- * Reuses the shared MaterialViewer & workspace layout so trainers can read attachments directly in the portal.
- */
 export default function AssignmentAttachmentPage({ assignmentId }: { assignmentId: string }) {
   const [assignment, setAssignment] = useState<AssignmentRecord | null>(null);
   const [loading, setLoading] = useState(true);

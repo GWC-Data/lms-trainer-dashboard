@@ -19,10 +19,6 @@ export interface TrainerQuizFilterParams {
   limit?: number;
 }
 
-/**
- * Returns quizzes scoped to the authenticated trainer's authorized courses and batches.
- * GET /assessments
- */
 export async function getTrainerQuizzesApi(
   params?: TrainerQuizFilterParams
 ): Promise<TrainerQuizzesResult> {
@@ -57,10 +53,6 @@ export async function getTrainerQuizzesApi(
   return data || { success: true, quizzes: [] };
 }
 
-/**
- * Upload Quiz with Excel Spreadsheet: POST /api/quizzes/upload
- * Accepts multipart/form-data containing file, title, courseId, batchId, moduleId?, numberOfQuestions?, status?
- */
 export async function uploadQuizApi(
   formData: FormData
 ): Promise<CreateQuizResponse> {
@@ -76,12 +68,6 @@ export async function uploadQuizApi(
   return response.data;
 }
 
-/**
- * Update Quiz Metadata: PUT /assessments/:id
- * v1 takes title, description, passingMarks, maxAttempts, durationMinutes,
- * scheduledStart, scheduledEnd and status (DRAFT | PUBLISHED | CLOSED).
- * The screen's lowercase draft/published is mapped to the v1 enum here.
- */
 export async function updateQuizApi(
   id: string,
   payload: UpdateQuizPayload
@@ -101,9 +87,6 @@ export async function updateQuizApi(
   return response.data;
 }
 
-/**
- * Delete Quiz: DELETE /api/quizzes/:id
- */
 export async function deleteQuizApi(
   id: string
 ): Promise<{ success: boolean; statusCode?: number; message: string }> {
@@ -115,9 +98,6 @@ export async function deleteQuizApi(
   return response.data;
 }
 
-/**
- * Quiz Results and Trainee Attempts: GET /api/quizzes/:id/results
- */
 export async function getQuizResultsApi(
   quizId: string
 ): Promise<QuizResultsResponse> {

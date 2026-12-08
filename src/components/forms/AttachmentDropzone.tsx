@@ -8,28 +8,20 @@ import { cn } from "@/lib/utils";
 
 export interface AttachmentDropzoneProps {
   id: string;
-  /** Newly selected file (not yet uploaded). */
   file: File | null;
-  /** Metadata of a file already stored on the record (edit mode). Shown until a replacement is chosen. */
   existing?: { name: string; sizeBytes?: number | null } | null;
-  /** Lower-case extensions with the dot, e.g. [".pdf", ".docx"]. */
   extensions: string[];
   maxBytes: number;
-  /** Human readable list of the formats, shown in the drop area. */
   formatsLabel: string;
   disabled?: boolean;
-  /** 0-100 while the request carrying the file is in flight, null otherwise. */
   progress?: number | null;
-  /** Whether the stored file may be removed (the backend must support it). */
   canRemoveExisting?: boolean;
   onSelect: (file: File) => void;
   onRemove: () => void;
-  /** Reported for an invalid pick; the parent shows it (or pass `error` back). */
   onInvalid: (message: string) => void;
   error?: string;
 }
 
-/** Compact styled drag-and-drop attachment picker: browse, drag, preview name and size, replace, remove, progress. */
 export function AttachmentDropzone({
   id,
   file,

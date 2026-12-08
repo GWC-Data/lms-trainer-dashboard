@@ -18,7 +18,6 @@ import { ATTENDANCE_STATUS_STYLES, attendanceStatusStyle, type AttendanceStatusK
 
 const REMARKS_MAX = 500;
 
-/** Selected segment fill per status (a literal class each, so Tailwind keeps them). */
 const SELECTED_BG: Record<AttendanceStatusKey, string> = {
   PRESENT: "bg-emerald-100",
   ABSENT: "bg-rose-100",
@@ -31,11 +30,6 @@ interface Entry {
   remarks: string;
 }
 
-/**
- * "Mark in app": the roster of trainees eligible on the chosen date, a Present / Absent / Late / Excused control per
- * trainee, remarks, search, "Mark all present" and a live summary. Submit asks for confirmation, then the parent saves
- * (POST /attendance/register, the same service as the Excel submit) so both paths share one success / already-taken state.
- */
 export function InAppRegister({
   batchId,
   sessionDate,
@@ -50,11 +44,8 @@ export function InAppRegister({
 }: {
   batchId: string;
   sessionDate: string;
-  /** What is still to be chosen before the roster can load ("Select a batch"); empty when it can. */
   missing: string;
-  /** Attendance is already taken for this batch and day: the page shows its banner, so this card stays out of the way. */
   taken: boolean;
-  /** Called on Submit: checks the start / end time (shows inline errors under them) and returns true when they are fine. */
   onValidate: () => boolean;
   submitting: boolean;
   submitError: string;
@@ -112,7 +103,6 @@ export function InAppRegister({
   }, [trainees, entries]);
 
   const remarksTooLong = trainees.some((t) => (entries[t.enrollmentId]?.remarks.length ?? 0) > REMARKS_MAX);
-  // Times are only needed to submit, so the button stays enabled and the click explains what is missing.
   const canSubmit = !disabled && !submitting && trainees.length > 0 && !remarksTooLong;
 
   const setEntry = (id: string, patch: Partial<Entry>) => setEntries((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));

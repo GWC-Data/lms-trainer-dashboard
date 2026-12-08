@@ -53,7 +53,6 @@ import {
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const REMARKS_MAX = 500;
 
-/** Row errors the trainer can fix by editing the preview; every other error means the file itself must be replaced. */
 const EDITABLE_CODES = new Set(["BLANK_STATUS", "INVALID_STATUS", "REMARKS_TOO_LONG"]);
 
 const STATUS_OPTIONS = [
@@ -83,7 +82,6 @@ export interface HistoryFilter {
 }
 
 export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filter?: HistoryFilter) => void }) {
-  // ---- authorised batches (paginated fully by listAll) -------------------------------------------------
   const [batches, setBatches] = useState<Row[] | null>(null);
   const [batchesError, setBatchesError] = useState("");
   const [loadTick, setLoadTick] = useState(0);
@@ -120,7 +118,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [usableBatches]);
 
-  // ---- selection ----------------------------------------------------------------------------------------
   const [institutionId, setInstitutionId] = useState("");
   const [batchId, setBatchId] = useState("");
   const [sessionDate, setSessionDate] = useState("");
@@ -149,14 +146,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const today = dateOnly(new Date());
   const batchStart = batch ? dateOnly(batch.startDate) : "";
   const batchEnd = batch ? dateOnly(batch.endDate) : "";
-  // Earliest day anyone was enrolled (a new field on the batch). A day before it has an empty roster, so it is not offered.
   const firstEnrolledOn = batch?.firstEnrolledOn ? dateOnly(batch.firstEnrolledOn) : "";
   const minDate = firstEnrolledOn && firstEnrolledOn > batchStart ? firstEnrolledOn : batchStart;
   const notStarted = Boolean(batchStart && batchStart > today);
   const maxDate = batchEnd && batchEnd < today ? batchEnd : today;
   const dateValid = Boolean(sessionDate) && !notStarted && sessionDate >= minDate && sessionDate <= maxDate;
 
-  /** ROSTER_EMPTY gets a message that says what to do; every other failure keeps its own message. */
   const attendanceErrorMessage = (cause: unknown, fallback?: string): string => {
     if (parseApiError(cause).code === "ROSTER_EMPTY") {
       return (
@@ -171,13 +166,11 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
 
   const timesFilled = Boolean(startTime && endTime);
   const timesValid = timesFilled && minutes(endTime) > minutes(startTime);
-  // Batch + date are enough to load the roster and download the template; the times are only needed to submit / upload.
   const scopeValid = Boolean(effectiveBatchId && effectiveDate);
   const formValid = Boolean(scopeValid && timesValid);
   const [timesAttempted, setTimesAttempted] = useState(false);
   const startError = timesAttempted && !startTime ? "Enter start time" : "";
   const endError = timesAttempted && !endTime ? "Enter end time" : timesFilled && !timesValid ? "End time must be later than start time" : "";
-  /** Used by Submit / Choose file: shows the inline time errors, focuses the first bad field, and says whether the times are fine. */
   const requireTimes = (): boolean => {
     if (timesValid) return true;
     setTimesAttempted(true);
@@ -185,7 +178,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     return false;
   };
 
-  // ---- upload / preview / submit state -------------------------------------------------------------------
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<RegisterPreview | null>(null);
   const [rows, setRows] = useState<EditableRow[]>([]);
@@ -195,22 +187,15 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [result, setResult] = useState<(RegisterSubmitResult & { reconciled?: boolean }) | null>(null);
-  // "Mark in app" (default) or the Excel register; both end in the same success / already-taken states.
   const [mode, setMode] = useState<"app" | "excel">("app");
   const submitLock = useRef(false);
   const requestSeq = useRef(0);
-  // Attendance already recorded for the chosen batch + date, looked up from the existing sessions API
-  // (GET /attendance/sessions?batchId&date&limit=50) as soon as both are chosen, before any time is entered.
-  // A CLOSED session, or any non-cancelled session with marked records, counts as taken; a scheduled OPEN session
-  // with nothing marked does not. `date` is the IST calendar day the picker shows and the server filters on the
-  // date column, so the response is never compared client-side. The answer is keyed to the batch + date it was
-  // fetched for, and a failed lookup is its own state: it is shown, never treated as "not taken".
   const [taken, setTaken] = useState<{ key: string; state: "taken" | "free" | "error" } | null>(null);
   const [takenTick, setTakenTick] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const resetUpload = useCallback(() => {
-    requestSeq.current += 1; // drop any in-flight preview
+    requestSeq.current += 1;
     setFile(null);
     setPreview(null);
     setRows([]);
@@ -220,7 +205,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, []);
 
-  // Any change to the selection invalidates an uploaded file and its preview.
   const selectionKey = `${effectiveInstitutionId}|${effectiveBatchId}|${effectiveDate}|${startTime}|${endTime}`;
   const lastSelection = useRef(selectionKey);
   useEffect(() => {
@@ -232,12 +216,10 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   }, [selectionKey, resetUpload]);
 
   const takenKey = effectiveBatchId && effectiveDate ? `${effectiveBatchId}|${effectiveDate}` : "";
-  // Times copied from the day's scheduled session, so a later batch/date change can clear them again.
   const prefilled = useRef<{ start: string; end: string } | null>(null);
   const prefilledKey = useRef("");
   useEffect(() => {
     const previous = prefilled.current;
-    // Only a different batch/date drops them (a refresh after submit must keep the times the result shows).
     if (previous && prefilledKey.current !== takenKey) {
       prefilled.current = null;
       setStartTime((v) => (v === previous.start ? "" : v));
@@ -257,8 +239,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         });
         setTaken({ key: takenKey, state: isTaken ? "taken" : "free" });
         if (isTaken) return;
-        // A scheduled OPEN session for this batch + day: the register records into it, so start from its times
-        // (still editable; empty fields only, so nothing the trainer already typed is overwritten).
         const scheduled = (res.data?.data ?? []).find(
           (s) => !s.cancelledAt && String(s.status ?? "").toUpperCase() === "OPEN" && s.startTime && s.endTime
         );
@@ -280,7 +260,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
 
   const takenState = takenKey && taken?.key === takenKey ? taken.state : takenKey ? "loading" : "idle";
   const alreadyTaken = takenState === "taken";
-  // Nothing may be downloaded or uploaded until the lookup says the date is free.
   const takenBlocked = takenState === "taken" || takenState === "loading" || takenState === "error";
   const markTakenFrom = (cause: unknown): boolean => {
     if (parseApiError(cause).code !== "ATTENDANCE_ALREADY_TAKEN" || !takenKey) return false;
@@ -346,7 +325,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     }
   };
 
-  // ---- live validation of editable preview rows ------------------------------------------------------
   const evaluated = useMemo(
     () =>
       rows.map((row) => {
@@ -390,14 +368,11 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const updateRow = (key: string, patch: Partial<EditableRow>) =>
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
-  // ---- submit ----------------------------------------------------------------------------------------
   const reconcile = async (): Promise<boolean> => {
-    // After an uncertain outcome (no response), look for the session instead of blindly retrying.
     try {
       const res = await apiClient.get<{ data?: Row[] }>("/attendance/sessions", {
         params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50, t: Date.now() },
       });
-      // One attendance session per batch per day: the day's live session is the one this submit created.
       const found = (res.data?.data ?? []).find(
         (s) => String(s.status ?? "").toUpperCase() !== "CANCELLED" && !s.cancelledAt
       );
@@ -422,7 +397,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     return false;
   };
 
-  /** Shared by both paths: one lock, one success state, one "connection dropped" recovery, one already-taken handler. */
   const runSubmit = async (call: () => Promise<RegisterSubmitResult>) => {
     if (submitLock.current) return;
     submitLock.current = true;
@@ -484,7 +458,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     setResult(null);
   };
 
-  // ---- render ----------------------------------------------------------------------------------------
   if (batches === null) {
     return (
       <div className="space-y-3" role="status" aria-label="Loading your batches">
@@ -572,7 +545,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
 
   return (
     <div className="space-y-3.5">
-      {/* 1. Selection */}
       <section aria-label="Attendance details" className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
         <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Attendance details</h2>
         <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.6fr)_minmax(150px,0.8fr)_minmax(150px,0.8fr)_minmax(150px,0.8fr)]">
@@ -703,7 +675,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         </div>
       )}
 
-      {/* 2. How to record it */}
       <div role="radiogroup" aria-label="How to take attendance" className="inline-flex overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         {(
           [
@@ -742,7 +713,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
         />
       )}
 
-      {/* 2b. Template and upload */}
       {mode === "excel" && (
       <section aria-label="Excel register" className="rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
         <h2 className="text-[16px] font-semibold leading-[22px] text-[#142B49]">Excel register</h2>
@@ -836,7 +806,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
       </section>
       )}
 
-      {/* 3. Preview */}
       {mode === "excel" && previewing && (
         <div className="space-y-2" role="status" aria-label="Validating file">
           <Skeleton className="h-16 w-full rounded-[8px]" />

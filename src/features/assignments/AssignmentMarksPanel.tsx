@@ -56,11 +56,6 @@ const toBase = (r: AssignmentMarkRow): MarkBase => ({
   version: r.version ?? 0,
 });
 
-/**
- * Assignments -> Marks: every trainee's mark (or pending slot) across the trainer's published assignments. Filters live in
- * the URL (?tab=marks&assignmentId=...). The server scopes rows to the trainer's batches before paging; a row opens that
- * assignment's Marks register.
- */
 export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const router = useRouter();
   const url = useUrlParams();
@@ -74,7 +69,6 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
   const [options, setOptions] = useState<Array<{ id: string; title: string; batchName: string; batchStatus: string }>>([]);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const canEvaluate = (useAppSelector((state) => state.auth.user?.permissions) ?? []).includes("assessment:evaluate");
-  // Upload / template flow: "choose" is the picker (shown when no assignment is selected), then the dialog or the download.
   const [picker, setPicker] = useState<null | "upload" | "template">(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
@@ -88,7 +82,6 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Inline marks: drafts live in a store (stable column definitions keep the inputs focused while typing).
   const store = useMarkDraftStore();
   const draftCount = useDraftCount(store);
   const { setDirty, leave } = useLeaveGuard();
@@ -168,7 +161,6 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
         setRows(result.rows);
         store.rebase(result.rows.map(toBase));
         setPagination(result.pagination);
-        // Totals cover the whole filtered set (not the page), so they follow every filter, as on Projects.
         if (result.summary) setSummary(result.summary);
       })
       .catch((cause) => {
@@ -189,7 +181,6 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
     setTerm("");
   };
   const scopeReady = batchesState === "ready";
-  // Marks can be entered only for published assignments on active or planned batches (the picker lists only those).
   const uploadable = options.filter((a) => a.batchStatus === "ACTIVE" || a.batchStatus === "PLANNED");
   const selectedUploadable = effectiveAssignment ? uploadable.find((a) => a.id === effectiveAssignment) : undefined;
   const selectedBlocked = Boolean(effectiveAssignment) && !selectedUploadable;
@@ -214,12 +205,10 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
   const picked = async (id: string) => {
     const mode = picker;
     setPicker(null);
-    // Let the picker finish closing before the next dialog opens (Radix restores body pointer events on close).
     await waitForBodyPointerEvents();
     if (mode === "upload") setUploadFor(id);
     else if (mode === "template") void downloadTemplate(id);
   };
-  // Marks can be edited here only where they can be uploaded: published assignments on active or planned batches.
   useEffect(() => {
     store.setAllowedGroups(optionsLoading ? null : new Set(uploadable.map((a) => a.id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -451,7 +440,6 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
         rowKey={rowKey}
         rowHeight={56}
         toolbar={toolbar}
-        // A row opens that assignment's Marks register; Ctrl/Cmd+click opens it in a new tab.
         onRowClick={(r, event) => open(r, event)}
         loading={(loading || batchesState === "loading") && rows.length === 0}
         error={error}

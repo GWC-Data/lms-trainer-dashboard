@@ -61,14 +61,12 @@ export default function SubmissionReview({
   layout = "modal",
   onLoaded,
 }: {
-  /** Called once the attempt is loaded, with the quiz it belongs to. */
   onLoaded?: (info: { assessmentId: string; title: string }) => void;
   id: string;
   canEvaluate: boolean;
   onSaved: () => void;
   onClose?: () => void;
   embedded?: boolean;
-  /** "page" renders the dedicated full-page review (same data and save logic as the modal). */
   layout?: "modal" | "page";
 }) {
   const [detail, setDetail] = useState<Row | null>(null);
@@ -150,12 +148,10 @@ export default function SubmissionReview({
     };
   }, [id, reloadNonce]);
 
-  // Breadcrumb title for the dedicated page (the last crumb would otherwise read "Details").
   usePublishCrumbTitle(
     layout === "page" ? id : undefined,
     detail?.assessmentTitle ? String(detail.assessmentTitle) : undefined
   );
-  // Quizzes > <quiz> > <trainee> for the dedicated page (the quiz crumb links to its detail page).
   const quizIdForTrail = detail?.assessmentId ? String(detail.assessmentId) : "";
   const traineeLabel = [detail?.firstName, detail?.lastName].filter(Boolean).join(" ") || "Attempt";
   usePublishCrumbTrail(
@@ -242,7 +238,6 @@ export default function SubmissionReview({
     return answers.map((ans, idx) => buildItem(undefined, ans, idx));
   }, [detail, questions]);
 
-  // One question at a time in the modal; embedded mode keeps the full list.
   const singleMode = !embedded && items.length > 1;
 
   useEffect(() => {
@@ -250,7 +245,6 @@ export default function SubmissionReview({
     scrollBodyRef.current?.scrollTo({ top: 0 });
   }, [activeIndex, singleMode]);
 
-  // Page layout: when the question changes, bring the workspace heading back into view if scrolled past the topbar.
   useEffect(() => {
     if (layout !== "page") return;
     const el = workspaceRef.current;
@@ -515,9 +509,6 @@ export default function SubmissionReview({
     },
   ];
 
-  // ---------------------------------------------------------------------------
-  // Dedicated page layout (Reports -> Quiz -> Review). Same data, items and save logic as the modal.
-  // ---------------------------------------------------------------------------
   if (layout === "page" && detail) {
     return (
       <QuizPageReview
@@ -563,7 +554,6 @@ export default function SubmissionReview({
         embedded ? "space-y-4" : "min-h-0 flex-1 overflow-hidden"
       )}
     >
-      {/* Fixed review context: compact result summary */}
       <div className={cn("shrink-0", embedded && "space-y-3")}>
         <div className={cn("border-b border-[#E5E7EB] bg-white", embedded && "rounded-[8px] border")}>
           <div
@@ -604,7 +594,6 @@ export default function SubmissionReview({
         </div>
       </div>
 
-      {/* Workspace: navigator (left on desktop, compact strip on small screens) + one scrolling review area */}
       <div className={cn(embedded ? "space-y-4" : "flex min-h-0 flex-1 flex-col lg:flex-row")}>
         {showQuestionNav && (
           <nav
@@ -690,7 +679,6 @@ export default function SubmissionReview({
           </nav>
         )}
 
-      {/* The single vertical scroll region */}
       <div
         ref={scrollBodyRef}
         className={cn(
@@ -722,7 +710,6 @@ export default function SubmissionReview({
                 data-question-id={item.questionId}
                 className={cn(styles.questionEnter, "scroll-mt-3")}
               >
-                {/* Question header */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="inline-flex h-6 shrink-0 items-center rounded-[6px] bg-[#142B49] px-2 text-[12px] font-semibold text-white tabular-nums">
@@ -766,12 +753,10 @@ export default function SubmissionReview({
                   </span>
                 </div>
 
-                {/* Question text */}
                 <p className="mt-4 whitespace-pre-wrap break-words text-[15px] font-medium leading-[1.6] text-[#142B49] sm:text-[16px]">
                   {item.questionText}
                 </p>
 
-                {/* Answer section */}
                 <section className="mt-4 space-y-3" aria-label="Answer review">
                   {item.isAutoGraded && item.allOptions.length > 0 ? (
                     <OptionReview item={item} />
@@ -840,7 +825,6 @@ export default function SubmissionReview({
                         </AnswerRow>
                       )}
 
-                      {/* Expected answer shown only when it adds information */}
                       {!isMulti && item.isCorrect !== true && item.correctOptions.length > 0 && (
                         <div className="space-y-2 pt-1">
                           <h3 className="text-[14px] font-semibold text-[#142B49]">Correct answer</h3>
@@ -890,12 +874,10 @@ export default function SubmissionReview({
                   )}
                 </section>
 
-                {/* Explanation */}
                 {item.explanation && (
                   <ExplanationBlock key={item.questionId} text={item.explanation} />
                 )}
 
-                {/* Manual Evaluation Controls */}
                 {!item.isAutoGraded &&
                   item.hasAnswerRow &&
                   (canEditMarks ? (
@@ -983,7 +965,6 @@ export default function SubmissionReview({
       </div>
       </div>
 
-      {/* Pinned Footer Outside the Scrollable Region */}
       {(!embedded || canEditMarks || (canEvaluate && submissionStatus === "EVALUATED" && hasManualAnswerRows)) && (
         <div
           className={cn(
@@ -1127,7 +1108,6 @@ const ANSWER_TONES: Record<AnswerTone, { box: string; icon: string; tag: string 
   },
 };
 
-/** One answer row: icon + text + a text tag so correctness never relies on colour alone. */
 function AnswerRow({
   tone,
   icon: Icon,
@@ -1202,10 +1182,6 @@ function ExplanationBlock({ text }: { text: string }) {
   );
 }
 
-/**
- * Unified option review for MCQ / multiple-select / true-false. Options come from the questions API in their stored
- * order. Colours are derived only from data the API returned (isCorrect flags and the trainee's selected ids).
- */
 function OptionReview({ item }: { item: ResolvedItem }) {
   const selected = new Set(item.selectedOptionIds);
   const known = item.allOptions.some((o) => typeof o.isCorrect === "boolean");

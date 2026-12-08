@@ -70,7 +70,6 @@ const isHttpUrl = (value: string) => {
   }
 };
 
-/** Shared SweetAlert2 leave guard (links, browser back, refresh); a saved form leaves without asking. */
 function useFormNavigation(backPath: string) {
   const { dirtyRef, setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
   const leave = useCallback(() => guardedLeave(backPath), [guardedLeave, backPath]);
@@ -92,7 +91,6 @@ function Shell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  // Normal-flow header (not sticky), so it can never overlap the content below it while the page scrolls.
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
       <FormPageHeader
@@ -114,7 +112,6 @@ const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce
 const primaryDisabled =
   "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100";
 const controlCls = "h-[38px] rounded-[6px] text-[14px] max-sm:min-h-11 max-sm:text-base";
-/** Same 38px height for the shared pickers (they default to 36px elsewhere in the app). */
 const pickerCls = "h-[38px]";
 
 function ErrorBanner({ message, details }: { message: string; details: string[] }) {
@@ -137,14 +134,12 @@ function ErrorBanner({ message, details }: { message: string; details: string[] 
   );
 }
 
-/** Whole minutes between two HH:MM values, or null when either is missing or the range is not forward. */
 const durationMinutes = (start: string, end: string): number | null => {
   const s = toMinutes(start);
   const e = toMinutes(end);
   return s !== null && e !== null && e > s ? e - s : null;
 };
 
-/** "5 hours", "1 hour 30 min", "45 min". */
 const formatDuration = (minutes: number): string => {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -162,10 +157,6 @@ function SectionHeading({ id, icon: Icon, children }: { id: string; icon?: typeo
   );
 }
 
-/**
- * The scheduling form as ONE card with three divided sections (details, schedule, location), shared by create and edit.
- * `wide` is true when the card is wide enough for date, start and end on one row.
- */
 function SchedulingCard({
   values,
   errors,
@@ -184,7 +175,6 @@ function SchedulingCard({
   const minutes = durationMinutes(values.startTime, values.endTime);
   return (
     <div className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white p-5 max-sm:p-4">
-      {/* 1. Session details */}
       <section aria-labelledby="s-sec-details" className="space-y-3.5">
         <SectionHeading id="s-sec-details">Session details</SectionHeading>
         <FormField id="s-title" label="Session title" required error={errors.title}>
@@ -220,7 +210,6 @@ function SchedulingCard({
         </FormField>
       </section>
 
-      {/* 2. Schedule */}
       <section aria-labelledby="s-sec-when" className="mt-5 space-y-3.5 border-t border-[#F1F5F9] pt-5">
         <SectionHeading id="s-sec-when" icon={CalendarDays}>
           Schedule
@@ -286,7 +275,6 @@ function SchedulingCard({
         )}
       </section>
 
-      {/* 3. Session location */}
       <section aria-labelledby="s-sec-where" className="mt-5 space-y-3.5 border-t border-[#F1F5F9] pt-5">
         <SectionHeading id="s-sec-where" icon={MapPin}>
           Session location
@@ -336,7 +324,6 @@ function SchedulingCard({
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
-/** Compact live summary of the form. Reads the current form state only; no request, no hardcoded values. */
 function SessionPreview({
   values,
   courseName,
@@ -445,7 +432,6 @@ const toPayload = (v: Values): SessionFormPayload => ({
   endTime: v.endTime,
 });
 
-/** /trainer/calendar/create */
 export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: string; defaultTime?: string }) {
   const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
   const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
@@ -503,7 +489,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
         const next = { ...prev };
         delete next[key];
         if (key === "sessionDate" || key === "startTime" || key === "endTime") {
-          // A server-side clash is about the whole date + time slot, whichever field it was reported on.
           delete next.sessionDate;
           delete next.startTime;
           delete next.endTime;
@@ -523,7 +508,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   });
   const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
 
-  // Submission needs at least one batch that can take a session on the chosen date.
   const hasEligible = useMemo(
     () => loading || batches.some((b) => batchEligibility(b, values.sessionDate || undefined, today).ok),
     [loading, batches, values.sessionDate, today]
@@ -626,7 +610,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
           <SchedulingCard values={values} errors={scheduleErrors} set={set} scheduleLocked={false} minDate={today} wide={wideSchedule} />
           <div className="flex min-w-0 flex-col gap-4">
           <FormCard id="s-sec-scope" title="Academic scope" plain className="[animation-delay:30ms]">
-            {/* One primary eligibility message; per-batch reasons appear under the selectors once a course is chosen. */}
             {!loading && !loadError && !hasEligible && !scope.courseId && (
               <div role="alert" className="form-reveal flex gap-2.5 rounded-[6px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[13px] text-[#92400E]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -663,7 +646,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   );
 }
 
-/** /trainer/calendar/[sessionId]/edit */
 export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
   const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
@@ -753,7 +735,6 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     start: values.startTime,
     end: values.endTime,
     batchIds: session ? (editScope === "GROUP" ? [session.batchId, ...group.map((g) => g.batchId)] : [session.batchId]) : [],
-    // The edited session never clashes with itself; when the whole group moves, neither do its siblings.
     excludeIds: session ? (editScope === "GROUP" ? [session.id, ...group.map((g) => g.id)] : [session.id]) : [],
     enabled: Boolean(session) && scheduleChanged && !scheduleLocked,
   });

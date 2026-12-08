@@ -1,14 +1,5 @@
 import { apiClient } from "@/services/api/apiClient";
 
-/**
- * GET /trainer/feedback — feedback trainees sent to the signed-in trainer (backend_lms/src/modules/feedback/feedback.ts,
- * docs/TRAINER_FEEDBACK_API.md). The server pins the query to the caller (`trainer_id = <caller>`) and never returns the
- * sender: rows carry course, batch, rating, category, comment and date only.
- *
- * Until the trainer_feedback table exists the endpoint answers 503 FEEDBACK_NOT_AVAILABLE; that is an expected state
- * ("not available yet"), reported as `{ available: false }`, not as an error.
- */
-
 export const FEEDBACK_CATEGORIES = [
   { value: "TEACHING_QUALITY", label: "Teaching quality" },
   { value: "COMMUNICATION", label: "Communication" },
@@ -101,7 +92,6 @@ export async function listReceivedFeedback(page: number, limit: number, filters:
   }
 }
 
-/** `institutionId` narrows the ratings (and the completed-batch count) to one institution; omit it for all of them. */
 export async function getTrainerFeedbackSummary(signal?: AbortSignal, institutionId?: string): Promise<TrainerFeedbackSummaryResult | null> {
   try {
     const response = await apiClient.get("/trainer/feedback/summary", { signal, params: institutionId ? { institutionId } : undefined });

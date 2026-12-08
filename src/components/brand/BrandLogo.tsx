@@ -1,26 +1,16 @@
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 
-/** logo.png is 2000x415. */
 const LOCKUP_RATIO = 2000 / 415;
 
 interface BrandLogoProps {
-  /** Show only the circular TC symbol (collapsed sidebar). */
   collapsed?: boolean;
-  /** Small secondary label under the brand, e.g. "Trainer Portal". */
   portalLabel?: string;
   className?: string;
-  /** Height of the symbol/lockup in px. */
   height?: number;
-  /** Accent variant; "coral" uses the lighter #FF6E40 sidebar brand lockup. */
   accent?: "default" | "coral";
 }
 
-/**
- * Approved TeqCertify brand. Uses the original lockup (logo.png: coral TC
- * symbol + "Teq" charcoal / "Certify" coral wordmark, 2000x415) and the
- * original symbol (favicon.png). Never stretched: only height is set.
- */
 export function BrandLogo({
   collapsed = false,
   portalLabel,

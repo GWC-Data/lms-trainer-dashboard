@@ -109,17 +109,11 @@ export interface MaterialAssetController {
 
 const IMAGE_ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-/**
- * Manages authenticated blob retrieval, blob URL lifecycle, file download, new-tab opening,
- * and fullscreen control for a single learning material.
- */
 export function useMaterialAsset(
   material: Row | null,
   options?: {
     enabled?: boolean;
-    /** Optional custom loader for non-material attachments (e.g. assignments). */
     customFetchBlob?: (signal: AbortSignal) => Promise<{ blob: Blob; contentType: string }>;
-    /** Optional custom download API path for non-material attachments. */
     customDownloadPath?: string;
   }
 ): MaterialAssetController {
@@ -151,7 +145,6 @@ export function useMaterialAsset(
     return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
 
-  // One fetch per selected material; the Blob URL is released when the selection changes or unmounts.
   useEffect(() => {
     if (!enabled || !id || !previewable) {
       setState({ loading: false, error: "", url: "", text: "" });
@@ -237,10 +230,6 @@ export function useMaterialAsset(
   };
 }
 
-/**
- * Shared inline document/media reader used by both Module Details and Material Details.
- * Supports PDFs, images (with Fit / zoom controls), plain text, external links, and safe download fallbacks.
- */
 export function MaterialViewer({
   material,
   hideTitle = false,
@@ -250,7 +239,6 @@ export function MaterialViewer({
 }: {
   material: Row;
   hideTitle?: boolean;
-  /** When true, Open / Fullscreen / Download live in the parent page header to avoid duplicate actions. */
   hideHeaderActions?: boolean;
   leadingAction?: ReactNode;
   asset?: MaterialAssetController;
@@ -259,7 +247,6 @@ export function MaterialViewer({
   const asset = externalAsset ?? internalAsset;
   const { kind, hasFile, link, state, downloading, isFullscreen, stageRef } = asset;
 
-  // Image renderer zoom state (null = fit cleanly within the viewport).
   const [imageZoom, setImageZoom] = useState<number | null>(null);
   const [imageNaturalWidth, setImageNaturalWidth] = useState<number>(0);
 
@@ -305,7 +292,6 @@ export function MaterialViewer({
 
   return (
     <div className="flex min-w-0 flex-col">
-      {/* Compact viewer bar: 40–44px height when acting as a workspace strip, or full module-pane header */}
       {hideHeaderActions ? (
         <div className="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white px-4 py-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -445,7 +431,6 @@ export function MaterialViewer({
         </div>
       )}
 
-      {/* Document Viewport */}
       <div
         ref={stageRef}
         className={cn(

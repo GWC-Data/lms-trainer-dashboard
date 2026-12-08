@@ -13,12 +13,10 @@ import { fireThemeAlert, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { cn } from "@/lib/utils";
 import { marksTemplatePath, previewMarks, saveMarks, type MarksPreview } from "@/services/api/assignmentsApi";
 
-/** Where the dialog's three calls go. Defaults to the classroom assignment given by `assignmentId`; projects pass their own. */
 export interface MarksSource {
   templatePath: string;
   preview: (file: File) => Promise<MarksPreview>;
   save: (entries: MarksPreview["entries"]) => Promise<{ saved: number }>;
-  /** "assignment" | "project": used in the "no longer exists" message. */
   noun?: string;
 }
 
@@ -39,12 +37,6 @@ const OUTCOME_LABEL: Record<string, string> = {
 
 type Busy = "" | "template" | "preview" | "save";
 
-/**
- * Compact 3-step Excel bulk marks workflow:
- *   1. Download template
- *   2. Upload completed workbook (drag & drop)
- *   3. Review validated rows & confirm
- */
 export function MarksUploadDialog({
   open,
   onClose,
@@ -58,13 +50,10 @@ export function MarksUploadDialog({
   open: boolean;
   onClose: () => void;
   assignmentId: string;
-  /** Overrides the default (classroom assignment) endpoints, e.g. for project marks. */
   source?: MarksSource;
   hasEligibleTrainees: boolean;
-  /** Called after a successful save with the number of trainees updated. */
   onSaved: (saved: number) => void;
   onMissing?: () => void;
-  /** The caller shows its own confirmation (e.g. a toast), so the dialog skips its "Marks saved" alert. */
   silent?: boolean;
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -187,7 +176,6 @@ export function MarksUploadDialog({
         </DialogHeader>
 
         <DialogBody className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {/* Compact Horizontal 3-Step Stepper */}
           <nav aria-label="Upload marks steps" className="grid grid-cols-3 items-center gap-2 border-b border-[#F1F5F9] pb-3.5">
             {steps.map((item, idx) => {
               const isCompleted =
@@ -249,7 +237,6 @@ export function MarksUploadDialog({
             </p>
           )}
 
-          {/* Step 1: Download Template */}
           {step === 1 && (
             <div className="space-y-4 py-1">
               <div className="space-y-1">
@@ -295,7 +282,6 @@ export function MarksUploadDialog({
             </div>
           )}
 
-          {/* Step 2: Upload Completed File */}
           {step === 2 && (
             <div className="space-y-3 py-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -342,7 +328,6 @@ export function MarksUploadDialog({
             </div>
           )}
 
-          {/* Step 3: Review Validation & Save */}
           {step === 3 && (
             <div className="space-y-3 py-1">
               {file && (

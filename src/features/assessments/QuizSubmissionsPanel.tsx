@@ -29,11 +29,6 @@ const traineeName = (r: QuizSubmissionRow) => [r.firstName, r.lastName].filter(B
 const attemptHref = (r: QuizSubmissionRow, fromQuiz = false) => `/trainer/quizzes/submissions/${encodeURIComponent(r.id)}${fromQuiz ? "?from=quiz" : ""}`;
 const num = (value: unknown) => (value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
 
-/**
- * Quizzes -> Submissions: every submitted quiz attempt across the trainer's batches. Filters (institution, course, batch,
- * quiz, status, search) live in the URL, so opening an attempt and pressing Back returns to the same filtered list.
- * The server scopes the rows to the trainer's batches before paging; a row opens the attempt review.
- */
 export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizId?: string; onSummary?: (summary: QuizSubmissionSummary | null) => void } = {}) {
   const embedded = Boolean(fixedQuizId);
   const router = useRouter();
@@ -64,7 +59,6 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
     return () => window.clearTimeout(id);
   }, [searchInput]);
 
-  // Quiz filter: the quizzes inside the selected scope (cached, shared with the Quizzes tab).
   useEffect(() => {
     if (embedded || batchesState === "loading") return;
     let cancelled = false;
@@ -77,12 +71,11 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
       .then((list) => {
         if (!cancelled) setQuizOptions(list.map((q) => ({ id: String(q.id), title: String(q.title ?? "Quiz") })));
       })
-      .catch(() => undefined); // the filter simply stays short; the table has its own error state
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [embedded, batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
-  // A quiz id from the URL stays valid until the options for the current scope say otherwise.
   const effectiveQuiz = fixedQuizId ? fixedQuizId : quizOptions.length === 0 || quizOptions.some((q) => q.id === quizId) ? quizId : ALL;
 
   const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveQuiz, status, term].join("|");
@@ -90,7 +83,6 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
   const page = pageState.key === filterKey ? pageState.page : 1;
   const setPage = (next: number) => setPageState({ key: filterKey, page: next });
 
-  // Keep the URL in step with the filters (tab stays `submissions`).
   useEffect(() => {
     if (embedded || batchesState === "loading") return;
     url.set({
@@ -321,7 +313,6 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
         rowKey={(r) => r.id}
         rowHeight={56}
         toolbar={toolbar}
-        // A row opens the attempt review; Ctrl/Cmd+click opens it in a new tab.
         onRowClick={(r, event) => {
           if (event && (event.ctrlKey || event.metaKey)) window.open(attemptHref(r, embedded), "_blank", "noopener");
           else router.push(attemptHref(r, embedded));

@@ -5,24 +5,14 @@ import { Clock } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-/**
- * Segmented time input for Take attendance: one compact field showing "09 : 30 AM". Each segment (hour, minute,
- * period) opens its own small dropdown, one at a time. The value is exchanged as 24-hour "HH:mm" (what the backend
- * expects); the 12-hour display is purely presentational. Scoped to this page; the shared TimeInput is untouched.
- *
- *   09:30 AM -> "09:30"   02:15 PM -> "14:15"   12:00 AM -> "00:00"   12:00 PM -> "12:00"
- */
-
 type Segment = "hour" | "minute" | "period";
 type Period = "AM" | "PM";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** 12-hour clock parts to 24-hour "HH:mm". */
 export const to24h = (hour12: number, minute: number, period: Period): string =>
   `${pad((hour12 % 12) + (period === "PM" ? 12 : 0))}:${pad(minute)}`;
 
-/** 24-hour "HH:mm" to 12-hour clock parts, or null when empty / malformed. */
 export const from24h = (value: string): { hour: number; minute: number; period: Period } | null => {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
   if (!match) return null;
@@ -48,7 +38,6 @@ function OptionList({
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
 
-  // Scroll the current value into view when the dropdown opens.
   React.useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
       ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "center" });
@@ -99,7 +88,6 @@ function OptionList({
 
 export interface SegmentedTimeInputProps {
   id?: string;
-  /** "HH:mm" (24h) or "". */
   value: string;
   onChange: (value: string) => void;
   label: string;
@@ -109,14 +97,12 @@ export interface SegmentedTimeInputProps {
 
 export function SegmentedTimeInput({ id, value, onChange, label, invalid, disabled }: SegmentedTimeInputProps) {
   const parsed = from24h(value);
-  // Partial input (e.g. only the hour chosen so far) is kept locally and emitted once hour and minute are both set.
   const [hour, setHour] = React.useState<number | null>(parsed?.hour ?? null);
   const [minute, setMinute] = React.useState<number | null>(parsed?.minute ?? null);
   const [period, setPeriod] = React.useState<Period>(parsed?.period ?? "AM");
   const [open, setOpen] = React.useState<Segment | null>(null);
   const typed = React.useRef("");
 
-  // Follow external changes (reset, programmatic value) without fighting our own emissions.
   const lastEmitted = React.useRef(value);
   React.useEffect(() => {
     if (value === lastEmitted.current) return;
@@ -177,7 +163,7 @@ export function SegmentedTimeInput({ id, value, onChange, label, invalid, disabl
       if (segment === "hour") {
         if (n >= 1 && n <= 12) {
           pickHour(n);
-          typed.current = n >= 2 || buffer.length === 2 ? "" : buffer; // "1" may continue to 10-12
+          typed.current = n >= 2 || buffer.length === 2 ? "" : buffer;
         } else {
           const single = Number(e.key);
           typed.current = "";

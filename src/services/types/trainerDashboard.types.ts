@@ -19,15 +19,8 @@ export interface DashboardSummary {
 }
 
 export interface DashboardCourse {
-  /** The real course id. This used to be the course *name* used as a key. */
   id: string;
   name: string;
-  /**
-   * The course's category.
-   *
-   * It replaces `level`, which had no column behind it — the client sent ""
-   * for every course. A category is what a course actually carries.
-   */
   category?: string;
   deliveryMode: string;
   trainees: number;
@@ -35,9 +28,7 @@ export interface DashboardCourse {
   hours?: number | string | null;
   batches: number;
   avgProgress: number;
-  /** The next class on any batch of this course, or null. Display label once mapped ("08 Dec 2026 · 10:00 AM"). */
   nextSession: string | null;
-  /** Start time of that class as the API sends it (HH:MM); folded into `nextSession` by the mapper. */
   nextSessionTime?: string | null;
   institutionNames?: string[];
 }
@@ -128,7 +119,6 @@ export interface TrainerDashboardData {
   courses: DashboardCourse[];
   upcomingSchedule: DashboardScheduleItem[];
   traineesNeedingSupport: DashboardTraineeSupport[];
-  /** Multi-institution support: full assigned institutions, batches, sessions and pending submissions. */
   institutions?: DashboardInstitution[];
   batches?: DashboardBatchItem[];
   recentSessions?: DashboardSessionItem[];

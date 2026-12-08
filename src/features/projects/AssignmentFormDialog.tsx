@@ -35,7 +35,6 @@ const MAX_MARKS_LIMIT = 99999.99;
 const timeInZone = new Intl.DateTimeFormat("en-GB", { timeZone: APP_TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false });
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: APP_TIME_ZONE });
 
-/** The deadline as Asia/Kolkata wall-clock parts, which is how the API reads and writes it. */
 const splitDeadline = (iso: string): { date: string; time: string } => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { date: "", time: "" };
@@ -52,7 +51,6 @@ const formatBatchDate = (value: unknown): string => {
 };
 
 const STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", PLANNED: "Planned", ENDED: "Ended", COMPLETED: "Completed", CANCELLED: "Cancelled" };
-/** Only batches that are running or upcoming can receive a NEW project (same rule as the server). */
 const isEligible = isBatchEligibleForNewContent;
 const batchStart = (row: Row) => row.startDate ?? row.start_date;
 const batchEnd = (row: Row) => row.endDate ?? row.end_date;
@@ -67,7 +65,6 @@ function SectionTitle({ icon: Icon, children }: { icon: typeof FileText; childre
   );
 }
 
-/** Label (13px, semibold unless `plain`) + control + hint / error, wired with aria-describedby. */
 function Block({
   id,
   label,
@@ -111,11 +108,6 @@ function Block({
 
 const inputClass = "h-[38px] rounded-[6px] text-[13px] placeholder:text-[#9CA3AF]";
 
-/**
- * Assign a project (or edit one). Left: name and plain-text use case. Right: Institution -> Course -> Batches and the
- * Asia/Kolkata deadline. Only ACTIVE / upcoming batches can be added (the server enforces it too); on edit, batches already
- * on the assignment that have since ended stay visible as chips. Validation messages appear as fields are touched.
- */
 export function AssignmentFormDialog({
   open,
   onOpenChange,
@@ -148,7 +140,6 @@ export function AssignmentFormDialog({
   const touch = (key: string) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
   const snapshot = (parts: unknown[]) => JSON.stringify(parts);
 
-  // Reset from the record each time the dialog opens.
   useEffect(() => {
     if (!open) return;
     const split = assignment ? splitDeadline(assignment.deadline) : { date: "", time: "" };
@@ -160,7 +151,6 @@ export function AssignmentFormDialog({
     setCourseId(assignment?.courseId ?? "");
     setInstitutionId("");
     setBatchIds(ids);
-    // Maximum marks are required: a new project starts at 100; an old ungraded project must be given a value.
     const marks = assignment ? (assignment.maxMarks != null ? String(assignment.maxMarks) : "") : "100";
     setMaxMarks(marks);
     setTouched({});
@@ -190,7 +180,6 @@ export function AssignmentFormDialog({
 
   const byId = useMemo(() => new Map(batches.map((b) => [String(b.id), b])), [batches]);
 
-  // Institutions / courses come from the trainer's own batches (any status, so an empty course can explain itself).
   const institutions = useMemo(
     () =>
       Array.from(new Map(batches.map((b) => [String(b.institutionId ?? ""), String(b.institutionName ?? "Institution")])))
@@ -208,15 +197,12 @@ export function AssignmentFormDialog({
     [batches, institutionId]
   );
 
-  // Editing a project whose batches span two or more institutions: no single institution is forced, every batch is
-  // shown under its own institution. (Creating always stays institution -> course -> batches.)
   const multiEdit = useMemo(() => {
     if (!editing || !assignment) return false;
     const ids = new Set(assignment.batches.map((b) => String(b.institutionId ?? byId.get(b.id)?.institutionId ?? "")).filter(Boolean));
     return ids.size > 1;
   }, [editing, assignment, byId]);
 
-  // Editing: the institution follows the assignment's batches. Creating: a lone institution / course is picked for the trainer.
   useEffect(() => {
     if (!open || batchesState !== "ready") return;
     if (multiEdit) return;
@@ -250,7 +236,6 @@ export function AssignmentFormDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [eligibleBatches]
   );
-  // Multi-institution edit: the eligible batches of the course grouped under their institution.
   const batchGroups = useMemo(() => {
     if (!multiEdit) return [];
     const groups = new Map<string, { name: string; options: ReturnType<typeof toOption>[] }>();
@@ -266,7 +251,6 @@ export function AssignmentFormDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multiEdit, eligibleBatches]);
   const eligibleIds = useMemo(() => new Set(eligibleBatches.map((b) => String(b.id))), [eligibleBatches]);
-  // On edit, batches already on the assignment that are no longer eligible stay as chips (the server decides if they can go).
   const lockedBatches = useMemo(
     () =>
       editing
@@ -322,7 +306,6 @@ export function AssignmentFormDialog({
   const valid = Object.keys(clientErrors).length === 0 && batchesState === "ready";
   const dirty = snapshot([title, description, date, time, courseId, [...batchIds].sort(), maxMarks]) !== initial.current;
 
-  // A server-side deadline error was raised for the date and time it was sent with; clear it once either changes.
   useEffect(() => {
     setServerErrors((prev) => {
       if (!prev.deadline && !prev.date && !prev.time) return prev;

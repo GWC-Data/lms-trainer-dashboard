@@ -20,13 +20,9 @@ interface AssessmentQuestionsTableProps {
   canUpdate: boolean;
   canDelete: boolean;
   saving: boolean;
-  /** Optional client-side page size (e.g. 10). When > 0 and rows exceed pageSize, shows compact pagination. */
   pageSize?: number;
-  /** Hide the right-side actions column (useful for read-only review summaries). */
   hideActions?: boolean;
-  /** Render without its own border/radius when nested in a parent card. */
   bare?: boolean;
-  /** Icon for the remove action (defaults to archive). */
   removeIcon?: 'archive' | 'trash';
   onView?: (row: Row) => void;
   onEdit?: (row: Row) => void;

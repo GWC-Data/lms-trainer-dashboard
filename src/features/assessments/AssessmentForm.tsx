@@ -24,7 +24,6 @@ interface FormValues {
 }
 type Errors = Partial<Record<keyof FormValues | "form", string>>;
 
-// Backend field name -> form field name, so server validation lands beside the right input.
 const SERVER_FIELD: Record<string, keyof FormValues> = {
   title: "title", description: "description", courseId: "courseId", batchId: "batchId", passingMarks: "passingMarks",
   maxAttempts: "maxAttempts", durationMinutes: "durationMinutes", scheduledStart: "availableFrom", scheduledEnd: "deadline", status: "status",
@@ -43,16 +42,6 @@ const fromRow = (row: Row): FormValues => ({
   availableFrom: dateOnly(row.scheduledStart), deadline: dateOnly(row.scheduledEnd), status: String(row.status ?? "DRAFT"),
 });
 
-/**
- * Create / edit a quiz or an assignment against POST /assessments and PUT /assessments/:id.
- * Rules mirrored from the backend schema and database constraints:
- *  - title 2-200, description <= 2000, maxAttempts 1-20, duration 1-1440, passing marks 0-100000
- *  - the batch must belong to the chosen course
- *  - scheduled end must be after scheduled start (database check)
- *  - total marks are not a field: they are the sum of the question marks, so passing marks cannot exceed it
- *    and are therefore set after questions exist (creating with passing marks > 0 violates the database check)
- *  - publishing needs at least one question (enforced by the server and reported here)
- */
 export default function AssessmentForm({ kind, row, open, onClose }: { kind: AssessmentKind; row: Row | null; open: boolean; onClose: () => void }) {
   const editing = Boolean(row);
   const isCreateAssignment = kind === "ASSIGNMENT" && !editing;
@@ -72,7 +61,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
     setErrors({});
   }, [open, row, kind]);
 
-  // Load assigned courses once when creating an assignment (cached for 60s via listAll/listCache)
   useEffect(() => {
     if (!open || editing || kind !== "ASSIGNMENT") return;
     let cancelled = false;
@@ -94,7 +82,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
     return () => { cancelled = true; };
   }, [open, editing, kind]);
 
-  // Load batches only after a course is selected, scoped to that courseId
   useEffect(() => {
     if (!open || editing || kind !== "ASSIGNMENT" || !values.courseId) {
       setBatches([]);
@@ -126,7 +113,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
     () => batches.filter((batch) => String(batch.courseId) === values.courseId && isBatchEligibleForNewContent(batch)),
     [batches, values.courseId]
   );
-  // A date error (client or server) describes the dates it was raised for; drop it as soon as either date changes.
   useEffect(() => {
     setErrors((prev) => {
       if (!prev.availableFrom && !prev.deadline && !prev.form) return prev;
@@ -317,7 +303,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                 </p>
               )}
 
-              {/* Assignment Details */}
               <div className="space-y-4">
                 <Field id="a-title" label="Assignment title" required error={errors.title}>
                   {(p) => (
@@ -357,7 +342,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                 </div>
               </div>
 
-              {/* Assignment Settings */}
               <section aria-labelledby="assignment-settings-heading" className="space-y-3 border-t border-[#F1F5F9] pt-4">
                 <h3 id="assignment-settings-heading" className="text-[16px] font-semibold leading-5 text-[#142B49]">
                   Assignment settings
@@ -421,7 +405,6 @@ export default function AssessmentForm({ kind, row, open, onClose }: { kind: Ass
                 </div>
               </section>
 
-              {/* Marks & Draft Information */}
               <div className="flex items-start gap-2.5 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2.5 text-[12px] font-normal leading-[18px] text-[#64748B]">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
                 <span>

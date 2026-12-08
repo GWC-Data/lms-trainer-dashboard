@@ -5,7 +5,6 @@ export type SessionPhase = "UPCOMING" | "ONGOING" | "ENDED" | "CANCELLED";
 export type SessionSource = "SELF" | "ADMIN" | "TRAINER";
 export type EditScope = "SINGLE" | "GROUP";
 
-/** One scheduled session of one batch, as returned by GET /attendance/calendar. */
 export interface CalendarSession {
   id: string;
   batchId: string;
@@ -15,7 +14,6 @@ export interface CalendarSession {
   courseName: string;
   institutionId: string;
   institutionName: string;
-  /** Sessions created by one scheduling operation share a group id. */
   groupId: string | null;
   groupSize: number;
   title: string;
@@ -23,9 +21,7 @@ export interface CalendarSession {
   sessionType: SessionType | string;
   venue: string | null;
   meetingLink: string | null;
-  /** YYYY-MM-DD, Asia/Kolkata calendar day. */
   sessionDate: string;
-  /** HH:mm wall-clock, Asia/Kolkata. */
   startTime: string;
   endTime: string | null;
   status: "OPEN" | "CLOSED" | "CANCELLED" | string;
@@ -45,7 +41,6 @@ export interface CalendarSession {
 
 export interface CalendarSessionDetail {
   session: CalendarSession;
-  /** Every member of the group the caller can see (empty for an ungrouped session). */
   group: CalendarSession[];
 }
 

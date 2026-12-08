@@ -234,7 +234,6 @@ export function AssignmentReportPanel({
     : [];
 
   const columns: Column<AssignmentReportRow>[] = useMemo(() => {
-    // With no per-assignment columns the table has only four columns: let them share the full width.
     const fill = !data?.selectedAssignment && (data?.assignments ?? []).length === 0;
     const pinnedReg: Column<AssignmentReportRow> = {
       key: "registrationNumber",

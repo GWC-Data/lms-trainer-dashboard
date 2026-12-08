@@ -2,14 +2,6 @@ import { apiClient } from "@/services/api/apiClient";
 import { triggerDownload } from "@/lib/utils";
 import { emitDataChanged } from "@/lib/dataEvents";
 
-/**
- * Excel attendance register API (backend: modules/attendance/attendance.register.routes.ts).
- *
- *   GET  /attendance/template?batchId&date      -> .xlsx download of the eligible roster
- *   POST /attendance/uploads/preview            -> validate a completed file (writes nothing)
- *   POST /attendance/uploads/submit             -> create the session and all records atomically
- */
-
 export type RegisterStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
 export const REGISTER_STATUSES: RegisterStatus[] = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
@@ -70,10 +62,6 @@ export interface RegisterSubmitResult {
   summary: { present: number; absent: number; late: number; excused: number };
 }
 
-/**
- * Meaningful template file name: Attendance_<BatchCode>_<YYYY-MM-DD>.xlsx, from the SELECTED batch and date (one attendance
- * session per batch per day, so the start time is not part of it). Falls back to the batch name when there is no code.
- */
 export const attendanceTemplateFileName = (
   batch: { code?: unknown; name?: unknown },
   date: string
@@ -89,7 +77,6 @@ export const attendanceTemplateFileName = (
   return `Attendance_${label}_${date}.xlsx`;
 };
 
-/** Downloads the template under a client-chosen file name (the server's suggested name is not used). */
 export async function downloadAttendanceTemplate(
   batchId: string,
   date: string,
@@ -147,13 +134,6 @@ export async function submitAttendanceRegister(body: RegisterSubmitBody): Promis
   emitDataChanged("/attendance/records");
   return response.data.data;
 }
-
-// ---------------------------------------------------------------------------
-// In-app register (same service as the Excel submit, JSON instead of a file)
-//
-//   GET  /attendance/roster?batchId&date   -> the eligible roster + its hash
-//   POST /attendance/register              -> { batchId, sessionDate, startTime, endTime, entries[{enrollmentId, status, remarks}] }
-// ---------------------------------------------------------------------------
 
 export interface InAppRosterTrainee {
   enrollmentId: string;

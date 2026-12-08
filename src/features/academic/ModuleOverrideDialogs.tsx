@@ -23,7 +23,6 @@ import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { customizeModule, hideModule, resetModule, type BatchRef } from "./moduleOverrides";
 
-/** The trainer's own batches of one course that can still be changed (not completed / cancelled). */
 export function useCourseBatches(courseId: string, enabled = true): { batches: BatchRef[]; loading: boolean } {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
@@ -61,10 +60,6 @@ export function useCourseBatches(courseId: string, enabled = true): { batches: B
   return { batches, loading };
 }
 
-/**
- * Batches that came from a module's override lists (reset / remove of a copy) only carry an id and a name. Fill in the
- * institution from the trainer's own batch list so the checklist can tell identically named batches apart.
- */
 function useWithInstitutions(batches: BatchRef[], enabled: boolean): BatchRef[] {
   const missing = batches.some((b) => !b.institutionName);
   const [rows, setRows] = useState<Row[]>([]);
@@ -110,7 +105,6 @@ function BatchChecklist({
 }) {
   const toggle = (id: string, on: boolean) => onChange(on ? [...selected, id] : selected.filter((x) => x !== id));
   const all = batches.length > 0 && selected.length === batches.length;
-  // Two or more institutions: group the batches under an institution heading (never one flat, ambiguous list).
   const grouped = spansInstitutions(batches);
   const groups = grouped
     ? Array.from(
@@ -186,12 +180,6 @@ const headerClass = "shrink-0 space-y-0 border-b border-[#E5E7EB] px-5 py-4 pr-1
 const bodyClass = "min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4";
 const footerClass = "shrink-0 gap-2 border-t border-[#E5E7EB] px-5 py-3";
 
-/**
- * Initial selection when a dialog opens (and whenever its batch list changes):
- *  - opened from a page filtered to one institution -> only that institution's batches;
- *  - all batches belong to one institution -> all of them (nothing ambiguous to choose between);
- *  - batches of 2+ institutions and no institution in context -> none, the trainer must choose.
- */
 function useSelection(open: boolean, batches: BatchRef[], preselectInstitutionId?: string, initial?: string[]) {
   const key = batches.map((b) => `${b.batchId}:${institutionKey(b)}`).join(",");
   const [selected, setSelected] = useState<string[]>([]);
@@ -208,19 +196,15 @@ function useSelection(open: boolean, batches: BatchRef[], preselectInstitutionId
 export interface OverrideDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The shared module (or a copy / hidden row for reset). */
   module: Row;
-  /** Candidate batches; for reset these are the batches that can be reset. */
   batches: BatchRef[];
   loading?: boolean;
-  /** The institution the opening page is filtered to; only its batches are preselected. */
   preselectInstitutionId?: string;
   onDone: () => void;
 }
 
 type FormErrors = Partial<Record<"title" | "description" | "sequence" | "batches" | "form", string>>;
 
-/** Edit a shared module: step 1 choose batches, step 2 the same fields as the module edit form. */
 export function CustomizeModuleDialog({ open, onOpenChange, module, batches: rawBatches, loading, preselectInstitutionId, onDone }: OverrideDialogProps) {
   const batches = useWithInstitutions(rawBatches, open);
   const [step, setStep] = useState<1 | 2>(1);
@@ -351,7 +335,6 @@ export function CustomizeModuleDialog({ open, onOpenChange, module, batches: raw
   );
 }
 
-/** Remove a shared module for chosen batches only. */
 export function HideModuleDialog({ open, onOpenChange, module, batches: rawBatches, loading, preselectInstitutionId, onDone }: OverrideDialogProps) {
   const batches = useWithInstitutions(rawBatches, open);
   const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);
@@ -394,7 +377,6 @@ export function HideModuleDialog({ open, onOpenChange, module, batches: rawBatch
   );
 }
 
-/** Reset to the admin version for the batches where this module is customised or hidden. */
 export function ResetModuleDialog({ open, onOpenChange, module, batches: rawBatches, preselectInstitutionId, onDone }: OverrideDialogProps) {
   const batches = useWithInstitutions(rawBatches, open);
   const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);

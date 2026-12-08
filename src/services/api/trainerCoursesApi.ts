@@ -17,10 +17,7 @@ import type {
   BackendDocumentItem,
 } from "../types/trainerCourses.types";
 
-// Cached per signed-in session: keyed by the in-memory access token, so another user (or a signed-out
-// client) can never be served the previous user's courses and batches.
 let cachedTrainerFilters: TrainerFiltersData | null = null;
-/** Who the cached filters belong to, so they are never served to another account. */
 let cachedForUser: string | null = null;
 let trainerFiltersInFlight: Promise<TrainerFiltersData> | null = null;
 
@@ -30,19 +27,9 @@ export function clearTrainerFiltersCache(): void {
   trainerFiltersInFlight = null;
 }
 
-/**
- * Trainer filter lists: courses and batches.
- * v1 has no combined filter route, so this loads GET /courses and GET /batches
- * (both scoped to the trainer by the backend). The v1 page size cap is 100.
- * Cached in memory so changing routes/filters never triggers repeated API calls.
- */
 export async function getTrainerFiltersApi(
   forceRefresh = false
 ): Promise<TrainerFiltersData> {
-  // Keyed on the signed-in user rather than on the access token, which is no
-  // longer readable here. It is also the more useful key: the token rotated
-  // every fifteen minutes, so a silent refresh used to discard filters that
-  // were still correct for the same trainer.
   const who = getApiClientSession();
   if (!who || who !== cachedForUser) clearTrainerFiltersCache();
   if (!forceRefresh && cachedTrainerFilters) {
@@ -52,7 +39,6 @@ export async function getTrainerFiltersApi(
     return trainerFiltersInFlight;
   }
 
-  // listAll pages through every result (no 100-row cap) and shares a 60s cache with the other trainer pages.
   trainerFiltersInFlight = Promise.all([listAll("/courses"), listAll("/batches")])
     .then(([courseRows, batchRows]) => {
       const rawData = { courses: courseRows as any[], batches: batchRows as any[] };
@@ -96,10 +82,6 @@ export async function getTrainerFiltersApi(
   return trainerFiltersInFlight;
 }
 
-/**
- * Real Trainer Courses API: GET /courses
- * Bearer JWT authenticated. Returns courses scoped strictly to the trainer with pagination.
- */
 export async function getTrainerCoursesApi(params?: {
   page?: number;
   limit?: number;
@@ -132,10 +114,6 @@ export async function getTrainerCoursesApi(params?: {
   };
 }
 
-/**
- * Real Single Trainer Course Details API: GET /courses/:courseId
- * Scoped to trainer. Returns course metadata (name, code, hours, deliveryMode, description).
- */
 export async function getTrainerCourseByIdApi(
   courseId: string
 ): Promise<{ success: boolean; data?: TrainerCourseDetail; message?: string }> {
@@ -153,10 +131,6 @@ export async function getTrainerCourseByIdApi(
   return res.data;
 }
 
-/**
- * Maps a v1 module row (title, description, sequence, durationHours, status)
- * onto the shape the trainer screens already render (moduleName, orderIndex, ...).
- */
 const mapV1Module = (m: any, courseId: string): BackendModuleItem =>
   ({
     ...m,
@@ -168,11 +142,6 @@ const mapV1Module = (m: any, courseId: string): BackendModuleItem =>
     orderIndex: m.sequence != null ? Number(m.sequence) : undefined,
   }) as BackendModuleItem;
 
-/**
- * Modules of one course: GET /courses/:courseId/modules.
- * v1 has no flat modules list, so a course must be selected. Without one this
- * returns an empty list rather than calling a route that does not exist.
- */
 export async function getModulesApi(params?: {
   courseId?: string;
   batchId?: string;
@@ -196,11 +165,6 @@ export async function getModulesApi(params?: {
   };
 }
 
-/**
- * Create Module: POST /courses/:courseId/modules.
- * v1 requires a course and a sequence (the module's order number).
- * Body: { title, description, sequence, durationHours }.
- */
 export async function createModuleApi(payload: CreateModulePayload): Promise<{
   success: boolean;
   message: string;
@@ -226,10 +190,6 @@ export async function createModuleApi(payload: CreateModulePayload): Promise<{
   return { success: response.data.success, message: response.data.message };
 }
 
-/**
- * Real Update Module API: PUT /modules/:id
- * Updates module title, description, orderIndex, or durationHours.
- */
 export async function updateModuleApi(
   id: string,
   payload: UpdateModulePayload
@@ -238,8 +198,6 @@ export async function updateModuleApi(
   message: string;
   module?: BackendModuleItem;
 }> {
-  // v1 PUT /modules/:moduleId accepts title, description, sequence, durationHours, status.
-  // A module cannot be moved to another course, so payload.courseId is not sent.
   const body: Record<string, unknown> = {};
   if (payload.moduleName !== undefined) {
     body.title = payload.moduleName.trim();
@@ -261,10 +219,6 @@ export async function updateModuleApi(
   return { success: response.data.success, message: response.data.message };
 }
 
-/**
- * Real Delete Module API: DELETE /modules/:id
- * Deletes a module and logs audit trail.
- */
 export async function deleteModuleApi(
   id: string
 ): Promise<{ success: boolean; message: string }> {
@@ -276,10 +230,6 @@ export async function deleteModuleApi(
   return response.data;
 }
 
-/**
- * Real Documents API: GET /api/documents
- * Query params: courseId, batchId, moduleId, search, page, limit
- */
 export async function getDocumentsApi(params?: {
   courseId?: string;
   batchId?: string;
@@ -320,10 +270,6 @@ export async function getDocumentsApi(params?: {
   return response.data;
 }
 
-/**
- * Real Document Upload API: POST /api/documents/upload
- * Multipart form data containing: file, title, courseId, batchId, moduleId
- */
 export async function uploadDocumentApi(formData: FormData): Promise<{
   success: boolean;
   message: string;
@@ -341,9 +287,6 @@ export async function uploadDocumentApi(formData: FormData): Promise<{
   return response.data;
 }
 
-/**
- * Real Update Document API: PUT /api/documents/:id
- */
 export async function updateDocumentApi(
   id: string,
   title: string
@@ -356,9 +299,6 @@ export async function updateDocumentApi(
   return response.data;
 }
 
-/**
- * Real Delete Document API: DELETE /api/documents/:id
- */
 export async function deleteDocumentApi(
   id: string
 ): Promise<{ success: boolean; message: string }> {

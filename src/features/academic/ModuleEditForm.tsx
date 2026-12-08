@@ -33,10 +33,6 @@ function toEditValues(mod: Row): EditValues {
   };
 }
 
-/**
- * Focused single-module edit form (`/trainer/content/modules/[moduleId]/edit`).
- * Only the trainer who created a batch-scoped module (with `module:update`) can edit it.
- */
 export default function ModuleEditForm({
   moduleId,
   onCancel,

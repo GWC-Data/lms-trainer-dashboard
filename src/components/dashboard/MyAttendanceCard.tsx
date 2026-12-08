@@ -11,9 +11,6 @@ interface MyAttendanceCardProps {
   className?: string;
 }
 
-/**
- * Attendance overview across the trainer's batches in the active institution scope.
- */
 export function MyAttendanceCard({ summary, className }: MyAttendanceCardProps) {
   const sessions = summary.myAttendance?.totalSessions ?? 0;
   const recordedCount = summary.attendanceRecordedCount ?? sessions;

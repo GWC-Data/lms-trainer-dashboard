@@ -36,7 +36,6 @@ function ModuleFormShell({
   );
 }
 
-/** Dedicated `/trainer/content/modules/create` page with SweetAlert2 discard confirmation. */
 export function ModuleCreatePage({
   institutionId,
   courseId,

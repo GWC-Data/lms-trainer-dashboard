@@ -1,4 +1,3 @@
-/* Orbital loader. Transform/opacity only; every loop is seamless. Sizes come from the --pl-* variables. */
 .stage {
   --pl-size: 168px;
   --pl-logo: 72px;
@@ -43,7 +42,6 @@
   opacity: 0.8;
 }
 
-/* 3s particle: fading comet trail (masked conic arc) behind a terracotta dot, on the outer orbit. */
 .particle {
   animation: pl-spin 3s linear infinite;
   background: conic-gradient(from 0deg, rgba(222, 137, 106, 0) 0deg 285deg, rgba(222, 137, 106, 0.55) 360deg);
@@ -70,7 +68,6 @@
   animation: pl-spin 10s linear infinite;
 }
 
-/* Icon slot: placed on the ring at --a, kept upright against the 10s spin, with a gentle float inside. */
 .slot {
   position: absolute;
   top: 50%;

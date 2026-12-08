@@ -10,11 +10,9 @@ export interface PickableAssignment {
   id: string;
   title: string;
   batchName: string;
-  /** Listed but not selectable (for example "Max marks not set"), with an optional link to fix it. */
   blocked?: { note: string; linkLabel?: string; href?: string };
 }
 
-/** "Choose assignment": a searchable list (title + batch). Picking one hands its id to the caller, which continues the flow. */
 export function AssignmentPickerDialog({
   open,
   onClose,

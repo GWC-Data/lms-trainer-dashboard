@@ -105,8 +105,6 @@ export default function FeedbackReceivedPage() {
   const [summaryState, setSummaryState] = useState<SummaryState>({ status: "loading" });
   const [tick, setTick] = useState(0);
   const [options, setOptions] = useState<FilterOptions>({ courses: [], batches: [], institutions: [] });
-  // The first (page-wide) summary request reads the current institution without depending on it, so changing the
-  // institution refreshes only the rating summary (below) and never blanks the page.
   const institutionRef = useRef<string | undefined>(undefined);
   institutionRef.current = filters.institutionId;
   const [fallbackTotal, setFallbackTotal] = useState<number | null>(null);
@@ -229,7 +227,6 @@ export default function FeedbackReceivedPage() {
     return () => controller.abort();
   }, [filters, page, tick]);
 
-  // Course and batch choices narrow to the chosen institution (all of them when "All institutions").
   const institutionBatches = useMemo(
     () => (filters.institutionId ? options.batches.filter((b) => b.institutionId === filters.institutionId) : options.batches),
     [options.batches, filters.institutionId]
@@ -244,7 +241,6 @@ export default function FeedbackReceivedPage() {
     return institutionBatches.filter((b) => b.courseId === filters.courseId);
   }, [institutionBatches, filters.courseId]);
 
-  // Ratings follow the institution filter. Skipped on the first run: the page-wide request above already used it.
   const summaryFirstRun = useRef(true);
   useEffect(() => {
     if (summaryFirstRun.current) {
@@ -266,7 +262,6 @@ export default function FeedbackReceivedPage() {
     setFilters((prev) => {
       const next: ReceivedFeedbackFilters = { ...prev, [key]: value || undefined };
       if (key === "institutionId") {
-        // A course / batch of another institution no longer applies.
         const keep = (batch: FilterOptions["batches"][number]) => !value || batch.institutionId === value;
         if (prev.batchId && !options.batches.some((b) => b.id === prev.batchId && keep(b))) next.batchId = undefined;
         if (prev.courseId && !options.batches.some((b) => b.courseId === prev.courseId && keep(b))) next.courseId = undefined;
@@ -362,7 +357,6 @@ export default function FeedbackReceivedPage() {
         </div>
       ) : result?.available ? (
         <>
-          {/* Filters: four selects directly under the header, no outer card */}
           {(totalUnfiltered > 0 || filtered) && (
             <div className="form-enter flex min-w-0 flex-col gap-2">
               <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">

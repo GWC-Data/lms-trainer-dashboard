@@ -16,7 +16,6 @@ import MaterialForm from "./MaterialForm";
 const LIST_PATH = "/trainer/content/documents";
 const RESTORE_FLAG = "trainer.materials.restore";
 
-/** The Materials list restores its filters and page when this flag is set (see MaterialsPage). */
 const flagListRestore = () => {
   try {
     sessionStorage.setItem(RESTORE_FLAG, "1");
@@ -57,7 +56,6 @@ function MaterialFormShell({
   );
 }
 
-/** Shared SweetAlert2 leave guard; the Materials list restores its filters when leaving through this page's own controls. */
 function useMaterialFormNavigation() {
   const { setDirty, leave, leaveClean } = useLeaveGuard();
   return {
@@ -70,7 +68,6 @@ function useMaterialFormNavigation() {
   };
 }
 
-/** /trainer/content/documents/create */
 export function MaterialCreatePage({ institutionId }: { institutionId?: string }) {
   const { onDirtyChange, leave, done } = useMaterialFormNavigation();
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -92,7 +89,6 @@ export function MaterialCreatePage({ institutionId }: { institutionId?: string }
   );
 }
 
-/** /trainer/content/documents/[materialId]/edit */
 export function MaterialEditPage({ materialId }: { materialId: string }) {
   const { onDirtyChange, leave, done } = useMaterialFormNavigation();
   const [material, setMaterial] = useState<Row | null>(null);

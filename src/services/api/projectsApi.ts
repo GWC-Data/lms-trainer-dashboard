@@ -2,7 +2,6 @@ import { apiClient } from "./apiClient";
 import { emitDataChanged } from "@/lib/dataEvents";
 import type { MarksPreview } from "./assignmentsApi";
 
-/** A project submission as returned by GET /projects (staff view, scoped on the server to the trainer's batches). */
 export interface ProjectRecord {
   id: string;
   fileName: string;
@@ -18,7 +17,6 @@ export interface ProjectRecord {
   registrationNumber: string | null;
   institutionId: string;
   institutionName: string;
-  /** Set when the submission answers a trainer-assigned project; null/absent for plain submissions. */
   assignmentId?: string | null;
   assignmentTitle?: string | null;
   isLate?: boolean;
@@ -37,17 +35,12 @@ export interface ProjectListQuery {
   search?: string;
   page: number;
   limit: number;
-  /** Ask for the filtered totals in the same response (one request instead of separate KPI calls). */
   includeSummary?: boolean;
 }
 
 const LATIN1_NON_ASCII = /[\u0080-\u00ff]/;
 const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
 
-/**
- * Recover UTF-8 filenames corrupted when multipart parsers decode raw UTF-8 filename bytes
- * as Latin-1 (e.g. `→` becoming `â†’`). Never strips legitimate Unicode characters.
- */
 export const repairUtf8Mojibake = (value: string): string => {
   if (!value || !LATIN1_NON_ASCII.test(value)) return value;
   const bytes = new Uint8Array(value.length);
@@ -98,14 +91,11 @@ export async function getProject(id: string, signal?: AbortSignal): Promise<Proj
   return normalizeProject(response.data.data);
 }
 
-/** The document is streamed by the API after a scope check; no storage URL ever reaches the browser. */
 export const projectFilePath = (id: string, download = false) =>
   `/projects/${encodeURIComponent(id)}/file${download ? "?download=1" : ""}`;
 
-/** Submitted documents carry no separate title, so the file name (without its extension) is the project's name. */
 export const projectTitle = (p: Pick<ProjectRecord, "fileName">) => p.fileName.replace(/\.[^./\\]+$/, "") || p.fileName;
 
-/** Compact file type label for metadata lines (e.g. "PDF", "DOCX"). */
 export const projectFileKindLabel = (p: Pick<ProjectRecord, "fileName" | "mimeType">): string => {
   const mime = String(p.mimeType ?? "").toLowerCase();
   const lowerName = String(p.fileName ?? "").toLowerCase();
@@ -119,10 +109,6 @@ export const projectFileKindLabel = (p: Pick<ProjectRecord, "fileName" | "mimeTy
 export const projectStatusCode = (cause: unknown): number | undefined =>
   (cause as { response?: { status?: number } })?.response?.status;
 
-// ---------------------------------------------------------------------------
-// Trainer-assigned projects
-// ---------------------------------------------------------------------------
-
 export type AssignmentStatus = "PUBLISHED" | "CLOSED";
 export type AssignmentTraineeStatus = "SUBMITTED" | "LATE" | "PENDING";
 
@@ -131,14 +117,12 @@ export interface AssignmentCounts {
   submitted: number;
   late: number;
   pending: number;
-  /** Submissions with marks given (0 until marks exist). */
   evaluated?: number;
 }
 
 export interface AssignmentBatch {
   id: string;
   name: string;
-  /** Which institution the batch belongs to (a project can span batches of two institutions). */
   institutionId?: string | null;
   institutionName?: string | null;
 }
@@ -153,7 +137,6 @@ export interface ProjectAssignment {
   courseName: string | null;
   createdBy: string;
   createdAt?: string;
-  /** Optional maximum marks; null / absent = the project is not graded. */
   maxMarks?: number | null;
   batches: AssignmentBatch[];
   counts: AssignmentCounts;
@@ -193,10 +176,8 @@ export interface AssignmentListQuery {
 export interface AssignmentInput {
   title: string;
   description: string;
-  /** "YYYY-MM-DDTHH:mm" is read by the API as Asia/Kolkata wall-clock time. */
   deadline: string;
   batchIds: string[];
-  /** Omit or null for an ungraded project. */
   maxMarks?: number | null;
 }
 
@@ -248,10 +229,8 @@ export async function deleteProjectAssignment(id: string): Promise<void> {
   await apiClient.delete(`/project-assignments/${encodeURIComponent(id)}`);
 }
 
-/** Submitted / total for the "Submitted x/y" cell (late submissions count as submitted). */
 export const assignmentSubmittedCount = (c: AssignmentCounts) => c.submitted + c.late;
 
-/** "Due in 3 days" / "Due today" / "Overdue", from the deadline instant. */
 export const deadlineBadge = (deadlineIso: string, now = Date.now()): { label: string; overdue: boolean } => {
   const diff = new Date(deadlineIso).getTime() - now;
   if (Number.isNaN(diff)) return { label: "", overdue: false };
@@ -264,18 +243,10 @@ export const deadlineBadge = (deadlineIso: string, now = Date.now()): { label: s
 
 export const ASSIGNMENTS_UNAVAILABLE_MESSAGE = "Project assignments are not available yet.";
 
-/**
- * True when the server cannot serve assignments yet: 503 (table not installed) or a 404 ROUTE_NOT_FOUND (a backend build
- * without the feature). A 404 for a specific assignment (a real "not found") is not this.
- */
 export const isAssignmentsUnavailable = (cause: unknown): boolean => {
   const response = (cause as { response?: { status?: number; data?: { error?: { code?: string } } } })?.response;
   return response?.status === 503 || (response?.status === 404 && response.data?.error?.code === "ROUTE_NOT_FOUND");
 };
-
-// ---------------------------------------------------------------------------
-// Marks
-// ---------------------------------------------------------------------------
 
 export interface ProjectEvaluationInput {
   marks: number;
@@ -294,13 +265,8 @@ export async function clearProjectEvaluation(assignmentId: string, submissionId:
   await apiClient.delete(`/project-assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(submissionId)}/evaluation`);
 }
 
-/** "45 / 50", or "Not graded" when no mark was given. */
 export const marksLabel = (marks: number | null | undefined, max: number | null | undefined): string =>
   marks === null || marks === undefined ? "Not graded" : max ? `${marks} / ${max}` : String(marks);
-
-// ---------------------------------------------------------------------------
-// Batch project report
-// ---------------------------------------------------------------------------
 
 export type ProjectCellStatus = "SUBMITTED" | "LATE" | "PENDING";
 
@@ -381,10 +347,6 @@ export async function getProjectReport(
 export const projectReportExportPath = (batchId: string, assignmentId?: string) =>
   `/reports/batches/${encodeURIComponent(batchId)}/projects/export${assignmentId ? `?assignmentId=${encodeURIComponent(assignmentId)}` : ""}`;
 
-// ---------------------------------------------------------------------------
-// Project marks (GET/PUT /project-assignments/:id/marks, template, preview; GET /project-marks)
-// ---------------------------------------------------------------------------
-
 export type ProjectMarkStatus = "EVALUATED" | "PENDING" | "NOT_SUBMITTED";
 
 export interface ProjectRegisterRow {
@@ -444,7 +406,6 @@ export async function previewProjectMarks(id: string, file: File): Promise<Marks
   return response.data.data;
 }
 
-/** One trainee's mark on one graded project (GET /project-marks). */
 export interface ProjectMarkRow {
   projectAssignmentId: string;
   projectTitle: string;
@@ -468,7 +429,6 @@ export interface ProjectMarkRow {
   remarks: string | null;
   evaluatedAt: string | null;
   status: ProjectMarkStatus;
-  /** The evaluation version to send back as expectedVersion when saving (0 = not evaluated yet). */
   version?: number;
 }
 

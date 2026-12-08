@@ -7,20 +7,17 @@ import { Input } from "@/components/ui/Input";
 import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
 import { cn } from "@/lib/utils";
 
-/** Lists longer than this get a search box and a bounded, independently scrolling body. */
 const LARGE_LIST = 8;
 
 const norm = (value: string) => value.trim().toLowerCase();
 
 const rowBase =
   "flex items-start gap-2.5 px-3 py-2.5 transition-colors duration-150 motion-reduce:transition-none max-sm:min-h-11";
-/** Selected rows get a quiet neutral tint and a thin brand edge instead of a filled peach background. */
 const rowOn = "bg-[#FDF6F3]";
 const rowOff = "hover:bg-[#F8FAFC]/80";
 const rowText = "min-w-0 flex-1 break-words text-[14px] font-normal leading-5 text-[#141413]";
 const rowMeta = "shrink-0 rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5 text-[12px] font-medium leading-4 tabular-nums text-[#64748B]";
 
-/** Heading row (label + live count) with an optional search input, followed by the bordered list. */
 function SelectionBlock({
   title,
   count,
@@ -33,7 +30,6 @@ function SelectionBlock({
 }: {
   title: string;
   count: string;
-  /** Present only when the list is large enough to justify searching. */
   searchLabel?: string;
   search: string;
   onSearch: (value: string) => void;
@@ -105,8 +101,6 @@ function SelectAllRow({
   );
 }
 
-/* ------------------------------------------------------------------ Institutions */
-
 export function InstitutionPanel({
   institutions,
   selectedIds,
@@ -118,12 +112,10 @@ export function InstitutionPanel({
 }: {
   institutions: PanelInstitution[];
   selectedIds: string[];
-  /** Only one institution exists for the course, so it is always selected. */
   locked: boolean;
   disabled?: boolean;
   invalid?: boolean;
   onChange: (ids: string[]) => void;
-  /** When the institution is fixed, show it as a plain info row instead of a disabled checkbox row. */
   infoWhenLocked?: boolean;
 }) {
   const [search, setSearch] = useState("");
@@ -176,7 +168,6 @@ export function InstitutionPanel({
           checked={allSelected}
           indeterminate={!allSelected && someSelected}
           disabled={disabled}
-          // Bulk selection always covers every eligible institution, not only those matching the search.
           onChange={(next) => onChange(next ? institutions.map((i) => i.id) : [])}
         />
       )}
@@ -217,8 +208,6 @@ export function InstitutionPanel({
   );
 }
 
-/* ----------------------------------------------------------------------- Batches */
-
 export function BatchPanel({
   institutions,
   selected,
@@ -231,13 +220,10 @@ export function BatchPanel({
   onToggleInstitution,
   onToggleAll,
 }: {
-  /** Only the selected institutions (with the applicable course's batches). */
   institutions: PanelInstitution[];
   selected: ReadonlySet<string>;
-  /** Batches that already received the module in an earlier, partly failed attempt. */
   added: ReadonlySet<string>;
   failures: Readonly<Record<string, string>>;
-  /** Exactly one batch may be chosen: no "select all" and no institution-level selection. */
   single?: boolean;
   disabled?: boolean;
   invalid?: boolean;
@@ -338,7 +324,6 @@ export function BatchPanel({
               checked={allSelected}
               indeterminate={!allSelected && selectedCount > 0}
               disabled={disabled}
-              // Bulk selection always covers every eligible batch of the selected institutions, not only filtered ones.
               onChange={onToggleAll}
             />
           )}

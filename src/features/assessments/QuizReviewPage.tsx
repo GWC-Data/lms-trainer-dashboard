@@ -9,21 +9,13 @@ import SubmissionReview from "@/features/workspace/SubmissionReview";
 
 const SUBMISSIONS_TAB = "/trainer/quizzes?tab=submissions";
 
-/**
- * Quizzes -> Submissions -> attempt review, as a dedicated page (/trainer/quizzes/submissions/[submissionId]). The data
- * fetching, grading display and evaluation save all live in SubmissionReview (layout="page"); this wrapper only adds
- * navigation. Authorization is enforced by the backend on GET /assessment-submissions/:id (trainer batch scope), so a
- * direct URL cannot bypass it: an unauthorised or unknown id renders the review's error state.
- */
 export default function QuizReviewPage({ submissionId }: { submissionId: string }) {
   const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
-  // Opened from a quiz's detail page (?from=quiz): Back returns to that quiz. Otherwise it returns to the Submissions tab.
   const [quizId, setQuizId] = useState("");
   const fromQuiz = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("from") === "quiz";
   const quizHref = quizId ? `/trainer/quizzes/${encodeURIComponent(quizId)}` : "";
 
-  // The Submissions tab keeps its filters in its URL, so going back restores them; a fresh tab has no history to go back to.
   const backToSubmissions = () => {
     if (typeof window !== "undefined" && window.history.length > 1) router.back();
     else router.push(fromQuiz && quizHref ? quizHref : SUBMISSIONS_TAB);

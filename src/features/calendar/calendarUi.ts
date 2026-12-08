@@ -14,7 +14,6 @@ export const createPath = (date?: string, time?: string) => {
 };
 export const editPath = (id: string) => `${CALENDAR_PATH}/${encodeURIComponent(id)}/edit`;
 
-/** Subtle semantic colours: upcoming = blue, ongoing = green, ended = slate, cancelled = red. */
 export const PHASE_STYLES: Record<
   SessionPhase,
   { label: string; chip: string; event: string; bar: string; badge: string }
@@ -61,20 +60,13 @@ export const sourceLabel = (s: Pick<CalendarSession, "source" | "createdByName">
 export const byTime = (a: CalendarSession, b: CalendarSession) =>
   a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
-/** Today's calendar date in Asia/Kolkata, the zone every session date is expressed in. */
 export const todayYmd = todayInBatchZone;
 
 export interface Eligibility {
   ok: boolean;
-  /** Why the batch can't receive a session on the chosen date (shown to the trainer). */
   reason?: string;
 }
 
-/**
- * Whether a new session can be scheduled for a batch on `date` (defaults to today). Mirrors the backend's
- * batchWindowErrors, which stays authoritative: cancelled/completed/ended batches are closed, and the date must fall
- * inside the batch's run and not be in the past. Viewing historical sessions is never affected by this.
- */
 export const batchEligibility = (batch: BatchFilterItem, date?: string, today = todayYmd()): Eligibility => {
   const status = resolveBatchStatus(batch);
   const start = dateOnly(batch.startDate);

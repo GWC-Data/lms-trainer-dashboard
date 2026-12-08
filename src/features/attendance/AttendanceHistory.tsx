@@ -40,13 +40,11 @@ const STATUS_CHOICES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 export default function AttendanceHistory({
   initialFilter,
 }: {
-  /** Opens the list already filtered (e.g. from "Attendance already taken" on Take attendance). */
   initialFilter?: { institutionId?: string; batchId?: string; date?: string };
 }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canCorrect = permissions.includes("attendance:correct");
 
-  // Authorised batches -> institution and batch filters (no extra permission needed).
   const [batches, setBatches] = useState<Row[]>([]);
   useEffect(() => {
     let cancelled = false;
@@ -262,7 +260,6 @@ export default function AttendanceHistory({
         columns={columns}
         rows={sessions.rows}
         rowKey={(row) => String(row.id)}
-        // Whole-row click opens the same register as "View attendance" (cancelled sessions have none).
         onRowClick={(row) => {
           if (String(row.status ?? "").toUpperCase() !== "CANCELLED") setViewing(row);
         }}
@@ -322,10 +319,6 @@ export default function AttendanceHistory({
   );
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// View attendance + corrections
-// ---------------------------------------------------------------------------------------------------------
-
 function SessionRegisterDialog({
   session,
   canCorrect,
@@ -351,7 +344,6 @@ function SessionRegisterDialog({
     let cancelled = false;
     setRecords(null);
     setError("");
-    // Reads the whole register for the session (listAll follows pagination).
     listAll("/attendance/records", { sessionId, sortBy: "name", sortOrder: "ASC" })
       .then((rows) => {
         if (!cancelled) setRecords(rows);
@@ -549,7 +541,6 @@ function CorrectionDialog({ record, onClose, onSaved }: { record: Row | null; on
     setSaving(true);
     setError("");
     try {
-      // PATCH /attendance/records/:id keeps the audit trail (attendance_corrections + audit log).
       await mutate("patch", `/attendance/records/${encodeURIComponent(String(record.id))}`, {
         status,
         reason: reason.trim(),

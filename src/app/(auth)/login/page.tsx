@@ -42,7 +42,6 @@ function LoginContent() {
   const dispatch = useAppDispatch();
 
   const { user, status, error: reduxError } = useAppSelector((state) => state.auth);
-  // Where the middleware sent the visitor from, if anywhere (validated by postLoginPath and again on the server).
   const next = searchParams?.get("next") ?? undefined;
 
   const [email, setEmail] = useState(searchParams?.get("email") ?? "");
@@ -54,7 +53,6 @@ function LoginContent() {
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Already signed in (the server loaded a Trainer session for this page): go straight in.
   useEffect(() => {
     if (status === "SUCCESS" && user) {
       router.replace(postLoginPath(next));
@@ -87,8 +85,6 @@ function LoginContent() {
       );
 
       if (loginThunk.fulfilled.match(resultAction)) {
-        // The session cookies are set. A full page load lets the server load the user for the store; the form
-        // stays busy (auth status remains LOADING) until the page is replaced.
         window.location.assign(resultAction.payload.redirectTo);
         return;
       }

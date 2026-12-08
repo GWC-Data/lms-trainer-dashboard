@@ -101,7 +101,6 @@ function ResetPasswordContent() {
       const parsed = parseApiError(err, fallback);
       const msg = apiErrorMessage(err, fallback);
       if (isInvalidLinkError(err)) {
-        // The link was used or expired while the form was open: show the "Request a new link" screen.
         setTokenError(msg);
         setTokenValid(false);
       } else if (parsed.fieldErrors.newPassword) {

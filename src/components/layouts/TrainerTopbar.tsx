@@ -34,11 +34,6 @@ const LABELS: Record<string, string> = {
   edit: "Edit",
 };
 
-/**
- * Routes that have a page (a `page.tsx`), as /trainer/... paths with `*` for a dynamic segment. A parent crumb is only a
- * link when its path is in this list; anything else (e.g. /trainer/calendar/<id>, /trainer/content, /trainer/projects/assignments)
- * is plain text so the browser never prefetches a URL that 404s. Keep in sync with src/app/(trainer)/trainer.
- */
 const PAGE_ROUTES = new Set([
   "assessments", "assignments", "assignments/*", "assignments/*/attachment", "assignments/*/edit", "assignments/create",
   "attendance", "batches", "batches/*", "calendar", "calendar/*/edit", "calendar/create",
@@ -68,7 +63,6 @@ export function TrainerTopbar() {
     displaySegments.length === 0
       ? ["Dashboard"]
       : displaySegments.map((s) => (UUID_SEGMENT.test(s) ? crumbTitles[s] ?? "Details" : LABELS[s] || s));
-  // A page may publish its own trail for this exact path (labels + links to routes that exist).
   const trail = trails[pathname];
   const items: Array<{ label: string; href?: string }> = trail
     ? trail
@@ -89,12 +83,10 @@ export function TrainerTopbar() {
           <Menu className="h-4 w-4" />
         </button>
 
-        {/* Mobile-only page title */}
         <span className="font-medium text-[#142B49] text-[13px] sm:hidden truncate">
           {items[items.length - 1]?.label || "Dashboard"}
         </span>
 
-        {/* Desktop full breadcrumbs */}
         <div className="hidden min-w-0 sm:flex items-center gap-1.5">
           <Link
             href="/trainer/dashboard"

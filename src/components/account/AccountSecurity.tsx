@@ -36,7 +36,6 @@ export interface DeviceSession {
   current?: boolean;
 }
 
-/** The `GET /auth/sessions` payload: the rows plus the account's device limit. */
 interface SessionsPayload {
   devices?: DeviceSession[];
   activeDevices?: number;
@@ -118,13 +117,8 @@ const formatSessionTime = (iso: string | null | undefined): string => {
   return Number.isNaN(ms) ? "unknown" : tsFormat.format(ms);
 };
 
-/** The checklist for the change-password dialog: the server rules plus "different from the current password". */
 const CHANGE_PASSWORD_RULES = [...PASSWORD_RULES, DIFFERENT_FROM_CURRENT_RULE];
 
-/**
- * Change password form (`POST /auth/change-password`), laid out for a dialog: a scrollable body and a footer that stays
- * reachable (also with the on-screen keyboard open). Closing the dialog unmounts it, which clears every sensitive field.
- */
 export function ChangePasswordForm({
   onPasswordUpdated,
   onSuccess,
@@ -132,10 +126,8 @@ export function ChangePasswordForm({
   onStateChange,
 }: {
   onPasswordUpdated?: () => void;
-  /** Called with the server message after a successful update (the dialog closes here). */
   onSuccess?: (message: string) => void;
   onCancel?: () => void;
-  /** Reports whether the form holds typed values and whether a submission is in flight. */
   onStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
   const mountedRef = useRef(true);
@@ -163,7 +155,6 @@ export function ChangePasswordForm({
 
   const { allMet } = evaluatePasswordRules(CHANGE_PASSWORD_RULES, newPassword, currentPassword);
   const matches = confirm.length > 0 && confirm === newPassword;
-  // Everything is derived from the three typed fields (never from a server response).
   const canSubmit = !saving && Boolean(currentPassword) && allMet && matches;
 
   const changePassword = async (event: FormEvent) => {
@@ -196,7 +187,6 @@ export function ChangePasswordForm({
       onSuccess?.(message);
     } catch (cause) {
       if (mountedRef.current) {
-        // Server field errors go under their field; anything else is a toast.
         const parsed = parseApiError(cause, "Unable to change the password.");
         const message = getApiErrorMessage(cause, "Unable to change the password.");
         if (parsed.fieldErrors.currentPassword) {
@@ -269,7 +259,6 @@ export function ChangePasswordForm({
           )}
         </div>
 
-        {/* Live requirements, mirrored from the server rules */}
         <PasswordRequirements id="new-password" rules={CHANGE_PASSWORD_RULES} password={newPassword} current={currentPassword} className="mt-4" />
 
         <div className="mt-4 space-y-1.5">
@@ -321,7 +310,6 @@ export function ChangePasswordForm({
   );
 }
 
-/** Active sessions panel (`GET /auth/sessions` and `POST /auth/logout-all`). */
 export function ActiveSessionsPanel({
   sessions,
   limit,
@@ -360,7 +348,6 @@ export function ActiveSessionsPanel({
     wasLoadingRef.current = loading;
   }, [loading]);
 
-  /** `limit.active` is the backend's count of distinct signed-in devices; a device can hold several session rows. */
   const summaryParts = (): string[] => {
     if (sessions === null) return [error ? "Unable to load sessions." : "Loading active sessions…"];
     const devices = limit?.active ?? new Set(sessions.map((row) => row.deviceId ?? row.id)).size;
@@ -395,7 +382,6 @@ export function ActiveSessionsPanel({
     router.replace("/login");
   };
 
-  /** Signs out one session via DELETE /auth/sessions/:id (the server only revokes sessions of the caller's own account). */
   const revokeOne = async (target: DeviceSession) => {
     if (revokingId) return;
     const confirmed = await confirmDestructiveAction({
@@ -417,7 +403,6 @@ export function ActiveSessionsPanel({
       return;
     }
     if (target.current) {
-      // Our own session is gone: clear local auth state and leave immediately.
       toast.success("Current session signed out");
       dispatch(clearSession());
       router.replace("/login");
@@ -528,7 +513,6 @@ export function ActiveSessionsPanel({
 
   return (
     <div ref={panelRef} className="flex min-w-0 flex-col">
-      {/* Header: title, authoritative counts, refresh */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -660,7 +644,6 @@ export function ActiveSessionsPanel({
         ) : null}
       </div>
 
-      {/* Security footer */}
       <div className="flex flex-col gap-3 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
         <p className="min-w-0 text-[13px] leading-5 text-[#64748B]">
           Every sign-in lasts 12 hours, after which you sign in again with your password.
@@ -680,7 +663,6 @@ export function ActiveSessionsPanel({
   );
 }
 
-/** Shared hook for loading `/auth/sessions` once across tab switches. */
 export function useAccountSessions() {
   const mountedRef = useRef(true);
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);

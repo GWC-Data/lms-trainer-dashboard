@@ -1,4 +1,3 @@
-// Run with: npm run test:paths   (Node >= 22.18 runs the .ts helper directly; the repo has no test runner)
 import assert from "node:assert/strict";
 
 globalThis.window = { location: { origin: "https://app.example.com" } };
@@ -6,14 +5,12 @@ const { safeInternalPath } = await import("./safeInternalPath.ts");
 
 const P = ["/trainer/projects"];
 const cases = [
-  // valid
   ["/trainer/projects", P, "/trainer/projects"],
   ["/trainer/projects/", P, "/trainer/projects/"],
   ["/trainer/projects?tab=submissions&batch=3", P, "/trainer/projects?tab=submissions&batch=3"],
-  ["/trainer/projects/42?x=1#frag", P, "/trainer/projects/42?x=1"], // hash dropped
-  ["https://app.example.com/trainer/projects?tab=a", P, "/trainer/projects?tab=a"], // same origin
+  ["/trainer/projects/42?x=1#frag", P, "/trainer/projects/42?x=1"],
+  ["https://app.example.com/trainer/projects?tab=a", P, "/trainer/projects?tab=a"],
   ["/trainer/courses/7", ["/trainer/courses", "/trainer/content/modules"], "/trainer/courses/7"],
-  // rejected
   ["//evil.com", P, null],
   ["//evil.com/trainer/projects", P, null],
   ["https://evil.com", P, null],
@@ -48,7 +45,6 @@ for (const [input, prefixes, expected] of cases) {
     console.error(`FAIL ${JSON.stringify(input)} -> ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
   }
 }
-// SSR (no window): same results.
 delete globalThis.window;
 assert.equal(safeInternalPath("/trainer/projects?a=1", P), "/trainer/projects?a=1");
 assert.equal(safeInternalPath("https://evil.com/trainer/projects", P), null);

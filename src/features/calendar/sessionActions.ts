@@ -88,7 +88,6 @@ const report = (verb: string, outcome: SessionOutcome) => {
 
 export type SessionActionOutcome = "done" | "dismissed" | "error";
 
-/** Confirm, then cancel. Attendance records are never touched. */
 export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActionOutcome> {
   const choice = await ask(s, {
     title: "Cancel this session?",
@@ -108,7 +107,6 @@ export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActi
   }
 }
 
-/** Confirm, then delete. The backend refuses sessions that have attendance; those must be cancelled instead. */
 export async function deleteSessionFlow(s: CalendarSession): Promise<SessionActionOutcome> {
   const choice = await ask(s, {
     title: "Delete this session?",

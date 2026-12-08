@@ -51,7 +51,6 @@ interface TraineeBatchEnrolment {
 
 type IconType = ComponentType<{ className?: string }>;
 
-/** Content-width breakpoints (main area after the sidebar): compact phone layout, and the information grid columns. */
 const COMPACT_BELOW = 640;
 const INFO_TWO_COLUMNS_FROM = 520;
 const INFO_THREE_COLUMNS_FROM = 820;
@@ -90,7 +89,6 @@ function ActivityEmptyState({ icon: Icon, title, hint }: { icon: IconType; title
   );
 }
 
-/** Height + fade expand/collapse; collapsed content is also removed from the tab order (visibility). */
 function Collapse({ open, children, id }: { open: boolean; children: ReactNode; id?: string }) {
   return (
     <div
@@ -116,11 +114,6 @@ function InfoField({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-/**
- * Trainee profile workspace (/trainer/trainees/[id]): identity + performance header, a 30:70 profile / academic
- * workspace on wide content, and Attendance / Quizzes / Assignments / Certificates scoped to the trainer's batches.
- * Layout reacts to the real content width (after the sidebar), not the viewport.
- */
 export default function TraineeProfile({ id }: { id: string }) {
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
   return (
@@ -168,7 +161,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
     };
   }, [id, tick]);
 
-  // Keep the active tab visible when the tab strip scrolls horizontally on narrow screens.
   useEffect(() => {
     tabsRef.current
       ?.querySelector<HTMLElement>('[data-state="active"]')
@@ -246,7 +238,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
       ? row.profilePhotoPath.trim()
       : undefined;
 
-  // Distinguish unavailable attendance (no recorded attendance or excused only) from an actual 0%.
   const recordedCount = row.attendanceRecordedCount != null ? Number(row.attendanceRecordedCount) : null;
   const formattedAttendance = formatPercent(row.attendancePct);
   const hasAttendanceData =
@@ -313,7 +304,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
     <div className="flex w-full min-w-0 flex-col gap-3 pb-6 sm:gap-4">
       {backLink}
 
-      {/* 1. Identity + academic performance summary */}
       <section aria-label="Trainee summary" className={cn(CARD, "form-enter overflow-hidden")}>
         <div className="flex items-start gap-3 p-4 sm:gap-4">
           <Avatar
@@ -387,7 +377,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
       </section>
 
       <div className="grid grid-cols-1 items-start gap-3 sm:gap-4">
-        {/* 2. Profile information (collapsible on phones; nothing is removed) */}
         <section aria-labelledby="profile-info-heading" className={cn(CARD, "form-enter [animation-delay:50ms]")}>
           {isCompact ? (
             <button
@@ -458,7 +447,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
         </section>
 
         <div className="min-w-0 space-y-3 sm:space-y-4">
-          {/* 3. Course enrolments */}
           <section aria-labelledby="enrolments-heading" className={cn(CARD, "form-enter [animation-delay:90ms]")}>
             <div className="flex items-center justify-between gap-3 border-b border-[#F1F5F9] px-4 py-3 sm:px-5">
               <h2 id="enrolments-heading" className="text-[16px] font-semibold leading-6 text-[#0F172A]">
@@ -520,7 +508,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
             )}
           </section>
 
-          {/* 4. Academic records */}
           {hasTabs && (
             <section
               aria-labelledby="academic-records-heading"

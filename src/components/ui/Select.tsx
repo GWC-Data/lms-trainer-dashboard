@@ -80,7 +80,6 @@ export function Select({
     triggerRef.current?.focus();
   }, [isControlled, onValueChange]);
 
-  // Close on outside mousedown/pointerdown or Escape key (capture phase so Escape doesn't close parent Dialog)
   useEffect(() => {
     if (!open) {
       setActiveIndex(-1);
@@ -426,7 +425,6 @@ export function SelectContent({ className, children }: SelectContentProps) {
     };
   }, [open, setOpen, triggerRef, menuRef]);
 
-  // Initialize active highlight & assign option IDs when menu opens, without moving DOM focus out of Dialog
   useEffect(() => {
     if (!open || !hasCoords) return;
     const raf = requestAnimationFrame(() => {
@@ -464,7 +462,6 @@ export function SelectContent({ className, children }: SelectContentProps) {
       role="listbox"
       data-select-portal="true"
       onMouseDown={(e) => {
-        // Keep focus on SelectTrigger inside modal FocusScope so mouse selection works cleanly
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -544,7 +541,6 @@ export interface DropdownOption {
   description?: string;
   disabled?: boolean;
   group?: string;
-  /** Optional coloured dot (a `bg-*` class) shown before the label, in the list and in the closed trigger. */
   dot?: string;
 }
 
@@ -562,7 +558,6 @@ export interface DropdownSelectProps {
   "aria-label"?: string;
 }
 
-/** Unified dropdown control matching the TeqCertify LMS Select design across all pages and modals. */
 export function DropdownSelect({
   id,
   value,

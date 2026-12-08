@@ -18,7 +18,6 @@ export interface AccordionProps extends React.HTMLAttributes<HTMLDivElement> {
   collapsible?: boolean;
 }
 
-/** Accessible Shadcn-compatible Accordion built with React state and smooth height transition. */
 export function Accordion({
   type = "single",
   defaultValue,

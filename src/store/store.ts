@@ -4,14 +4,6 @@ import authReducer, { authStateFor } from "./slices/authSlice";
 import uiReducer from "./slices/uiSlice";
 import trainerDashboardReducer from "./slices/trainerDashboardSlice";
 
-/**
- * Redux Store Factory for Next.js App Router.
- * NOTE: Serializable check is explicitly enabled to enforce clean, immutable,
- * serializable state across all slices. Never set serializableCheck: false globally.
- *
- * `user` is the signed-in user the root layout loaded on the server for this page load (null when signed out):
- * the auth slice starts from it.
- */
 export const makeStore = (user: BackendUser | null = null) => {
   return configureStore({
     reducer: {

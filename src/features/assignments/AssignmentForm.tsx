@@ -31,7 +31,6 @@ import {
   type AssignmentRecord,
 } from "@/services/api/assignmentsApi";
 
-/** Mirrors the backend ATTACHMENT_MIME_BY_EXT and MAX_ATTACHMENT_MB (assignments.service.ts). */
 const ATTACHMENT_EXTENSIONS = [".pdf", ".doc", ".docx", ".txt"];
 const ATTACHMENT_FORMATS = "PDF, Word (.doc, .docx) or Text (.txt)";
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -84,21 +83,14 @@ const initialOf = (a?: AssignmentRecord | null): Initial => {
 };
 
 export interface AssignmentFormProps {
-  /** Present when editing. */
   assignment?: AssignmentRecord | null;
   defaultBatchId?: string;
   onCancel: () => void;
   onSaved: (result: { single?: AssignmentRecord; distributed?: boolean }) => void;
-  /** Must be referentially stable. */
   onDirtyChange?: (dirty: boolean) => void;
-  /** When given, the action buttons render into the PageHeader slot instead of inline. */
   actionsContainer?: HTMLElement | null;
 }
 
-/**
- * Page-level Create / Edit form for classroom assignments using a 55:45 balanced layout and
- * Course -> Institutions -> Batches multi-institution distribution.
- */
 export function AssignmentForm({
   assignment,
   defaultBatchId,
@@ -149,7 +141,6 @@ export function AssignmentForm({
           courseId: String(b.courseId ?? ""),
           courseName: String(b.courseName ?? "Course"),
         }))
-        // New assignments only go to active or upcoming batches.
         .filter((b) => b.id && isBatchEligibleForNewContent({ effectiveStatus: b.status })),
     [batches]
   );
@@ -176,7 +167,6 @@ export function AssignmentForm({
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
 
-  // Pre-seed scope cleanly if navigated with ?batchId=... (does not mark form dirty).
   useEffect(() => {
     if (editing || presetAppliedRef.current || !defaultBatchId || eligible.length === 0) return;
     const match = eligible.find((b) => b.id === defaultBatchId);
@@ -202,7 +192,6 @@ export function AssignmentForm({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  // Courses taught by this trainer (strictly keyed by courseId).
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of eligible) {
@@ -217,7 +206,6 @@ export function AssignmentForm({
     return courseOptions.some((c) => c.id === courseId) ? courseId : "";
   }, [editing, assignment, courseOptions, courseId]);
 
-  // Institutions offering activeCourseId, with eligible batches grouped underneath.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
@@ -235,7 +223,6 @@ export function AssignmentForm({
     return groups;
   }, [eligible, activeCourseId]);
 
-  // Automatically pick sole institution when only 1 exists for the course.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -257,7 +244,6 @@ export function AssignmentForm({
     [selectedBatchIds, eligibleBatchIds, addedBatchIds]
   );
 
-  // Auto-select sole eligible batch when the course has only one batch total (does not trigger dirty).
   useEffect(() => {
     const allIds = courseInstitutions.flatMap((i) => i.batches.map((b) => b.id));
     if (editing || allIds.length !== 1) return;
@@ -338,7 +324,6 @@ export function AssignmentForm({
     setError("");
   };
 
-  // Same checks as the shared dropzone had: non-empty, within the size limit, allowed extension.
   const handleFileCandidate = (candidate: File | null) => {
     if (!candidate) return;
     if (candidate.size === 0) return setFileError("This file appears to be empty. Choose a non-empty file.");
@@ -364,7 +349,6 @@ export function AssignmentForm({
           : "ready";
 
   const hasContent = Boolean(description.trim()) || Boolean(file) || Boolean(assignment?.attachmentName);
-  // Backend contract: decimal 0.01–100000, stored as NUMERIC(7,2), so at most 2 decimal places.
   const marksLockedOrIdle = editing && (assignment!.evaluatedCount ?? 0) > 0;
   const marksText = maxMarks.trim();
   const marksNumber = Number(marksText);
@@ -541,7 +525,6 @@ export function AssignmentForm({
     </>
   );
 
-  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
   const twoColumn = layoutWidth >= 960;
 
   const lockedRow = (label: string, value: string | null | undefined) => (
@@ -864,7 +847,6 @@ export function AssignmentForm({
           </div>
         )}
 
-        {/* 55:45 on wide content, stacked otherwise; cards keep their natural heights. */}
         <div
           ref={layoutRef}
           className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,11fr)_minmax(0,9fr)]" : "grid-cols-1")}

@@ -73,7 +73,6 @@ interface MaterialSummaryCounts {
   archived: number;
 }
 
-// Filters survive a visit to the material viewer: restored only when coming back from it.
 const RESTORE_FLAG = "trainer.materials.restore";
 const STATE_KEY = "trainer.materials.state";
 const readState = <T,>(): T | null => {
@@ -116,8 +115,6 @@ export default function MaterialsPage() {
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
-  // The trainer's authorised batches (GET /batches is scoped to their assignments): the source of institution and
-  // course options, matched by id.
   const [batches, setBatches] = useState<Row[]>([]);
   const [batchesLoaded, setBatchesLoaded] = useState(false);
   const [counts, setCounts] = useState<MaterialSummaryCounts | null>(null);
@@ -154,7 +151,6 @@ export default function MaterialsPage() {
     };
   }, [canRead]);
 
-  // Institution -> Course. No "all" option: the first institution is selected by default.
   const institutions = useMemo(
     () =>
       Array.from(
@@ -168,7 +164,6 @@ export default function MaterialsPage() {
         .sort((x, y) => x.name.localeCompare(y.name)),
     [batches]
   );
-  // "" = All institutions (default with 2+, also the fallback for a stale saved value); one institution is always selected.
   const institutionFilter =
     institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   const showInstitution = !institutionFilter && institutions.length > 1;
@@ -189,7 +184,6 @@ export default function MaterialsPage() {
   );
   const courseFilter = courseOptions.some((c) => c.id === coursePick) ? coursePick : "";
 
-  // Persist / restore filters around a visit to the viewer.
   const persistReady = useRef(false);
   useEffect(() => {
     try {
@@ -271,7 +265,6 @@ export default function MaterialsPage() {
 
   const hasFilters = Boolean(term || courseFilter || typeFilter || statusFilter);
 
-  // Filtering happens on the server before pagination; any filter change returns to page 1.
   const filterKey = `${institutionFilter}|${courseFilter}|${typeFilter}|${statusFilter}`;
   const firstKey = useRef(filterKey);
   useEffect(() => {
@@ -292,7 +285,6 @@ export default function MaterialsPage() {
     }
   }, [institutionPick, coursePick, typeFilter, statusFilter, search, page]);
 
-  // Filters and page are saved so the list is restored when the viewer or the create/edit page returns here.
   const rememberAndGo = (href: string) => {
     try {
       sessionStorage.setItem(STATE_KEY, JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page }));
@@ -318,7 +310,6 @@ export default function MaterialsPage() {
     setCountsTick((n) => n + 1);
   };
 
-  // DELETE /materials/:id is the backend's archive action (sets status ARCHIVED; nothing is removed).
   const confirmArchive = async () => {
     if (!archiveTarget) return;
     const targetId = String(archiveTarget.id);

@@ -11,16 +11,6 @@ import {
   type RefreshOutcome,
 } from "@/server/backend";
 
-/**
- * POST /api/v1/auth/refresh — renews the session from the refresh cookie, run on this server.
- *
- * The rotated cookies are passed through; the body says only that it worked. Concurrent refreshes of one token
- * (several 401s, or a page load the middleware is already refreshing) share a single API call.
- *
- *  - 401: the session is gone — both cookies are deleted.
- *  - 403 PORTAL_MISMATCH: the cookie belongs to another dashboard on the same host (localhost only). This tab has no
- *    session, but the cookies are left alone so that dashboard keeps working.
- */
 export async function POST(req: NextRequest): Promise<Response> {
   if (!isAppRequest(req.headers)) return csrfRejected();
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;

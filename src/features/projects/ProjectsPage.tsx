@@ -7,11 +7,6 @@ import { useUrlParams } from "@/lib/useUrlParams";
 import { AssignedProjectsPanel } from "./AssignedProjectsPanel";
 import { ProjectSubmissionsPanel } from "./ProjectSubmissionsPanel";
 
-/**
- * Trainer Projects. Two tabs: "Assigned projects" (what the trainer asked batches to build, with progress) and
- * "Submissions" (one row per trainee per assigned project with the submitted file and marks, plus old unlinked uploads).
- * The server scopes both to the batches the trainer is currently assigned to; filters narrow that set before paging.
- */
 export default function ProjectsPage() {
   return (
     <Suspense fallback={null}>
@@ -21,9 +16,7 @@ export default function ProjectsPage() {
 }
 
 function ProjectsTabs() {
-  // The selected tab lives in the URL (?tab=submissions) so a refresh or Back keeps it. The old ?tab=marks now means Submissions.
   const url = useUrlParams();
-  // The tabs' action buttons (Assign project / Download template / Upload marks) render on the tab bar line.
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   const rawTab = url.get("tab");
   const tab = rawTab === "submissions" || rawTab === "marks" ? "submissions" : "assigned";

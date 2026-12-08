@@ -40,7 +40,6 @@ interface AcademicRow {
   isLate?: boolean;
 }
 
-/** Label + a tone borrowed from an existing status key (green / blue / amber / red / neutral). */
 const STATUS_VIEW: Record<string, { label: string; tone: string }> = {
   EVALUATED: { label: "Evaluated", tone: "EVALUATED" },
   SUBMITTED: { label: "Submitted", tone: "SUBMITTED" },
@@ -164,7 +163,6 @@ async function fetchAcademic(traineeId: string, type: AcademicType, page: number
   return response.data;
 }
 
-/** Counts for the tab labels ("Quizzes 2"): one light request per type. */
 export function useAcademicCounts(traineeId: string, enabled: boolean): Record<AcademicType, number | null> {
   const [counts, setCounts] = useState<Record<AcademicType, number | null>>({ quizzes: null, assignments: null, projects: null });
   useEffect(() => {
@@ -182,7 +180,6 @@ export function useAcademicCounts(traineeId: string, enabled: boolean): Record<A
   return counts;
 }
 
-/** One academic-records tab: every published item for the trainee's batches with its status, a summary line and paging. */
 export function AcademicTab({ traineeId, type }: { traineeId: string; type: AcademicType }) {
   const router = useRouter();
   const [rows, setRows] = useState<AcademicRow[]>([]);

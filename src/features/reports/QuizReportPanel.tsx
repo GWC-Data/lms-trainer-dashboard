@@ -284,8 +284,6 @@ export function QuizReportPanel({
     : [];
 
   const columns: Column<QuizReportRow>[] = useMemo(() => {
-    // With no per-quiz columns the table has only five columns: let them share the full width (18/34/16/14/18)
-    // instead of pinning two fixed-width columns beside capped, narrow ones.
     const fill = !data?.selectedQuiz && (data?.quizzes ?? []).length === 0;
     const pinnedReg: Column<QuizReportRow> = {
       key: "registrationNumber",

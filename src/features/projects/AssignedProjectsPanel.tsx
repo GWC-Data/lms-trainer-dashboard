@@ -42,7 +42,6 @@ const STATUS_OPTIONS = [
 
 export const assignmentHref = (id: string) => `/trainer/projects/assignments/${encodeURIComponent(id)}`;
 
-/** Deadline text plus a "Due in X days" / "Overdue" badge. Closed projects show the date only. */
 export function DeadlineCell({ deadline, status }: { deadline: string; status: AssignmentStatus }) {
   const badge = deadlineBadge(deadline);
   return (
@@ -57,7 +56,6 @@ export function DeadlineCell({ deadline, status }: { deadline: string; status: A
   );
 }
 
-/** "Assigned projects" tab: what the trainer asked batches to build, with progress. Create / edit / close / delete. */
 export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const router = useRouter();
   const scope = useBatchScope();
@@ -89,7 +87,6 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
   }, [searchInput]);
 
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
-  // Submissions change the Submitted x/y progress.
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
 
   const filterKey = [effectiveInstitution, effectiveCourse, effectiveBatch, status, term, size].join("|");
@@ -171,7 +168,6 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
   };
   const scopeReady = batchesState === "ready";
 
-  // The feature is not installed on this server yet: a calm notice, not an error.
   if (unavailable) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center" role="status">
@@ -348,7 +344,6 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
 
       <DataTable<ProjectAssignment>
         caption="Assigned projects"
-        // Whole-row click opens the project's detail page; the edit / close / delete buttons do not navigate. Ctrl/Cmd+click: new tab.
         onRowClick={(row, event) => {
           const href = `/trainer/projects/assignments/${encodeURIComponent(row.id)}`;
           if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");

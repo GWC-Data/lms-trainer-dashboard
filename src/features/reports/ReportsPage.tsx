@@ -37,7 +37,6 @@ import {
   writeJson,
 } from "./reportsState";
 
-/** Calendar-date arithmetic on YYYY-MM-DD strings (UTC so plain dates never shift across zones). */
 const addDaysYmd = (ymd: string, days: number): string => {
   if (!ymd) return "";
   const d = new Date(`${ymd}T00:00:00Z`);
@@ -69,7 +68,6 @@ export default function ReportsPage() {
     setBatchesTick((n) => n + 1);
   };
 
-  // Preserve active tab across quiz review navigation.
   const persistReady = useRef(false);
   useEffect(() => {
     if (shouldRestoreReports()) {
@@ -88,7 +86,6 @@ export default function ReportsPage() {
     writeJson(REPORTS_STATE_KEY, { tab });
   }, [tab]);
 
-  // Opening a submitted project leaves Reports; coming back restores this tab and its filters.
   const openProject = (submissionId: string) => {
     writeJson(REPORTS_STATE_KEY, { tab: "projects" });
     try {
@@ -99,7 +96,6 @@ export default function ReportsPage() {
     router.push(`/trainer/projects/${encodeURIComponent(submissionId)}`);
   };
 
-  // Attendance tab filter & matrix state
   const [attInstitutionId, setAttInstitutionId] = useState("");
   const [attCourseId, setAttCourseId] = useState("");
   const [attBatchId, setAttBatchId] = useState("");
@@ -174,7 +170,6 @@ export default function ReportsPage() {
     batchEff: attBatchEff,
   } = attScope;
 
-  // Date bounds in Asia/Kolkata matching the selected batch schedule.
   const todayYmd = dateOnly(new Date());
   const attMin = attBatch ? dateOnly(attBatch.startDate) : "";
   const attEnd = attBatch ? dateOnly(attBatch.endDate) : "";

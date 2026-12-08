@@ -65,7 +65,6 @@ function Shell({
   );
 }
 
-/** Leave the page; asks via the shared SweetAlert2 guard (links, browser back, refresh) when the wizard has unsaved changes. */
 function useGuardedLeave() {
   const { dirtyRef, setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
   const leave = useCallback(() => guardedLeave(LIST_PATH), [guardedLeave]);
@@ -74,7 +73,6 @@ function useGuardedLeave() {
   return { dirtyRef, setDirty, leave, leaveSaved, leaveDeleted };
 }
 
-/** Dedicated /trainer/quizzes/create page wrapping the multi-institution quiz wizard. */
 export function QuizCreatePage() {
   const { dirtyRef, setDirty, leave, leaveSaved } = useGuardedLeave();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
@@ -114,7 +112,6 @@ export function QuizCreatePage() {
   );
 }
 
-/** Dedicated /trainer/quizzes/[quizId]/edit page for editing drafts or inspecting published quizzes. */
 export function QuizEditPage({ quizId }: { quizId: string }) {
   const { dirtyRef, setDirty, leave, leaveSaved, leaveDeleted } = useGuardedLeave();
   const authUser = useAppSelector((state) => state.auth.user);

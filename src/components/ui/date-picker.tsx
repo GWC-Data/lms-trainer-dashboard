@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import styles from "./date-picker.module.css";
 
-/** "YYYY-MM-DD" to a local-midnight Date: a calendar day, never shifted by the browser zone. */
 export const ymdToDate = (ymd: string): Date | undefined => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : undefined;
@@ -22,10 +21,9 @@ export const dateToYmd = (date: Date): string => {
 
 export interface DatePickerProps {
   id?: string;
-  value: string; // YYYY-MM-DD or ""
+  value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  /** Inclusive bounds as YYYY-MM-DD; days outside are disabled. */
   min?: string;
   max?: string;
   clearable?: boolean;
@@ -33,11 +31,9 @@ export interface DatePickerProps {
   invalid?: boolean;
   error?: boolean;
   describedBy?: string;
-  /** Extra classes for the trigger (e.g. a different height). */
   className?: string;
 }
 
-/** Date-only picker (shadcn Popover + Calendar), shown as 25 Nov 2026. */
 export function DatePicker({
   id,
   value,
@@ -70,7 +66,6 @@ export function DatePicker({
     if (open) {
       setViewMonth(selected ?? minDate ?? todayDate);
     }
-    // Sync displayed month when popover opens without fighting month navigation while open
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 

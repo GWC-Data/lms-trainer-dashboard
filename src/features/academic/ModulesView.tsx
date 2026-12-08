@@ -49,7 +49,6 @@ type RowAction = "edit" | "hide" | "reset" | "delete";
 const BADGE_TEXT = { admin: "Admin version", customised: "Customised for this batch", trainer: "Trainer created" } as const;
 const chip = "inline-flex max-w-full items-center rounded-[5px] px-2 py-0.5 text-[11.5px] font-medium leading-4";
 
-/** Opens the dialog for one row action; the trainer's batches of the row's course load only while it is open. */
 function RowActionDialogs({
   state,
   scopeBatchId,
@@ -58,7 +57,6 @@ function RowActionDialogs({
 }: {
   state: { row: Row; action: RowAction } | null;
   scopeBatchId: string;
-  /** Institution the list is filtered to ("" = All): only that institution's batches are preselected in the dialogs. */
   institutionId: string;
   onClose: () => void;
 }) {
@@ -72,7 +70,6 @@ function RowActionDialogs({
   if (!shown) return null;
 
   const resetBatches: BatchRef[] = resettableBatches(shown.row).filter((b) => !scopeBatchId || b.batchId === scopeBatchId);
-  // A customised copy is one batch's module: removing it only concerns that batch.
   const hideBatches: BatchRef[] = isCustomisedCopy(shown.row)
     ? [{ batchId: String(shown.row.batchId), batchName: String(shown.row.batchName ?? "Batch") }]
     : batches;
@@ -273,7 +270,6 @@ export function ModulesPage() {
     };
   }, [canReadModules, canReadCourses, canReadBatches, reloadNonce]);
 
-  // Authorized institutions derived dynamically from assigned batches; selects first eligible institution.
   const institutions = useMemo(
     () =>
       Array.from(
@@ -288,7 +284,6 @@ export function ModulesPage() {
     [batches]
   );
 
-  // "" = All institutions (default with 2+, and the fallback for a stale saved value); one institution is always selected.
   const institutionFilter =
     institutions.length === 1
       ? institutions[0].id
@@ -296,7 +291,6 @@ export function ModulesPage() {
       ? institutionPick
       : "";
   const showInstitution = !institutionFilter && institutions.length > 1;
-  // Batch id -> institution name, so a batch-scoped module can say which institution its batch belongs to.
   const batchInstitution = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of batches) if (b.id && b.institutionName) map.set(String(b.id), String(b.institutionName));
@@ -349,8 +343,6 @@ export function ModulesPage() {
       ? scopePick
       : ALL_SCOPES;
 
-  // With one batch chosen the list is that batch's EFFECTIVE view (admin version, its own copy, its own modules and,
-  // greyed, the admin modules it removed) instead of the raw rows of the course.
   const scopeBatch = useMemo(() => batches.find((b) => String(b.id) === scopeFilter) ?? null, [batches, scopeFilter]);
   useEffect(() => {
     if (!scopeBatch || !canReadModules) {
@@ -377,7 +369,6 @@ export function ModulesPage() {
 
   const searchTerm = search.trim().toLowerCase();
 
-  // Filter strictly before pagination while preserving shared + batch-specific visibility.
   const filteredModules = useMemo(() => {
     const list = (scopeBatch && batchModules ? batchModules : allModules).filter((mod) => {
       const modCourseId = String(mod.courseId ?? "");
@@ -651,7 +642,6 @@ export function ModulesPage() {
   const activeInstitutionName =
     institutions.find((i) => i.id === institutionFilter)?.name ?? "";
 
-  // Order: Search -> Institution -> Course -> Batch -> Refresh
   const toolbar = (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
       <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">

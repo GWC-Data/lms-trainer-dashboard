@@ -62,7 +62,6 @@ export interface ModuleFormProps {
   defaultBatchId?: string;
   onCancel: () => void;
   onSaved: () => void;
-  /** Must be referentially stable. Reports whether unsaved user changes exist. */
   onDirtyChange?: (dirty: boolean) => void;
   actionsContainer?: HTMLElement | null;
 }
@@ -85,10 +84,6 @@ const nextSequenceForTargets = (
   return String(Math.min(999, maxSeq + 1));
 };
 
-/**
- * Page-level Add module form (`/trainer/content/modules/create`) with Shadcn UI primitives,
- * 65:35 workspace layout, separate attachment card, and Course -> Institutions -> Batches selection.
- */
 export default function ModuleForm({
   defaultInstitutionId = "",
   defaultCourseId = "",
@@ -130,7 +125,6 @@ export default function ModuleForm({
   const abortControllerRef = useRef<AbortController | null>(null);
   const instPresetAppliedRef = useRef(false);
 
-  // One cached lookup for assigned batches supplies courses, institutions, and batch eligibility.
   useEffect(() => {
     let cancelled = false;
     setLoadingOptions(true);
@@ -198,7 +192,6 @@ export default function ModuleForm({
     };
   }, [activeCourseId]);
 
-  // All institutions & batches where the trainer teaches the selected course.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
@@ -223,7 +216,6 @@ export default function ModuleForm({
     return groups;
   }, [batches, activeCourseId]);
 
-  // Treat URL `institutionId` (or `batchId`'s institution) only as initial selection.
   useEffect(() => {
     if (instPresetAppliedRef.current || courseInstitutions.length <= 1) return;
     const presetInstId =
@@ -238,7 +230,6 @@ export default function ModuleForm({
     setSelectedInstitutionIds((prev) => (prev.length > 0 ? prev : [presetInstId]));
   }, [defaultInstitutionId, defaultBatchId, courseInstitutions]);
 
-  // Auto-select sole institution when only one exists for the selected course.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -280,7 +271,6 @@ export default function ModuleForm({
     [selectedIds, visibleBatchIds, added]
   );
 
-  // Auto-select the single eligible batch when only one exists across the course.
   useEffect(() => {
     if (courseBatchIds.length !== 1) return;
     const only = courseBatchIds[0];
@@ -317,8 +307,6 @@ export default function ModuleForm({
     setValues((prev) => (prev.sequence === suggestion ? prev : { ...prev, sequence: suggestion }));
   }, [sequenceEdited, hasCreatedModules, loadingModules, activeCourseId, targetKey, courseModules]);
 
-  // Dirty means "differs from what the form would show untouched": URL presets and single-option auto-selection
-  // are defaults, and putting a field back to its default makes the form clean again.
   const suggestedSequence = useMemo(
     () => nextSequenceForTargets(activeCourseId, targetIds, courseModules),
     [activeCourseId, targetIds, courseModules]
@@ -755,12 +743,9 @@ export default function ModuleForm({
     </>
   );
 
-  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
-  const twoColumn = formWidth >= 960; // Module details (65) | Academic scope (35)
-  const pairedFields = twoColumn || formWidth >= 480; // order and duration side by side
+  const twoColumn = formWidth >= 960;
+  const pairedFields = twoColumn || formWidth >= 480;
   const locked = disabledFields;
-  // Shared Input / Select / Textarea already give 36px height, 12px padding, 6px radius, #E5E7EB border and the brand
-  // focus ring; this page only sets the 14px field text size once, for every control alike.
   const fieldText = "text-[14px]";
 
   const moduleInfoCard = (
@@ -1001,7 +986,6 @@ export default function ModuleForm({
           </div>
         )}
 
-        {/* Cards keep their natural height (items-start); they are never stretched to match each other. */}
         <div className={cn("grid items-start gap-4 sm:gap-5", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
           {moduleInfoCard}
           {scopeCard}

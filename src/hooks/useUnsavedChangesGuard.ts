@@ -3,7 +3,6 @@ import { useEffect } from "react";
 
 export const LEAVE_MESSAGE = "You have unsaved changes. Leave this page and discard them?";
 
-/** Warns before the tab closes, and before an in-app link navigates away, while the ref is true. */
 export function useUnsavedChangesGuard(dirtyRef: { current: boolean }) {
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {

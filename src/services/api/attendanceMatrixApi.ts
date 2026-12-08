@@ -1,10 +1,5 @@
 import { apiClient } from "@/services/api/apiClient";
 
-/**
- * GET /attendance/reports/batch/:batchId/matrix?startDate&endDate
- * The same report builder as the Excel export (backend attendance.report.service.ts), as JSON.
- */
-
 export type MatrixCode = "P" | "A" | "L" | "E" | "NM" | "NE" | "UK" | "—";
 
 export interface AttendanceMatrixColumn {

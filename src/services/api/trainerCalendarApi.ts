@@ -10,14 +10,6 @@ import type {
   UpdateSessionPayload,
 } from "../types/trainerCalendar.types";
 
-/**
- * Trainer calendar over the shared session table (attendance_sessions).
- *
- * Reads return every session of the trainer's assigned batches — whoever scheduled it — so administrator-created
- * sessions appear without any extra step. Writes are enforced by the backend: a trainer can change only their own
- * sessions, whatever `canEdit` says here.
- */
-
 const normalise = (raw: CalendarSession): CalendarSession => ({
   ...raw,
   title: cleanDisplayString(raw.title) || "Class session",
@@ -26,7 +18,6 @@ const normalise = (raw: CalendarSession): CalendarSession => ({
   institutionName: cleanDisplayString(raw.institutionName),
 });
 
-/** Sessions for an inclusive date range (max 100 days). Concurrent identical calls are coalesced. */
 export async function getCalendarSessionsApi(params: CalendarRangeParams): Promise<CalendarSession[]> {
   const query: Record<string, string> = { startDate: params.startDate, endDate: params.endDate };
   if (params.institutionId) query.institutionId = params.institutionId;
@@ -77,7 +68,6 @@ export async function deleteCalendarSessionApi(id: string, scope: EditScope): Pr
   return res.data.data;
 }
 
-/** Every detail message the backend attached to a failed request (conflicts list one per batch). */
 export function errorDetails(cause: unknown): string[] {
   const details = (cause as { response?: { data?: { error?: { details?: Array<{ message?: string }> } } } })?.response
     ?.data?.error?.details;

@@ -1,8 +1,3 @@
-/**
- * Explicit API State enumeration for reliable, deterministic UI rendering.
- * Differentiates network failures, route unavailability, authorization blocks,
- * resource misses, and genuine empty collections.
- */
 export type ApiStateStatus =
   | "IDLE"
   | "LOADING"

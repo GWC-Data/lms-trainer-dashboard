@@ -128,10 +128,6 @@ const buildCoursesList = (
     .sort((a, b) => a.name.localeCompare(b.name));
 };
 
-/**
- * Computes upcoming schedule items from raw sessions (used when the page scopes the
- * dashboard to one institution of a multi-institution trainer).
- */
 export const mapUpcomingSchedule = (sessions: DashboardSessionItem[], today: string): DashboardScheduleItem[] =>
   sessions
     .filter((s) => s.sessionDate >= today && !["CLOSED", "CANCELLED"].includes(s.status.toUpperCase()))
@@ -153,9 +149,6 @@ export const mapUpcomingSchedule = (sessions: DashboardSessionItem[], today: str
       isPast: false,
     }));
 
-/**
- * Rebuilds course summaries cleanly from filtered batches & upcoming sessions.
- */
 export const buildDashboardCoursesFromBatches = buildCoursesList;
 
 const normalizeBatches = (rows: Array<Record<string, unknown>>): DashboardBatchItem[] =>
@@ -233,19 +226,6 @@ const mapSessions = (rows: Array<Record<string, unknown>>): DashboardSessionItem
     excusedCount: toNum(x.excusedCount),
   }));
 
-/**
- * GET /trainer/dashboard — the summary, courses, schedule and at-risk list, aggregated server-side.
- *
- * The API answers in the shape the screen renders (real at-risk counts, per-course progress and next
- * session, a server-side limited schedule), so this file only tidies names and formats dates.
- *
- * Alongside it, the assigned batches come from the shared `listAll("/batches")` cache (the filters and
- * report pages read the same list) to build the institution switcher, batch counts and per-course
- * institution names. Only a trainer whose batches span several institutions can scope the dashboard to
- * one of them; only then are the last 30 days of sessions and the pending submissions fetched, because
- * the page re-derives the per-institution figures from them. Single-institution trainers — the common
- * case — make two requests, one of them usually a cache hit.
- */
 export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse> {
   const [body, rawBatches] = await Promise.all([
     deduplicatedGet<{ data?: Partial<TrainerDashboardData> }>("/trainer/dashboard"),
@@ -288,8 +268,6 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
     institutionsByCourse.set(b.courseId, set);
   }
 
-  // The attendance card shows a percentage only when something was marked; the API reports that as
-  // a null percentage rather than as a count.
   const hasMarks = attendance?.percentage !== null && attendance?.percentage !== undefined;
   const recordedCount = hasMarks
     ? toNum(attendance?.present) + toNum(attendance?.absent) + toNum(attendance?.late) || toNum(attendance?.totalSessions)
@@ -314,8 +292,6 @@ export async function getTrainerDashboardApi(): Promise<TrainerDashboardResponse
           present: toNum(attendance?.present),
           absent: toNum(attendance?.absent),
           late: toNum(attendance?.late),
-          // Kept as null when the API reports null: "nothing marked yet" and
-          // "0% attendance" are different, and the card draws them differently.
           percentage:
             attendance?.percentage === null || attendance?.percentage === undefined
               ? null

@@ -11,10 +11,6 @@ type Row = Record<string, unknown>;
 
 export interface ListFilter { key: string; label: string; options: { value: string; label: string }[]; allLabel: string }
 
-/**
- * Standard list page: header, optional search (backend `search`, 2+ characters), optional select filters,
- * the shared DataTable with backend pagination, and a read-permission guard. Pages supply columns and copy only.
- */
 export default function ListPage({ title, subtitle, permission, path, params, columns, caption, emptyTitle, emptyHint, emptyIcon, searchPlaceholder, filters, headerAction, actions, actionsWidth, rowHeight, enabled = true, children }: {
   title: string; subtitle: string; permission: string; path: string; params?: Record<string, string | undefined>;
   columns: Column[]; caption?: string; emptyTitle: string; emptyHint: string; emptyIcon?: ComponentType<{ className?: string }>; searchPlaceholder?: string;

@@ -17,17 +17,9 @@ interface LoginInput {
   password?: unknown;
   deviceId?: unknown;
   signOutOthers?: unknown;
-  /** The page the visitor was sent to sign-in from; only a trainer path is honoured. */
   next?: unknown;
 }
 
-/**
- * POST /api/v1/auth/login — sign-in, run on this server.
- *
- * The API sets the session cookies on its response; they are passed through, so they become this dashboard's own
- * first-party cookies. The browser receives only where to go next — never the user, never a token. `portal` is set
- * here, so an account that is not a Trainer is refused by the API (403 PORTAL_ROLE_MISMATCH) before a session exists.
- */
 export async function POST(req: NextRequest): Promise<Response> {
   if (!isAppRequest(req.headers)) return csrfRejected();
   const input = ((await req.json().catch(() => null)) ?? {}) as LoginInput;

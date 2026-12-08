@@ -1,16 +1,5 @@
 import { apiClient } from "@/services/api/apiClient";
 
-/**
- * Batch-wise Progress and Certificates reports (backend: modules/batchReports).
- *
- *   GET /reports/batches/:batchId/progress                 JSON for the table (complete roster, not paged)
- *   GET /reports/batches/:batchId/progress/export          the same data as .xlsx
- *   GET /reports/batches/:batchId/certificates             JSON (completed batches only)
- *   GET /reports/batches/:batchId/certificates/export      the same data as .xlsx
- *
- * The table and the workbook come from one server-side builder, so they cannot disagree.
- */
-
 export interface ReportBatch {
   name: string;
   code: string;
@@ -22,12 +11,10 @@ export interface ReportBatch {
 }
 
 export interface ProgressReportRow {
-  /** Used only for the "View profile" link. */
   traineeId: string;
   registrationNumber: string;
   name: string;
   status: string;
-  /** null = no attendance recorded for this trainee in this batch (not the same as 0%). */
   attendancePct: number | null;
   progressPct: number;
 }
@@ -44,7 +31,6 @@ export interface CertificateReportRow {
   registrationNumber: string;
   name: string;
   state: CertificateState;
-  /** YYYY-MM-DD; only when state is ISSUED. */
   issuedDate: string | null;
 }
 
@@ -69,10 +55,6 @@ export async function getCertificateReport(batchId: string, signal?: AbortSignal
 export const progressExportPath = (batchId: string) => `${base(batchId)}/progress/export`;
 export const certificatesExportPath = (batchId: string) => `${base(batchId)}/certificates/export`;
 
-// ---------------------------------------------------------------------------
-// Quiz report: roster x quizzes x attempts (GET /reports/batches/:batchId/quizzes[/export])
-// ---------------------------------------------------------------------------
-
 export type QuizState = "NOT_ATTEMPTED" | "IN_PROGRESS" | "SUBMITTED" | "EVALUATED";
 
 export interface QuizReportQuiz {
@@ -88,7 +70,6 @@ export interface QuizReportCell {
   quizId: string;
   state: QuizState;
   attempts: number;
-  /** null until an attempt is evaluated: an unattempted quiz has no marks, which is not the same as 0. */
   obtainedMarks: number | null;
   totalMarks: number | null;
   percentage: number | null;
@@ -110,11 +91,9 @@ export interface QuizReportRow {
 
 export interface QuizReport {
   batch: { id: string; name: string; code: string; courseName: string; institutionName: string };
-  /** Every quiz available to the batch (drives the Quiz dropdown). */
   quizzes: QuizReportQuiz[];
   selectedQuiz: QuizReportQuiz | null;
   summary: {
-    /** TRAINEES = unique trainees (one quiz); ASSIGNMENTS = trainee-quiz pairs (all quizzes). */
     population: "TRAINEES" | "ASSIGNMENTS";
     total: number;
     completed: number;

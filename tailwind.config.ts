@@ -26,7 +26,6 @@ const config: Config = {
       },
     },
     extend: {
-      // Typography and density tokens (px, consistent with 16px root).
       fontSize: {
         "page-title": ["22px", { lineHeight: "28px", letterSpacing: "-0.015em", fontWeight: "600" }],
         "modal-title": ["18px", { lineHeight: "24px", fontWeight: "600" }],

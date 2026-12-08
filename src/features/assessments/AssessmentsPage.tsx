@@ -93,7 +93,6 @@ const personName = (row: Row) =>
   [row.firstName, row.lastName].filter(Boolean).join(" ") ||
   String(row.traineeName ?? row.email ?? "Trainee");
 
-/** Compact availability label for table display. */
 const windowText = (row: Row, kind: AssessmentKind) => {
   const from = formatDateOnly(row.scheduledStart);
   const to = formatDateOnly(row.scheduledEnd);
@@ -103,7 +102,6 @@ const windowText = (row: Row, kind: AssessmentKind) => {
   return "Always open";
 };
 
-/** Descriptive availability text shown in hover tooltips. */
 const windowTooltip = (row: Row, kind: AssessmentKind) => {
   const from = formatDateOnly(row.scheduledStart);
   const to = formatDateOnly(row.scheduledEnd);
@@ -121,9 +119,7 @@ export default function AssessmentsPage({
   onViewSubmissions,
 }: {
   kind: AssessmentKind;
-  /** The page header (title, Create button) is rendered by the parent, which also provides the tabs. */
   embedded?: boolean;
-  /** Quizzes: a row click or "View submissions" hands the quiz to the parent's Submissions tab instead of an inline panel. */
   onViewSubmissions?: (row: Row) => void;
 }) {
   const copy = COPY[kind];
@@ -151,7 +147,6 @@ export default function AssessmentsPage({
   const [statusFilter, setStatusFilter] = useState("");
 
   const [batches, setBatches] = useState<Row[]>([]);
-  // Filters are derived from the batches, so the list must wait until they are known (see `list` below).
   const [batchesSettled, setBatchesSettled] = useState(false);
   const [counts, setCounts] = useState<SummaryCounts | null>(null);
   const [countsLoading, setCountsLoading] = useState(true);
@@ -164,7 +159,6 @@ export default function AssessmentsPage({
   const [submissionsFor, setSubmissionsFor] = useState<Row | null>(null);
   const [submissionsPage, setSubmissionsPage] = useState(1);
   const [submissionsPageSize, setSubmissionsPageSize] = useState(10);
-  // Quiz rows toggle the Submissions panel: the same row again hides it.
   const toggleSubmissions = (row: Row) => {
     if (onViewSubmissions) return onViewSubmissions(row);
     if (submissionsFor && String(submissionsFor.id) === String(row.id)) setSubmissionsFor(null);
@@ -178,7 +172,6 @@ export default function AssessmentsPage({
   const viewAttempt = (sub: Row, event?: MouseEvent | KeyboardEvent) => {
     if (sub.status === "IN_PROGRESS") return;
     if (isQuiz) {
-      // Quiz attempts open the dedicated attempt review page (question, chosen answer, correct answer, score).
       const href = `/trainer/quizzes/submissions/${encodeURIComponent(String(sub.id))}`;
       if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
       else router.push(href);
@@ -227,8 +220,6 @@ export default function AssessmentsPage({
   useEffect(() => onDataChanged(() => setCountsTick((n) => n + 1), "/assessments"), []);
 
 
-  // Institution -> Course -> Batch, derived from the signed-in trainer's own authorised batches (GET /batches is
-  // scoped to their assignments and loaded in full), so nothing unauthorised is offered and stale picks fall away.
   const institutions = useMemo(
     () =>
       Array.from(
@@ -248,7 +239,6 @@ export default function AssessmentsPage({
     ? institutions[0].id
     : "";
 
-  // The KPI cards follow the institution filter (the table already does).
   const loadCounts = useCallback(async () => {
     if (!canRead) {
       setCountsLoading(false);
@@ -257,7 +247,6 @@ export default function AssessmentsPage({
     setCountsLoading(true);
     setCountsFailed(false);
     try {
-      // One aggregate request: the list endpoint returns collection-wide counts in `meta.summary` on request.
       const res = await deduplicatedGet<Envelope<Row[]>>("/assessments", {
         params: { assessmentType: kind, includeSummary: "true", page: 1, limit: 1, institutionId: institutionFilter || undefined },
       });
@@ -277,7 +266,7 @@ export default function AssessmentsPage({
   }, [canRead, kind, institutionFilter]);
 
   useEffect(() => {
-    if (canReadBatches && !batchesSettled) return; // wait for the institution list so the first request is already scoped
+    if (canReadBatches && !batchesSettled) return;
     void loadCounts();
   }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
 
@@ -334,14 +323,12 @@ export default function AssessmentsPage({
     canRead && Boolean(submissionsFor)
   );
 
-  // Opening the submissions list from the Submissions count or the menu brings it into view below the table.
   useEffect(() => {
     if (submissionsFor) document.getElementById("submissions-section")?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [submissionsFor]);
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || batchFilter || statusFilter);
 
-  // Filters are applied by the server before pagination; whenever one changes, go back to the first page.
   const filterKey = `${institutionFilter}|${courseFilter}|${batchFilter}|${statusFilter}`;
   useEffect(() => {
     setPage(1);
@@ -368,7 +355,6 @@ export default function AssessmentsPage({
     setBusyId(targetId);
     try {
       await mutate("put", `/assessments/${encodeURIComponent(targetId)}`, { status: "PUBLISHED" });
-      // The open question paper holds a copy of the row: flip it so it turns read-only without a refresh.
       setQuestionsFor((current) => (current && String(current.id) === targetId ? { ...current, status: "PUBLISHED" } : current));
       list.reload();
       toast.success(`${copy.title.slice(0, -1)} published.`);
@@ -793,7 +779,6 @@ export default function AssessmentsPage({
 
       <DataTable
         caption={copy.title}
-        // Quizzes: a row opens the quiz detail page (Ctrl/Cmd+click: new tab). The "..." menu keeps the quick actions.
         onRowClick={isQuiz ? (row, event) => openQuiz(row, event) : undefined}
         columns={columns}
         rows={list.rows}

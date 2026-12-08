@@ -105,7 +105,6 @@ function BatchCellRenderer({
   activeBatchId: string;
   activeCourseId: string;
   institutionBatchIds: Set<string> | null;
-  /** "All institutions" is selected: say which institution each batch belongs to. */
   showInstitution: boolean;
 }) {
   if (!data) return null;
@@ -248,7 +247,6 @@ export default function TraineesPage() {
   }, [canReadBatches, batchesTick]);
 
 
-  // Institution -> Course -> Batch, derived strictly by ID from the trainer's authorised batches.
   const institutions = useMemo(() => {
     const map = new Map<string, string>();
     for (const batch of batches) {
@@ -268,7 +266,6 @@ export default function TraineesPage() {
       ? institutions[0].id
       : "";
 
-  // The KPI cards follow the institution filter (the table already does).
   const loadCounts = useCallback(async () => {
     if (!canRead) {
       setCountsLoading(false);
@@ -301,11 +298,8 @@ export default function TraineesPage() {
         : null;
 
       const rawAttendance = overviewRes?.data?.averageAttendancePct;
-      // Nothing recorded yet is "no data", not a 0% average (the API reports 0 for both).
       const recordedCount = overviewRes?.data?.attendanceRecordedCount;
       const noAttendanceData = recordedCount != null && Number(recordedCount) === 0;
-      // /dashboard/overview has no institution filter, so a per-institution average is not available here when
-      // a trainer spans multiple institutions: show "—" with a helper rather than mixing in another institution.
       const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
       const parsedAttendance =
         !attendanceScopedAway &&
@@ -327,7 +321,7 @@ export default function TraineesPage() {
   }, [canRead, canReadBatches, canReadDashboard, institutionFilter, institutions.length]);
 
   useEffect(() => {
-    if (canReadBatches && !batchesSettled) return; // wait for the institution list so the first request is already scoped
+    if (canReadBatches && !batchesSettled) return;
     void loadCounts();
   }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
 
@@ -396,7 +390,6 @@ export default function TraineesPage() {
     canRead && (!canReadBatches || batchesSettled)
   );
 
-  // Under 1280px the long "Pending activation" label is shortened (full text in the tooltip) to save width.
   const [compactStatus, setCompactStatus] = useState(false);
   useEffect(() => {
     const query = window.matchMedia("(max-width: 1279px)");
@@ -471,7 +464,6 @@ export default function TraineesPage() {
           lineHeight: "1.4",
         },
         cellRenderer: ({ data }: ICellRendererParams<Row>) => {
-          // No attendance records (or only excused ones) is "No data" - different from a real 0%.
           const noData =
             data?.attendanceRecordedCount != null && Number(data.attendanceRecordedCount) === 0;
           const formatted = noData ? "" : formatPercent(data?.attendancePct);
@@ -518,8 +510,6 @@ export default function TraineesPage() {
       {
         colId: "status",
         headerName: "Status",
-        // Wide enough for "Pending activation" (the longest label) so the badge is never clipped; the compact
-        // "Pending" label under 1280px needs less.
         width: compactStatus ? 120 : 170,
         minWidth: compactStatus ? 120 : 170,
         maxWidth: compactStatus ? 130 : 190,

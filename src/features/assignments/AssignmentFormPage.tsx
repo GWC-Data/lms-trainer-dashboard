@@ -48,7 +48,6 @@ function Shell({
   );
 }
 
-/** Shared SweetAlert2 leave guard (links, browser back, refresh); a saved form leaves without asking. */
 function useFormNavigation() {
   const { setDirty, leave: guardedLeave, leaveClean } = useLeaveGuard();
 
@@ -65,7 +64,6 @@ function useFormNavigation() {
   return { onDirtyChange: setDirty, leave, done };
 }
 
-/** /trainer/assignments/create */
 export function AssignmentCreatePage({ defaultBatchId }: { defaultBatchId?: string }) {
   const { onDirtyChange, leave, done } = useFormNavigation();
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -88,7 +86,6 @@ export function AssignmentCreatePage({ defaultBatchId }: { defaultBatchId?: stri
   );
 }
 
-/** /trainer/assignments/[assignmentId]/edit */
 export function AssignmentEditPage({ assignmentId }: { assignmentId: string }) {
   const { onDirtyChange, leave, done } = useFormNavigation();
   const [assignment, setAssignment] = useState<AssignmentRecord | null>(null);

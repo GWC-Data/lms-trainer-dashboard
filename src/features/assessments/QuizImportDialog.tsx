@@ -20,7 +20,6 @@ interface QuizImportDialogProps {
   parsing: boolean;
   error: string;
   excelErrors: string[];
-  /** Summary of parsed questions that will be added when the trainer confirms. */
   readySummary?: string;
   downloadingTemplate: boolean;
   onDownloadTemplate: () => void;
@@ -48,7 +47,6 @@ function StepHeading({ index, title, hint }: { index: number; title: string; hin
   );
 }
 
-/** Excel import dialog: (1) download the official template, (2) upload the filled workbook, then confirm. */
 export function QuizImportDialog({
   open,
   onOpenChange,

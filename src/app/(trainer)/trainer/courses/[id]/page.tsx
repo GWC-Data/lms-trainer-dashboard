@@ -16,7 +16,6 @@ function CourseDetailInner() {
     ? `/trainer/courses?institutionId=${encodeURIComponent(institutionId)}`
     : "/trainer/courses";
 
-  // Modules remember this page so their Back link returns here instead of the modules list.
   const selfHref = `/trainer/courses/${encodeURIComponent(id)}${institutionId ? `?institutionId=${encodeURIComponent(institutionId)}` : ""}`;
   const openModule = (row: Record<string, unknown>) => moduleHref(row, selfHref);
 
@@ -55,7 +54,6 @@ function CourseDetailInner() {
                   header: "Scope",
                   minWidth: 170,
                   cell: (row) => {
-                    // Shared (admin) modules apply to every batch; a batch's own module says which batch and institution.
                     if (!row.batchId) return <span className="text-[13px] text-[#64748B]">Shared · All batches</span>;
                     const where = [row.batchName, row.institutionName].filter(Boolean).map(String).join(" · ");
                     return <span className="block min-w-0 truncate text-[13px] text-[#142B49]" title={where}>{where || "Batch"}</span>;

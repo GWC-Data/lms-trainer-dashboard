@@ -11,19 +11,11 @@ interface Inputs {
   date: string;
   start: string;
   end: string;
-  /** Selected batches; changing batches clears stale conflict state and re-checks. */
   batchIds?: string[];
-  /** Ids that never count as a clash (the session being edited, and its group when the whole group moves). */
   excludeIds?: string[];
   enabled?: boolean;
 }
 
-/**
- * Live "you already have a session" check for the date/time being scheduled. Sessions are compared on the chosen
- * Asia/Kolkata calendar day only, as half-open ranges [start, end) so back-to-back sessions are fine; cancelled
- * sessions are ignored. The result belongs to the exact inputs it was computed for: the moment any input changes the
- * message disappears, and a response for older inputs is dropped.
- */
 export function useSessionConflict({ date, start, end, batchIds = [], excludeIds = [], enabled = true }: Inputs): string | null {
   const batchKey = [...batchIds].sort().join(",");
   const excludeKey = [...excludeIds].sort().join(",");
@@ -34,7 +26,7 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
     const s = toMinutes(start);
     const e = toMinutes(end);
     if (!enabled || !YMD.test(date) || s === null || e === null || e <= s) return;
-    let current = true; // flips on the next input change or unmount, so an older response can never win
+    let current = true;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       getCalendarSessionsApi({ startDate: date, endDate: date })
@@ -58,7 +50,7 @@ export function useSessionConflict({ date, start, end, batchIds = [], excludeIds
           });
         })
         .catch(() => {
-          if (current) setResult({ key, message: null }); // advisory only; the server still decides on submit
+          if (current) setResult({ key, message: null });
         });
     }, DEBOUNCE_MS);
     return () => {

@@ -25,7 +25,6 @@ interface SummaryMetric {
 
 export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
   const [rootRef, rootWidth] = useElementWidth<HTMLDivElement>();
-  /** Four-column table rows only when the panel itself is wide enough; otherwise structured stacked records. */
   const tableRows = rootWidth >= 540;
   const summary: SummaryMetric[] = [
     { label: "Assigned courses", value: branch.totals.courses, icon: BookOpen },
@@ -42,7 +41,6 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
 
   return (
     <div ref={rootRef} className={cn(styles.sectionFade, "min-w-0 space-y-3")}>
-      {/* Compact horizontal statistics strip */}
       <dl className="grid w-full grid-cols-3 divide-x divide-[#E5E7EB] rounded-[8px] border border-[#E5E7EB] bg-white">
         {summary.map((item) => {
           const Icon = item.icon;
@@ -75,7 +73,6 @@ export function TeachingAssignments({ branch }: { branch: HierarchyBranch }) {
         })}
       </dl>
 
-      {/* Course accordion + batch tables */}
       {branch.courses.length > 0 ? (
         <Accordion
           type="multiple"

@@ -39,10 +39,6 @@ interface Quiz {
   durationMinutes: number | null;
 }
 
-/**
- * /trainer/quizzes/[quizId]: header (title, status, institution · course · batch, Edit), the quiz's settings, KPIs
- * (Eligible, Attempted, Not attempted, Avg score) and this quiz's Submissions table (a row opens the attempt review).
- */
 export default function QuizDetailPage({ quizId }: { quizId: string }) {
   const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);

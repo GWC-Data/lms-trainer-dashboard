@@ -5,15 +5,9 @@ import Link from "next/link";
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/**
- * The building blocks of every signed-out card. /login is the source of truth: each class string below is the one that page
- * has always used, and /login, /forgot-password, /reset-password and /set-password all render these, so they cannot drift.
- */
-
 const INPUT_BASE =
   "h-11 w-full rounded-xl border bg-white pl-9 text-sm text-[#3A2A22] placeholder:text-[#C7B6AC] transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60";
 
-/** Card title (left-aligned) with an optional small inline status icon, plus the subtitle. */
 export function AuthCardHeader({
   title,
   subtitle,
@@ -49,7 +43,6 @@ export function AuthNotice({ children }: { children: React.ReactNode }) {
   return <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-700">{children}</div>;
 }
 
-/** Plain-text label, an input with its icon inside and (for passwords) the eye toggle on the right. */
 export function AuthField({
   id,
   label,
@@ -145,7 +138,6 @@ export function AuthField({
 const PRIMARY =
   "h-11 w-full rounded-xl bg-[#DE896A] text-white shadow-sm shadow-[#DE896A]/30 hover:bg-[#D47A5A] active:bg-[#C26D4D] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-2 group mt-2";
 
-/** The "Sign In →" button: brand colour, trailing arrow, spinner + label while loading, brand colour at 50% when disabled. */
 export function AuthSubmitButton({
   children,
   loading,
@@ -189,7 +181,6 @@ export function AuthSubmitButton({
   );
 }
 
-/** Text link in the style of login's "Forgot Password?". */
 export const AUTH_LINK_CLASS = "text-xs font-medium text-[#DE896A] hover:underline";
 
 export function AuthLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -200,7 +191,6 @@ export function AuthLink({ href, children }: { href: string; children: React.Rea
   );
 }
 
-/** "← Back to Sign In": the only secondary navigation, left-aligned under the button. */
 export function AuthBackLink({ href = "/login", label = "Back to Sign In" }: { href?: string; label?: string }) {
   return (
     <div className="mt-4">

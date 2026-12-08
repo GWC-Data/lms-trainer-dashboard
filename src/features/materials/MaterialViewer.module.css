@@ -26,7 +26,6 @@
   }
 }
 
-/* The page (main content) is the scroll container; the viewer grows with its content. */
 .workspaceShell {
   min-width: 0;
 }

@@ -4,7 +4,6 @@ import { BarChart3, BookOpen, Calendar, GraduationCap } from "lucide-react";
 import { TrainerPortalBackground } from "@/components/layouts/TrainerPortalBackground";
 
 interface PageLoaderProps {
-  /** Accessible name only; no visible loading text is shown. */
   label?: string;
   sublabel?: string;
   fullScreen?: boolean;
@@ -37,11 +36,6 @@ const ORBIT_ICONS = [
   },
 ] as const;
 
-/**
- * Shared Trainer Portal loader: a stationary logo inside two counter-rotating orbits, with four upright, gently
- * floating icons positioned around the ring using static Tailwind layout classes and globals.css keyframes.
- * Honours prefers-reduced-motion (animations stop while icons remain positioned around the logo).
- */
 export function PageLoader({ label = "Loading", sublabel = "Trainer Portal", fullScreen = true }: PageLoaderProps) {
   return (
     <div

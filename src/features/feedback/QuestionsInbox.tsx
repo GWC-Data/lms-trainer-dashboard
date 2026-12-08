@@ -82,7 +82,6 @@ const StatusChip: React.FC<{ status: QuestionStatus }> = ({ status }) => (
   </Badge>
 );
 
-/** Selected question workspace: thread history and sticky reply/resolve composer. */
 const Conversation: React.FC<{
   id: string;
   onChanged: () => void;
@@ -174,7 +173,6 @@ const Conversation: React.FC<{
 
   return (
     <section aria-label="Conversation" className="flex min-h-0 flex-1 flex-col bg-white">
-      {/* Conversation Header */}
       <div className="shrink-0 border-b border-[#E5E7EB] px-4 py-3">
         {onBack && (
           <button
@@ -197,7 +195,6 @@ const Conversation: React.FC<{
         </div>
       </div>
 
-      {/* Message History */}
       <ol
         className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-[#FDF3F0]/35 px-4 py-3 [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]"
         aria-label="Messages"
@@ -222,7 +219,6 @@ const Conversation: React.FC<{
         ))}
       </ol>
 
-      {/* Reply Composer */}
       <form
         onSubmit={send}
         className="shrink-0 space-y-2 border-t border-[#E5E7EB] bg-white px-4 py-3"
@@ -278,7 +274,6 @@ const Conversation: React.FC<{
   );
 };
 
-/** Unified split-panel trainee questions inbox. */
 const QuestionsInbox: React.FC = () => {
   const [status, setStatus] = useState<QuestionStatus | "">("OPEN");
   const [page, setPage] = useState(1);
@@ -306,7 +301,6 @@ const QuestionsInbox: React.FC = () => {
     return () => controller.abort();
   }, [status, page, tick]);
 
-  // Fetch accurate counts per status bucket using limit=1
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
@@ -352,7 +346,6 @@ const QuestionsInbox: React.FC = () => {
   return (
     <div className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
       <div className="grid grid-cols-1 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(280px,33%)_1fr] lg:grid-rows-[minmax(0,1fr)]">
-        {/* Left Panel: Inbox */}
         <section
           aria-label="Inbox"
           className={cn(
@@ -360,7 +353,6 @@ const QuestionsInbox: React.FC = () => {
             selected ? "hidden lg:flex" : "flex"
           )}
         >
-          {/* Compact Inbox Header */}
           <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E5E7EB] px-3.5">
             <h2 className="text-[15px] font-semibold text-[#142B49]">Inbox</h2>
             <Tooltip>
@@ -380,7 +372,6 @@ const QuestionsInbox: React.FC = () => {
             </Tooltip>
           </div>
 
-          {/* Status Filters */}
           <div
             role="group"
             aria-label="Filter by status"
@@ -415,7 +406,6 @@ const QuestionsInbox: React.FC = () => {
             })}
           </div>
 
-          {/* Question Preview List */}
           <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]">
             {error ? (
               <div role="alert" className="p-5 text-center text-[13px] text-[#64748B]">
@@ -497,7 +487,6 @@ const QuestionsInbox: React.FC = () => {
           )}
         </section>
 
-        {/* Right Panel: Conversation Detail */}
         <div
           className={cn(
             "min-h-0 flex-col bg-white",

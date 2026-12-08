@@ -51,7 +51,6 @@ export function BatchesPage() {
   const [coursePick, setCoursePick] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
-  // The trainer's own authorised batches (GET /batches is scoped to their assignments); filter options come from here.
   const [allBatches, setAllBatches] = useState<Row[]>([]);
   const [batchesSettled, setBatchesSettled] = useState(!canRead);
   const [coursesError, setCoursesError] = useState("");
@@ -94,8 +93,6 @@ export function BatchesPage() {
     };
   }, [canRead, reloadNonce]);
 
-  // Institution -> Course, derived from those batches so only authorised values are offered. A single institution
-  // is selected automatically; a stale course pick (after the institution changes) falls away.
   const institutions = useMemo(
     () =>
       Array.from(
@@ -179,7 +176,6 @@ export function BatchesPage() {
 
   const hasFilters = Boolean(term || institutionPick || courseFilter || statusFilter);
 
-  // Filters are applied by the server before pagination; any change returns to the first page.
   const filterKey = `${institutionFilter}|${courseFilter}|${statusFilter}`;
   useEffect(() => {
     setPage(1);

@@ -8,17 +8,6 @@ import { useAppSelector } from "@/store/hooks";
 import AttendanceHistory from "./AttendanceHistory";
 import TakeAttendance, { type HistoryFilter } from "./TakeAttendance";
 
-/**
- * Trainer attendance.
- *
- * Take attendance: institution -> batch -> date/time -> Excel template -> upload -> preview -> submit
- * (the session and every record are saved only on the final submit, in one transaction).
- * Attendance history: submitted registers by session, with View attendance and corrections.
- *
- * The previous "Class sessions" tab and Create session flow were removed from this page only.
- * SessionForm.tsx, AttendanceRegister.tsx and the backend session endpoints are unchanged, and the previous page is
- * kept in AttendancePage.legacy.tsx for reference / reactivation.
- */
 export default function AttendancePage() {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("attendance:read");

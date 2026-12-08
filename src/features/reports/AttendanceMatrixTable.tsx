@@ -469,7 +469,6 @@ export function AttendanceMatrixTable({
     >
       {toolbar}
 
-      {/* Compact scannable status legend */}
       <ul
         aria-label="Attendance status legend"
         className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-[#F1F5F9] bg-[#FAFAFB] px-4 py-2 text-[11.5px] text-[#64748B]"

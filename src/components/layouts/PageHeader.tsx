@@ -8,10 +8,6 @@ export interface PageHeaderProps {
   className?: string;
 }
 
-/**
- * Shared Trainer Portal page header: left-aligned page title + subtitle,
- * vertically aligned with optional right-side action controls.
- */
 export function PageHeader({ title, subtitle, action, className }: PageHeaderProps) {
   return (
     <header className={cn("flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between", className)}>
@@ -23,4 +19,3 @@ export function PageHeader({ title, subtitle, action, className }: PageHeaderPro
     </header>
   );
 }
-

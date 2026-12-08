@@ -17,7 +17,6 @@ export const metadata: Metadata = {
   title: "TeqCertify LMS — Secure Enterprise Learning Platform",
   description:
     "Official LMS for TN Govt-Linked Institutions and Independent Academies. Role-based, verified certification workflows.",
-  // The app ships /assets/favicon.png (the TC symbol); there is no /favicon.ico, which used to 404.
   icons: {
     icon: [{ url: "/assets/favicon.png", type: "image/png" }],
     shortcut: "/assets/favicon.png",
@@ -30,7 +29,6 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // The signed-in user for this request (null when signed out), loaded here on the server and handed to the store.
   const user = await getServerSession();
   return (
     <html lang="en" suppressHydrationWarning className={inter.variable}>

@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * Card used by every section of the Trainer create / edit forms: 8px radius, white surface with a neutral border,
- * a 16px semibold heading in its own divided header band and a 20px body.
- */
 export function FormCard({
   id,
   title,
@@ -20,11 +16,8 @@ export function FormCard({
   description?: string;
   children: ReactNode;
   className?: string;
-  /** Tighter header band and body padding (16px) for dense forms. */
   compact?: boolean;
-  /** Inline heading without the divided header band (used by the Edit material layout). */
   plain?: boolean;
-  /** Small muted text aligned to the right of a plain heading, e.g. "Read-only". */
   aside?: ReactNode;
 }) {
   if (plain) {

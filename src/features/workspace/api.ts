@@ -1,12 +1,9 @@
 import { apiClient as api, getApiClientSession } from '@/services/api/apiClient';
 import { repairUtf8Mojibake } from '@/services/api/projectsApi';
 import { triggerDownload } from '@/lib/utils';
-// Lists are shared for a few seconds so Strict Mode double effects, several panels on one page and
-// repeated lookup lists (courses, batches...) do not hit the backend again. Any write clears it.
 const LIST_TTL_MS = 60000;
 const listCache = new Map<string, { at: number; promise: Promise<Row[]> }>();
 const clearApiCache = (path = '') => {
-  // Only lookups of the written resource family (and what derives from it) are dropped; the rest stay cached.
   if (!path) listCache.clear();
   else for (const key of [...listCache.keys()]) { const cached = key.slice(key.indexOf('|') + 1); if (affects(resourceRoot(path), resourceRoot(cached))) listCache.delete(key); }
   emitDataChanged(path);
@@ -16,13 +13,6 @@ import { dateOnly, formatDateOnly } from '@/lib/dateOnly';
 import { affects, emitDataChanged, resourceRoot } from '@/lib/dataEvents';
 export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number}; meta?: Record<string, unknown> }
 export function listAll(path: string, params: Record<string,string|number> = {}, force = false): Promise<Row[]> {
-  // Keyed by the signed-in user's id: a different signed-in user can never read
-  // another session's entries, and a signed-out client always starts empty.
-  //
-  // This used to key on the access token, which is no longer readable — it is
-  // an httpOnly cookie. The user id is the right key anyway: the token rotated
-  // every fifteen minutes, so every silent refresh threw away a cache that was
-  // still perfectly valid for the same person. `force` skips a cached entry.
   const who = getApiClientSession();
   if (!who) { listCache.clear(); return fetchAll(path, params); }
   if (listCache.size > 200) listCache.clear();
@@ -118,7 +108,6 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
 
 const DATE_ONLY_KEYS = new Set(['sessionDate','startDate','endDate','dateOfBirth','date']);
 const isTimestampKey = (key: string) => /(At|Start|End|Deadline)$/.test(key) && !DATE_ONLY_KEYS.has(key);
-/** Table/detail cell text: date-only fields as calendar days, timestamps in local time. */
 export const displayCell = (key: string, value: unknown): string => {
   if (typeof value === 'string' && value) {
     if (DATE_ONLY_KEYS.has(key)) return formatDateOnly(value) || value;
@@ -129,7 +118,6 @@ export const displayCell = (key: string, value: unknown): string => {
   }
   return display(value);
 };
-/** Value for an <input type="datetime-local">: the local wall-clock time of the stored instant. */
 export const toLocalInput = (value: string): string => {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';

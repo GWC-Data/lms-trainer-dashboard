@@ -58,10 +58,6 @@ const mapsEqual = (a: Record<string, string>, b: Record<string, string>): boolea
   return keysA.every((k) => a[k] === b[k]);
 };
 
-/**
- * Attendance register. Sessions load via cached `listAll`, roster loads per batch,
- * and attendance marks map strictly to backend enum PRESENT | ABSENT | LATE | EXCUSED.
- */
 export default function AttendanceRegister({
   canMark,
   sessionId,
@@ -122,7 +118,6 @@ export default function AttendanceRegister({
     []
   );
 
-  // Load enrolled roster only when the selected batch changes
   useEffect(() => {
     let cancelled = false;
     if (!batchId) {
@@ -146,7 +141,6 @@ export default function AttendanceRegister({
     };
   }, [batchId]);
 
-  // Load attendance records when session changes or records update
   useEffect(() => {
     let cancelled = false;
     if (!sessionId) {
@@ -330,7 +324,6 @@ export default function AttendanceRegister({
       className="flex flex-col gap-3.5 lg:min-h-0 lg:flex-1"
       aria-label="Attendance register"
     >
-      {/* Compact Session Selection Bar */}
       <div className="shrink-0 rounded-[8px] border border-[#E5E7EB] bg-white px-3.5 py-2.5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -396,7 +389,6 @@ export default function AttendanceRegister({
         )}
       </div>
 
-      {/* Empty prompt when no session selected */}
       {!session && !sessionsLoading && (
         <div className="flex min-h-[180px] flex-col items-center justify-center rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-8 text-center">
           <CalendarClock className="mb-2.5 h-6 w-6 text-[#64748B] stroke-[1.75]" aria-hidden="true" />
@@ -413,9 +405,7 @@ export default function AttendanceRegister({
 
       {session && (
         <>
-          {/* Two-Row Session Summary Card */}
           <div className="shrink-0 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
-            {/* Row 1: Session Topic, Status, and Secondary Metadata */}
             <div className="border-b border-[#F1F5F9] pb-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="min-w-0 break-words text-[16px] font-semibold leading-[22px] text-[#142B49]">
@@ -451,7 +441,6 @@ export default function AttendanceRegister({
               </p>
             </div>
 
-            {/* Row 2: Six Evenly Distributed Live Metrics */}
             <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-6 lg:gap-0 lg:divide-x lg:divide-[#F1F5F9]">
               {summaryMetrics.map((metric, idx) => (
                 <div
@@ -488,9 +477,7 @@ export default function AttendanceRegister({
             </div>
           </div>
 
-          {/* Three-Part Flex Attendance Panel: Fixed Toolbar + Scrollable List + Fixed Bottom Footer */}
           <div className="flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white lg:min-h-0 lg:flex-1">
-            {/* Fixed Top Area (Notices + Toolbar) */}
             <div className="shrink-0">
               {!editable && (
                 <p className="border-b border-[#E5E7EB] bg-[#FDF3F0] px-4 py-2 text-[12.5px] text-[#8C4438]">
@@ -541,7 +528,6 @@ export default function AttendanceRegister({
               </div>
             </div>
 
-            {/* Independently Scrollable Trainee List (the ONLY vertical scroll region inside register) */}
             <div className="min-h-0 flex-1 overflow-auto max-lg:max-h-[60dvh] [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]">
               <table className="w-full min-w-[680px] table-fixed text-left text-[13px]">
                 <caption className="sr-only">Trainee attendance for the selected session</caption>
@@ -663,7 +649,6 @@ export default function AttendanceRegister({
               )}
             </div>
 
-            {/* Separate Fixed Bottom Footer Outside Scroll Container */}
             {editable && (
               <div className="flex shrink-0 flex-col gap-2.5 border-t border-[#E5E7EB] bg-white px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] tabular-nums">

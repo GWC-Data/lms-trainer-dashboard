@@ -41,11 +41,6 @@ const marksProblem = (value: string, max: number): string | null => {
 
 const STATUS_LABEL: Record<ProjectRegisterRow["status"], string> = { EVALUATED: "Evaluated", PENDING: "Awaiting evaluation", NOT_SUBMITTED: "Not submitted" };
 
-/**
- * The "Marks register" card of a project: one row per trainee in the assigned batches, with their submission (file, View,
- * Download) or "Not submitted", inline marks + remarks, Save marks and Upload marks (the shared MarksUploadDialog pointed at
- * the project endpoints). Only a trainee who has submitted can be marked; a blank mark means "not evaluated".
- */
 export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignmentId: string; onChanged?: () => void }) {
   const authUser = useAppSelector((state) => state.auth.user);
   const canEvaluate = String(authUser?.role ?? "").toUpperCase() === "TRAINER";
@@ -88,7 +83,6 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
 
-  // Arriving with #marks (from the Marks tab or a list) scrolls to the card once it has rendered.
   useEffect(() => {
     if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
       document.getElementById("marks")?.scrollIntoView({ block: "start" });
@@ -96,7 +90,6 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
   }, [register]);
 
 
-  // Arriving from a list row with ?enrollmentId=... scrolls that trainee's row into view and highlights it briefly.
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const highlightDone = useRef(false);
   useEffect(() => {

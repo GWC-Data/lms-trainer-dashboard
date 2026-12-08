@@ -3,11 +3,6 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/**
- * Header shared by the Trainer create / edit form pages: a compact back arrow beside the 24px title (with optional
- * status badge), supporting text, and a slot (filled through `actionsRef`) for the Cancel / Save buttons on the right.
- * `onBack` receives the click so the page can ask before leaving a dirty form.
- */
 export function FormPageHeader({
   backHref,
   backLabel,
@@ -28,13 +23,9 @@ export function FormPageHeader({
   badge?: ReactNode;
   onBack: () => void;
   actionsRef?: (node: HTMLDivElement | null) => void;
-  /** Rendered directly in the actions slot (use instead of `actionsRef` when the buttons live in the page itself). */
   actions?: ReactNode;
-  /** Pin the header to the top of the scroll area (default). Pages with their own pinned stepper pass false. */
   sticky?: boolean;
-  /** Compact white card header: borderless back arrow, 20px title, no supporting text. */
   card?: boolean;
-  /** Keeps the page background: borderless back arrow, 24px title and no supporting text. */
   plain?: boolean;
 }) {
   return (

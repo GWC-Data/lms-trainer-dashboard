@@ -166,7 +166,6 @@ export default function BatchDetailView({ id }: { id: string }) {
         cell: (row) => {
           const name = fullNameOf(row);
           const email = row.email ? String(row.email) : "";
-          // The roster rows are ENROLMENTS: `id` is the enrolment, `traineeId` is the user to open a profile for.
           const traineeId = row.traineeId ? String(row.traineeId) : "";
           const body = (
             <div className="w-full min-w-0">
@@ -215,7 +214,6 @@ export default function BatchDetailView({ id }: { id: string }) {
         minWidth: 100,
         flex: 1.3,
         cell: (row) => {
-          // Null means nothing was recorded for this enrolment - "No data", not 0% attended.
           const parsed = formatPercentValue(row.attendancePct);
           if (!parsed) return <span className="text-[12.5px] font-normal text-[#64748B]">No data</span>;
           const colorClass =
@@ -248,7 +246,6 @@ export default function BatchDetailView({ id }: { id: string }) {
         },
       },
       {
-        // Enrolment status (ACTIVE / COMPLETED ...) - what puts the trainee on this roster.
         key: "status",
         header: "Enrollment",
         align: "left",
@@ -257,7 +254,6 @@ export default function BatchDetailView({ id }: { id: string }) {
         cell: (row) => <StatusBadge status={row.status} showDot className="h-[22px] px-2 text-[11.5px]" />,
       },
       {
-        // Account status (ACTIVE / PENDING_ACTIVATION ...) - separate from the enrolment and never hides the trainee.
         key: "accountStatus",
         header: "Account",
         align: "left",
@@ -950,7 +946,6 @@ export default function BatchDetailView({ id }: { id: string }) {
     <div className="flex w-full min-w-0 flex-col gap-3.5">
       {backNav}
 
-      {/* Batch Overview Card */}
       <section
         aria-label="Batch overview"
         className="rounded-[8px] border border-[#E5E7EB] bg-white p-5"
@@ -1005,7 +1000,6 @@ export default function BatchDetailView({ id }: { id: string }) {
           )}
         </div>
 
-        {/* Summary Metrics Strip */}
         <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-[#F1F5F9] pt-4 sm:grid-cols-3">
           <div className="flex items-center gap-3 rounded-[6px] border border-[#E5E7EB]/80 bg-[#F8FAFC]/70 px-3.5 py-2.5">
             <span
@@ -1056,7 +1050,6 @@ export default function BatchDetailView({ id }: { id: string }) {
         </dl>
       </section>
 
-      {/* Unified Tab Workspace */}
       {visibleTabs.length > 0 && (
         <section
           aria-label="Batch records"

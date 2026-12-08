@@ -58,7 +58,6 @@ const STATUS_OPTIONS = [
   { value: UNLINKED, label: "Unlinked uploads" },
 ];
 
-/** One table row: a trainee on an assigned project (from /project-marks) or an old upload with no project (from /projects). */
 interface Row {
   key: string;
   projectAssignmentId: string | null;
@@ -125,7 +124,6 @@ const fromUpload = (p: ProjectRecord): Row => ({
   status: UNLINKED,
 });
 
-/** The inline-edit identity of a row: only a submitted row of a graded project can take marks. */
 const toBase = (r: Row): MarkBase => ({
   key: r.key,
   groupId: r.projectAssignmentId ?? "",
@@ -139,13 +137,8 @@ const toBase = (r: Row): MarkBase => ({
 const isEditable = (r: Row) => Boolean(r.projectAssignmentId && r.enrollmentId && r.submissionId && r.maxMarks !== null && r.status !== "NOT_SUBMITTED" && r.status !== UNLINKED);
 const readOnlyReason = (r: Row) => (r.status === "NOT_SUBMITTED" ? "Not submitted" : r.maxMarks === null ? "Not graded" : undefined);
 
-/** Where Back returns to from a submission: this tab with its current filters (only same-app Projects URLs are honoured). */
 const currentBack = () => (typeof window === "undefined" ? "" : `${window.location.pathname}${window.location.search}`);
 
-/**
- * A submitted row opens that trainee's submission (file preview, marks and remarks); a row with no submission opens the
- * project's marks register with that trainee highlighted; an old unlinked upload opens its own submission page.
- */
 const rowHref = (r: Row) => {
   if (r.submissionId) {
     const back = currentBack();
@@ -156,14 +149,8 @@ const rowHref = (r: Row) => {
 };
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-/** Old uploads are listed 100 at a time (the API maximum) and filtered here; this caps how many are read. */
 const UNLINKED_PAGES = 5;
 
-/**
- * Projects -> Submissions: one row per trainee per assigned project (submitted or not) with its marks, plus an
- * "Unlinked uploads" filter for old submissions that answer no assigned project. Row click opens the project's marks register
- * (or the submission, for an unlinked upload). Trainer-only: Download template / Upload marks for a graded project.
- */
 export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const url = useUrlParams();
   const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
@@ -187,7 +174,6 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
   const [pageState, setPageState] = useState({ key: "", page: 1 });
   const [tick, setTick] = useState(0);
 
-  // Inline marks: drafts live in a store so the column definitions stay stable while typing.
   const store = useMarkDraftStore();
   const draftCount = useDraftCount(store);
   const { setDirty, leave } = useLeaveGuard();
@@ -212,7 +198,6 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
   useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
 
-  // Project filter and the template/upload picker: the trainer's assigned projects in the current scope.
   useEffect(() => {
     if (batchesState === "loading") return;
     let cancelled = false;

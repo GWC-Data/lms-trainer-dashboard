@@ -13,12 +13,6 @@ export default function TrainerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  /*
-   * The store starts with the user the server loaded for this page load. The middleware has already sent signed-out
-   * visitors to /login, so no user here means the server found no Trainer session after all (only Trainer sessions
-   * count: see src/server/session.ts), or this tab's session has since ended (refused refresh, idle timeout, sign-out
-   * in another tab). Either way: go to sign-in.
-   */
   const { user, isLoggingOut } = useAppSelector((state) => state.auth);
   const [mounted, setMounted] = useState(false);
 
@@ -32,8 +26,6 @@ export default function TrainerLayout({
     }
   }, [user, isLoggingOut]);
 
-  // The trainer screens render in the browser only, as they always have: several read browser state while
-  // rendering, which the server cannot reproduce.
   if (!mounted) {
     return <PageLoader label="Preparing your workspace..." />;
   }

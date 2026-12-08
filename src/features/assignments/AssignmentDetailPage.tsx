@@ -73,9 +73,6 @@ const formatDateTime = (iso: string | null | undefined): string => {
 
 const PREVIEWABLE = /\.(pdf|txt)$/i;
 
-/**
- * Assignment overview, inline attachment navigation, and the Marks Register.
- */
 export default function AssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
   const router = useRouter();
   const authUser = useAppSelector((state) => state.auth.user);
@@ -86,14 +83,12 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
   const canEvaluate = permissions.includes("assessment:evaluate");
 
   const [register, setRegister] = useState<MarksRegister | null>(null);
-  // Arriving with #marks (the list's Evaluated cell) scrolls to the register once it has rendered.
   useEffect(() => {
     if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
       document.getElementById("marks")?.scrollIntoView({ block: "start" });
     }
   }, [register]);
 
-  // Arriving from a list row with ?enrollmentId=... scrolls that trainee's row into view and highlights it briefly.
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const highlightDone = useRef(false);
   useEffect(() => {
@@ -295,7 +290,6 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
     <div className="space-y-4 pb-4">
       {backLink}
 
-      {/* Compact Overview Header Card aligned with Material Details */}
       <section className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <header className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1">
@@ -431,7 +425,6 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
         )}
       </section>
 
-      {/* Marks Register Card */}
       <section id="marks" aria-labelledby="marks-heading" className="scroll-mt-4 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <div className="flex flex-col gap-3 border-b border-[#E5E7EB] px-5 py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">

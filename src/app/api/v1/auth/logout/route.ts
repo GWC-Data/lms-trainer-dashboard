@@ -10,13 +10,6 @@ import {
   upstreamHeaders,
 } from "@/server/backend";
 
-/**
- * POST /api/v1/auth/logout — sign-out, run on this server.
- *
- * The API revokes the session the cookies name. Whatever it answers — or if it cannot be reached — both cookies are
- * deleted on this response, so this browser is signed out either way. ("Sign out of all devices", POST
- * /auth/logout-all, needs nothing special and goes through the /api/v1 rewrite.)
- */
 export async function POST(req: NextRequest): Promise<Response> {
   if (!isAppRequest(req.headers)) return csrfRejected();
   const headers = new Headers();

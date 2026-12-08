@@ -17,7 +17,6 @@ export interface BatchFilterItem {
   courseName?: string | null;
   institutionId?: string | null;
   institutionName?: string | null;
-  /** Effective lifecycle status (PLANNED | ACTIVE | ENDED | COMPLETED | CANCELLED). */
   status?: string | null;
   startDate?: string | null;
   endDate?: string | null;
