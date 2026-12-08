@@ -463,13 +463,13 @@ export function MaterialViewer({
         )}
       >
         {isFullscreen && (
-          <div className="pointer-events-none absolute bottom-4 right-6 z-20 flex justify-end">
+          <div className="pointer-events-none fixed left-1/2 top-2 z-50 flex -translate-x-1/2 justify-center">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={asset.toggleFullscreen}
-              className="pointer-events-auto h-8 gap-1.5 rounded-[6px] bg-white/95 px-2.5 text-[12.5px] shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto h-9 gap-1.5 rounded-full border-[#CBD5E1] bg-white px-4 text-[13px] font-medium text-[#142B49] shadow-md hover:bg-[#F8FAFC]"
             >
               <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
               Exit fullscreen
