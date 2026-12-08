@@ -22,6 +22,7 @@ import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { NO_ELIGIBLE_BATCHES_TEXT, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
+import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import {
   createAssignment,
@@ -185,6 +186,8 @@ export function AssignmentForm({
         institutionName: string;
         courseId: string;
         courseName: string;
+        startDate: string;
+        endDate: string;
       }
     >();
     for (const b of batches) {
@@ -200,6 +203,8 @@ export function AssignmentForm({
         institutionName: String(b.institutionName ?? "Institution"),
         courseId: String(b.courseId ?? ""),
         courseName: String(b.courseName ?? "Course"),
+        startDate: dateOnly(b.startDate),
+        endDate: dateOnly(b.endDate),
       });
     }
     if (assignment) {
@@ -214,6 +219,8 @@ export function AssignmentForm({
             institutionName: s.institutionName ?? "Institution",
             courseId: assignment.courseId,
             courseName: assignment.courseName,
+            startDate: "",
+            endDate: "",
           });
         }
       }
@@ -451,6 +458,26 @@ export function AssignmentForm({
     if (marksNumber > 100000) return "Maximum marks cannot exceed 100,000.";
     return undefined;
   })();
+  // The dates of the chosen batches: the assignment can only open on or after the latest start and on or before the
+  // earliest end (batches without known dates, e.g. ones kept from an earlier save, do not narrow it).
+  const batchWindow = (() => {
+    let start = "";
+    let end = "";
+    for (const id of selectedBatchIds) {
+      const row = eligible.find((b) => b.id === id);
+      if (!row) continue;
+      if (row.startDate && row.startDate > start) start = row.startDate;
+      if (row.endDate && (!end || row.endDate < end)) end = row.endDate;
+    }
+    return { start, end };
+  })();
+  const startError = !startDate
+    ? undefined
+    : batchWindow.start && startDate < batchWindow.start
+      ? `The assignment cannot open before the batch starts on ${formatDateOnly(batchWindow.start)}.`
+      : batchWindow.end && startDate > batchWindow.end
+        ? `The assignment cannot open after the batch ends on ${formatDateOnly(batchWindow.end)}.`
+        : undefined;
   const scheduledStart = joinLocal(startDate, startTime, "00:00");
   const scheduledEnd = joinLocal(endDate, endTime, "23:59");
   const datesValid = !scheduledStart || !scheduledEnd || scheduledEnd >= scheduledStart;
@@ -470,6 +497,7 @@ export function AssignmentForm({
       setMarksTried(true);
       return setError("Maximum marks must be between 0.01 and 100,000.");
     }
+    if (startError) return setError(startError);
     if (!datesValid) return setError("The due date cannot be earlier than the availability date.");
     if (status === "PUBLISHED" && !hasContent) {
       return setError("Add instructions or attach a document before publishing.");
@@ -722,7 +750,7 @@ export function AssignmentForm({
           Optional. Leave empty to make the assignment available immediately with no due date.
         </p>
       </div>
-      <FormField id="asg-start-date" label="Available from">
+      <FormField id="asg-start-date" label="Available from" error={startError}>
         {(p) => (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
             <DatePicker
@@ -734,7 +762,9 @@ export function AssignmentForm({
               }}
               placeholder="Select a date"
               clearable
-              max={endDate || undefined}
+              min={batchWindow.start || undefined}
+              max={[endDate, batchWindow.end].filter(Boolean).sort()[0] || undefined}
+              invalid={Boolean(startError)}
               disabled={saving}
             />
             <TimeInput

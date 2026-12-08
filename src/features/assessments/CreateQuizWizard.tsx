@@ -711,6 +711,21 @@ export function CreateQuizWizard({
     setErrors((prev) => ({ ...prev, batchIds: undefined, form: undefined }));
   };
 
+  // The dates of the chosen batches: the quiz can only open on or after the latest start and on or before the earliest end.
+  const batchWindow = useMemo(() => {
+    let start = "";
+    let end = "";
+    for (const id of selectedBatchIds) {
+      const row = batches.find((b) => String(b.id ?? "") === id);
+      if (!row) continue;
+      const rowStart = dateOnly(row.startDate);
+      const rowEnd = dateOnly(row.endDate);
+      if (rowStart && rowStart > start) start = rowStart;
+      if (rowEnd && (!end || rowEnd < end)) end = rowEnd;
+    }
+    return { start, end };
+  }, [batches, selectedBatchIds]);
+
   const validateStep1 = useCallback((): WizardErrors => {
     const next: WizardErrors = {};
     const title = values.title.trim();
@@ -743,6 +758,12 @@ export function CreateQuizWizard({
       }
     }
 
+    if (values.availableFrom && batchWindow.start && values.availableFrom < batchWindow.start) {
+      next.availableFrom = `The quiz cannot open before the batch starts on ${formatDateOnly(batchWindow.start)}.`;
+    } else if (values.availableFrom && batchWindow.end && values.availableFrom > batchWindow.end) {
+      next.availableFrom = `The quiz cannot open after the batch ends on ${formatDateOnly(batchWindow.end)}.`;
+    }
+
     if (values.availableFrom && values.deadline) {
       if (values.deadline < values.availableFrom) {
         next.deadline = "The deadline cannot be before the available-from date.";
@@ -755,7 +776,7 @@ export function CreateQuizWizard({
       }
     }
     return next;
-  }, [values, canEditScope, activeCourseId, activeInstitutionIds.length, targetBatchIds.length, eligibleBatchIds.length]);
+  }, [values, canEditScope, activeCourseId, activeInstitutionIds.length, targetBatchIds.length, eligibleBatchIds.length, batchWindow]);
 
   const validateFinal = (targetStatus: "DRAFT" | "PUBLISHED"): WizardErrors => {
     const next = validateStep1();
@@ -1306,7 +1327,11 @@ export function CreateQuizWizard({
       compact
       id="qw-availability-heading"
       title="Availability"
-      description="Optional. Leave empty to make the quiz available immediately with no deadline."
+      description={
+        batchWindow.start
+          ? `Optional. Leave empty to make the quiz available immediately with no deadline. The batch runs ${formatDateOnly(batchWindow.start)}${batchWindow.end ? ` to ${formatDateOnly(batchWindow.end)}` : ""}; the quiz can only open within those dates.`
+          : "Optional. Leave empty to make the quiz available immediately with no deadline."
+      }
       className="[animation-delay:50ms]"
     >
       <div className={cn("grid gap-4", availSideBySide ? "grid-cols-2" : "grid-cols-1")}>
@@ -1334,7 +1359,10 @@ export function CreateQuizWizard({
                   form: undefined,
                 }));
               }}
-              min={editing ? undefined : today}
+              min={
+                [editing ? "" : today, batchWindow.start].filter(Boolean).sort().pop() || undefined
+              }
+              max={batchWindow.end || undefined}
               clearable={!isReadOnly}
               placeholder="Select a date"
             />
