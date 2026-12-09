@@ -229,12 +229,14 @@ export function MaterialViewer({
   hideHeaderActions = false,
   leadingAction,
   asset: externalAsset,
+  scrollInside = false,
 }: {
   material: Row;
   hideTitle?: boolean;
   hideHeaderActions?: boolean;
   leadingAction?: ReactNode;
   asset?: MaterialAssetController;
+  scrollInside?: boolean;
 }) {
   const internalAsset = useMaterialAsset(material, { enabled: !externalAsset });
   const asset = externalAsset ?? internalAsset;
@@ -284,7 +286,7 @@ export function MaterialViewer({
   );
 
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className={cn("flex min-w-0 flex-col", scrollInside && "lg:h-full lg:min-h-0")}>
       {hideHeaderActions ? (
         <div className="flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white px-4 py-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -430,24 +432,28 @@ export function MaterialViewer({
           "relative flex min-w-0 flex-col",
           kind === "pdf"
             ? isFullscreen
-              ? "h-screen w-screen overflow-y-auto bg-[#F1F5F9]"
-              : "bg-[#F1F5F9]"
+              ? "h-screen w-screen overflow-hidden bg-[#F1F5F9]"
+              : scrollInside
+                ? "h-[68dvh] min-h-[340px] overflow-hidden bg-[#F1F5F9] lg:h-auto lg:min-h-0 lg:flex-1"
+                : "bg-[#F1F5F9]"
             : cn(
                 "overflow-hidden",
                 isFullscreen
                   ? "h-screen w-screen bg-[#F1F5F9]"
-                  : "h-[calc(100dvh-16rem)] min-h-[420px] bg-[#F8FAFC]"
+                  : scrollInside
+                    ? "h-[68dvh] min-h-[340px] bg-[#F8FAFC] lg:h-auto lg:min-h-0 lg:flex-1"
+                    : "h-[calc(100dvh-16rem)] min-h-[420px] bg-[#F8FAFC]"
               )
         )}
       >
         {isFullscreen && (
-          <div className="pointer-events-none absolute bottom-4 right-6 z-20 flex justify-end">
+          <div className="pointer-events-none fixed left-1/2 top-2 z-50 flex -translate-x-1/2 justify-center">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={asset.toggleFullscreen}
-              className="pointer-events-auto h-8 gap-1.5 rounded-[6px] bg-white/95 px-2.5 text-[12.5px] shadow-sm backdrop-blur-sm"
+              className="pointer-events-auto h-9 gap-1.5 rounded-full border-[#CBD5E1] bg-white px-4 text-[13px] font-medium text-[#142B49] shadow-md hover:bg-[#F8FAFC]"
             >
               <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
               Exit fullscreen
@@ -494,6 +500,7 @@ export function MaterialViewer({
             key={state.url}
             url={state.url}
             title={String(material.title ?? "Document")}
+            contained={scrollInside || isFullscreen}
           />
         ) : kind === "image" && state.url ? (
           <div className={cn(styles.viewerFade, "h-full w-full overflow-auto bg-[#F8FAFC] p-4 sm:p-6")}>

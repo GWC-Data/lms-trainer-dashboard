@@ -8,7 +8,8 @@ import { usePageView } from "@/hooks/usePageQuery";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import { CALENDAR_PAGE, type CalendarSession, type SessionView } from "@/services/pages/calendar";
-import { PHASE_STYLES, editPath, sourceLabel, timeRange } from "./calendarUi";
+
+import { PHASE_STYLES, editPath, isPastSession, sourceLabel, timeRange } from "./calendarUi";
 
 function Row({ icon: Icon, label, children }: { icon: typeof Clock; label: string; children: React.ReactNode }) {
   return (
@@ -124,7 +125,17 @@ export function SessionDetailDialog({
           )}
 
           {!session.canEdit && session.phase !== "CANCELLED" && (
-            <p className="text-[12.5px] text-[#64748B]">This session was scheduled by someone else, so it’s view-only for you.</p>
+
+            <p className="text-[12.5px] text-[#64748B]">
+
+              {isPastSession(session)
+
+                ? "This session is in the past, so it’s view-only. Only today’s and upcoming sessions can be edited."
+
+                : "This session was scheduled by someone else, so it’s view-only for you."}
+
+            </p>
+
           )}
         </DialogBody>
 

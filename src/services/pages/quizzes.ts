@@ -75,6 +75,7 @@ export interface QuizDetail {
   questionCount: number;
   eligibleCount: number;
   attempted: number;
+  submissionCount: number;
   avgPercentage: number | null;
 }
 
@@ -96,6 +97,18 @@ export interface QuizQuestion extends Record<string, unknown> {
   options: QuizQuestionOption[];
 }
 
+export interface QuizScopeEntry {
+  id: string;
+  batchId: string;
+  batchName: string;
+  institutionId: string | null;
+  institutionName: string | null;
+  status: string;
+  startDate: string | null;
+  endDate: string | null;
+  hasActivity: boolean;
+}
+
 export interface QuizPaperQuiz extends Record<string, unknown> {
   id: string;
   title: string;
@@ -103,6 +116,8 @@ export interface QuizPaperQuiz extends Record<string, unknown> {
   status: string;
   courseId: string;
   courseName: string;
+  batchId: string | null;
+  institutionId: string | null;
   institutionName: string | null;
   batchName: string | null;
   batchStatus: string | null;
@@ -112,11 +127,19 @@ export interface QuizPaperQuiz extends Record<string, unknown> {
   scheduledStart: string | null;
   scheduledEnd: string | null;
   deletable: boolean;
+  scopeBatches: QuizScopeEntry[];
+}
+
+export interface QuizPaperBatch extends QuizScopeBatch {
+  code: string | null;
+  startDate: string | null;
+  endDate: string | null;
 }
 
 export interface QuizPaper {
   quiz: QuizPaperQuiz;
   questions: QuizQuestion[];
+  batches: QuizPaperBatch[];
 }
 
 export interface QuizQuestionsSummary {
@@ -125,7 +148,9 @@ export interface QuizQuestionsSummary {
 
 export interface QuizFormBatch extends QuizScopeBatch {
   code: string | null;
-  courseMinScorePct: number | null;
+  courseMinScorePct?: number | null;
+  startDate: string | null;
+  endDate: string | null;
 }
 
 export interface QuizForm {

@@ -137,7 +137,7 @@ export function CoursesPage() {
   const institutionPick = query.filters.institutionId ?? "";
   const pickIsKnown = institutions.some((i) => i.id === institutionPick);
   const optionsLoaded = query.options !== null;
-  const institutionFilter = institutions.length === 1 ? institutions[0].id : pickIsKnown ? institutionPick : "";
+  const institutionFilter = pickIsKnown ? institutionPick : "";
   const selectedInstitutionName = institutions.find((i) => i.id === institutionFilter)?.name ?? "";
 
   useEffect(() => {
@@ -374,16 +374,7 @@ export function CoursesPage() {
             </div>
           }
         >
-          {institutions.length === 1 ? (
-            <div
-              aria-label="Institution"
-              title={institutions[0].name}
-              className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49] max-sm:min-h-11 sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px] sm:min-w-[240px] sm:max-w-[380px]"
-            >
-              <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
-              <span className="truncate font-medium">{institutions[0].name}</span>
-            </div>
-          ) : institutions.length > 1 ? (
+          {institutions.length > 0 ? (
             <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={selectedInstitutionName}>
               <DropdownSelect
                 aria-label="Filter by institution"

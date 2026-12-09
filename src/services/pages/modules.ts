@@ -69,6 +69,17 @@ export interface ModuleDetailView {
   hiddenMaterials: { id: string; title: string }[];
 }
 
+export interface ModuleAttachment extends Record<string, unknown> {
+  id: string;
+  title: string;
+  fileName: string | null;
+  sizeBytes: number | null;
+  externalUrl: string | null;
+  hasFile: boolean;
+  canManage: boolean;
+  inUse: boolean;
+}
+
 export interface ModuleRecord extends Record<string, unknown> {
   id: string;
   title: string;
@@ -78,4 +89,5 @@ export interface ModuleRecord extends Record<string, unknown> {
   batchName: string | null;
   courseName: string;
   isMine: boolean;
+  attachments: ModuleAttachment[];
 }

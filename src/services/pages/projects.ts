@@ -140,6 +140,7 @@ export interface ProjectBatchOption {
   institutionId: string;
   institutionName: string;
   effectiveStatus: string;
+  startDate: string | null;
   endDate: string | null;
   enrolledCount: number;
 }

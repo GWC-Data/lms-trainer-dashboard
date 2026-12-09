@@ -217,6 +217,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
         key={quiz.id}
         quiz={quiz}
         initialQuestions={questions}
+        batchOptions={view.data?.batches}
         dirtyRef={dirtyRef}
         onDirtyChange={setDirty}
         onCancel={leave}

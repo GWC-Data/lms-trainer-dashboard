@@ -180,6 +180,7 @@ export interface AttendanceColumn {
   date: string;
   startTime: string | null;
   endTime: string | null;
+  scheduled: boolean;
 }
 
 export interface AttendanceReportSummary extends ReportSummaryBase {

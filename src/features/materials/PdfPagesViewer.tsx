@@ -25,6 +25,7 @@ function PdfPage({
   pageNumber,
   scale,
   initialSize,
+  scrollRoot,
   registerEl,
   onActive,
 }: {
@@ -32,6 +33,7 @@ function PdfPage({
   pageNumber: number;
   scale: number;
   initialSize: PageSize;
+  scrollRoot: HTMLDivElement | null;
   registerEl: (page: number, el: HTMLDivElement | null) => void;
   onActive: (page: number) => void;
 }) {
@@ -48,13 +50,13 @@ function PdfPage({
     registerEl(pageNumber, el);
     const renderObserver = new IntersectionObserver(
       ([entry]) => setNear(entry.isIntersecting),
-      { rootMargin: RENDER_MARGIN }
+      { root: scrollRoot, rootMargin: RENDER_MARGIN }
     );
     const activeObserver = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) onActive(pageNumber);
       },
-      { rootMargin: "-40% 0px -59% 0px" }
+      { root: scrollRoot, rootMargin: "-40% 0px -59% 0px" }
     );
     renderObserver.observe(el);
     activeObserver.observe(el);
@@ -63,7 +65,7 @@ function PdfPage({
       activeObserver.disconnect();
       registerEl(pageNumber, null);
     };
-  }, [pageNumber, registerEl, onActive]);
+  }, [pageNumber, scrollRoot, registerEl, onActive]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -80,9 +82,11 @@ function PdfPage({
         const page = await doc.getPage(pageNumber);
         if (cancelled) return;
         const base = page.getViewport({ scale: 1 });
-        if (Math.abs(base.width - size.width) > 1 || Math.abs(base.height - size.height) > 1) {
-          setSize({ width: base.width, height: base.height });
-        }
+        setSize((prev) =>
+          Math.abs(base.width - prev.width) > 1 || Math.abs(base.height - prev.height) > 1
+            ? { width: base.width, height: base.height }
+            : prev
+        );
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const cssW = base.width * scale;
         const cssH = base.height * scale;
@@ -93,14 +97,13 @@ function PdfPage({
         task = page.render({ canvas, viewport });
         await task.promise;
       } catch {
-        // Cancelled renders reject; ignore.
+        return;
       }
     })();
     return () => {
       cancelled = true;
       task?.cancel();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [near, doc, pageNumber, scale]);
 
   return (
@@ -115,7 +118,15 @@ function PdfPage({
   );
 }
 
-export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
+export function PdfPagesViewer({
+  url,
+  title,
+  contained = false,
+}: {
+  url: string;
+  title: string;
+  contained?: boolean;
+}) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState("");
   const [baseSize, setBaseSize] = useState<PageSize | null>(null);
@@ -123,7 +134,7 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
   const [containerWidth, setContainerWidth] = useState(0);
   const [current, setCurrent] = useState(1);
   const [draft, setDraft] = useState("1");
-  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const pageEls = useRef(new Map<number, HTMLDivElement>());
 
   useEffect(() => {
@@ -163,14 +174,14 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
   }, [url]);
 
   useEffect(() => {
-    const el = scrollerRef.current;
+    const el = scrollRoot;
     if (!el) return;
     const update = () => setContainerWidth(el.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [doc]);
+  }, [scrollRoot]);
 
   const fitScale = useMemo(() => {
     if (!baseSize || containerWidth <= 0) return 1;
@@ -221,8 +232,8 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col" aria-label={title}>
-      <div className="sticky top-0 z-10 flex min-h-[42px] items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white/95 px-3 py-1.5 backdrop-blur-sm sm:px-4">
+    <div className={cn("flex min-w-0 flex-col", contained && "h-full min-h-0")} aria-label={title}>
+      <div className="sticky top-0 z-10 flex min-h-[42px] shrink-0 items-center justify-between gap-3 border-b border-[#E5E7EB] bg-white/95 px-3 py-1.5 backdrop-blur-sm sm:px-4">
         <div className="flex items-center gap-1.5 text-[13px] text-[#64748B]">
           <input
             value={draft}
@@ -271,7 +282,13 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
         </div>
       </div>
 
-      <div ref={scrollerRef} className="overflow-x-auto bg-[#F1F5F9] py-3">
+      <div
+        ref={setScrollRoot}
+        className={cn(
+          "bg-[#F1F5F9] py-3",
+          contained ? "min-h-0 flex-1 overflow-auto [scrollbar-width:thin]" : "overflow-x-auto"
+        )}
+      >
         <div
           className={cn("mx-auto flex flex-col items-center")}
           style={{
@@ -286,6 +303,7 @@ export function PdfPagesViewer({ url, title }: { url: string; title: string }) {
               pageNumber={i + 1}
               scale={scale}
               initialSize={baseSize}
+              scrollRoot={contained ? scrollRoot : null}
               registerEl={registerEl}
               onActive={onActive}
             />

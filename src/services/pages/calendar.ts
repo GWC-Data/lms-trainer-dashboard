@@ -7,7 +7,7 @@ export interface CalendarSession {
   id: string;
   title: string;
   sessionDate: string;
-  startTime: string;
+  startTime: string | null;
   endTime: string | null;
   phase: SessionPhase;
   batchName: string;
@@ -22,8 +22,20 @@ export interface CalendarSession {
   canCancel: boolean;
 }
 
+export interface CalendarHoliday {
+  id: string;
+  holidayDate: string;
+  title: string;
+  groupId: string;
+  batchName: string;
+  institutionName: string;
+  mine: boolean;
+  canDelete: boolean;
+}
+
 export interface CalendarData {
   sessions: CalendarSession[];
+  holidays: CalendarHoliday[];
   dayTotals?: { date: string; total: number }[];
 }
 
@@ -42,6 +54,8 @@ export interface CalendarOptions {
 
 export interface SessionDetail extends CalendarSession {
   batchId: string;
+  courseId: string;
+  institutionId: string;
   sessionType: string;
   description: string | null;
   status: "OPEN" | "CLOSED" | "CANCELLED";
@@ -53,9 +67,11 @@ export interface SessionDetail extends CalendarSession {
 export interface SessionGroupMember {
   id: string;
   batchId: string;
+  institutionId: string;
   batchName: string;
   institutionName: string;
   status: string;
+  markedCount: number;
   canEdit: boolean;
 }
 
@@ -65,5 +81,7 @@ export interface SessionView {
 }
 
 export interface ConflictView {
-  clash: { startTime: string; endTime: string | null; batchName: string; institutionName: string } | null;
+  clash: { startTime: string; endTime: string | null; batchName: string; institutionName: string; mine: boolean } | null;
+  untimed: { batchName: string; institutionName: string } | null;
+  holiday: { title: string; batchName: string; institutionName: string } | null;
 }

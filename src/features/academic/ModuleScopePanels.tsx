@@ -212,6 +212,8 @@ export function BatchPanel({
   institutions,
   selected,
   added,
+  lockedIds,
+  lockedLabel = "Has submissions",
   failures,
   single,
   disabled,
@@ -223,6 +225,8 @@ export function BatchPanel({
   institutions: PanelInstitution[];
   selected: ReadonlySet<string>;
   added: ReadonlySet<string>;
+  lockedIds?: ReadonlySet<string>;
+  lockedLabel?: string;
   failures: Readonly<Record<string, string>>;
   single?: boolean;
   disabled?: boolean;
@@ -240,8 +244,12 @@ export function BatchPanel({
   const term = large ? norm(search) : "";
 
   const selectable = useMemo(
-    () => institutions.flatMap((i) => i.batches.map((b) => b.id)).filter((id) => !added.has(id)),
-    [institutions, added]
+    () => institutions.flatMap((i) => i.batches.map((b) => b.id)).filter((id) => !added.has(id) && !lockedIds?.has(id)),
+    [institutions, added, lockedIds]
+  );
+  const lockedCount = useMemo(
+    () => institutions.flatMap((i) => i.batches.map((b) => b.id)).filter((id) => lockedIds?.has(id)).length,
+    [institutions, lockedIds]
   );
   const selectedCount = selectable.filter((id) => selected.has(id)).length;
   const allSelected = selectable.length > 0 && selectedCount === selectable.length;
@@ -269,7 +277,8 @@ export function BatchPanel({
 
   const batchRow = (b: PanelInstitution["batches"][number], indent: boolean) => {
     const isAdded = added.has(b.id);
-    const checked = isAdded || selected.has(b.id);
+    const isLocked = lockedIds?.has(b.id) ?? false;
+    const checked = isAdded || isLocked || selected.has(b.id);
     const failure = failures[b.id];
     return (
       <li key={b.id}>
@@ -278,14 +287,16 @@ export function BatchPanel({
             rowBase,
             indent && "pl-10",
             checked ? rowOn : rowOff,
-            disabled || isAdded ? "cursor-default" : "cursor-pointer"
+            disabled || isAdded || isLocked ? "cursor-default" : "cursor-pointer"
           )}
         >
           <Checkbox
             className="mt-0.5"
             checked={checked}
-            disabled={disabled || isAdded}
-            onCheckedChange={(next) => onToggleBatch(b.id, next)}
+            disabled={disabled || isAdded || isLocked}
+            onCheckedChange={(next) => {
+              if (!isLocked) onToggleBatch(b.id, next);
+            }}
             aria-label={b.name}
           />
           <span className="min-w-0 flex-1">
@@ -296,7 +307,13 @@ export function BatchPanel({
               </span>
             )}
           </span>
-          {isAdded && <span className="shrink-0 pt-0.5 text-[12px] font-medium text-emerald-600">Added</span>}
+          {isLocked ? (
+            <span className="shrink-0 rounded-[4px] bg-[#F1F5F9] px-1.5 py-0.5 text-[11.5px] font-medium text-[#64748B]">
+              {lockedLabel}
+            </span>
+          ) : (
+            isAdded && <span className="shrink-0 pt-0.5 text-[12px] font-medium text-emerald-600">Added</span>
+          )}
         </label>
       </li>
     );
@@ -305,7 +322,7 @@ export function BatchPanel({
   return (
     <SelectionBlock
       title="Batches"
-      count={`${selectedCount} of ${selectable.length} selected`}
+      count={`${selectedCount + lockedCount} of ${selectable.length + lockedCount} selected`}
       searchLabel={large ? "Search batches" : undefined}
       search={search}
       onSearch={setSearch}
@@ -336,7 +353,8 @@ export function BatchPanel({
           ) : (
             <ul role="list" className="divide-y divide-[#E5E7EB]">
               {groups.map(({ inst, batches }) => {
-                const ids = inst.batches.map((b) => b.id).filter((id) => !added.has(id));
+                const ids = inst.batches.map((b) => b.id).filter((id) => !added.has(id) && !lockedIds?.has(id));
+                const lockedInInst = inst.batches.filter((b) => lockedIds?.has(b.id)).length;
                 const count = ids.filter((id) => selected.has(id)).length;
                 const instAll = ids.length > 0 && count === ids.length;
                 const open = term ? true : !collapsed.has(inst.id);
@@ -359,8 +377,8 @@ export function BatchPanel({
                       {!single && (
                       <Checkbox
                         className="mt-0.5"
-                        checked={instAll}
-                        indeterminate={!instAll && count > 0}
+                        checked={instAll || (ids.length === 0 && lockedInInst > 0)}
+                        indeterminate={!instAll && (count > 0 || (lockedInInst > 0 && ids.length > 0))}
                         disabled={disabled || ids.length === 0}
                         onCheckedChange={(next) => onToggleInstitution(inst.id, next)}
                         aria-label={`Select all batches in ${inst.name}`}
@@ -371,7 +389,7 @@ export function BatchPanel({
                       </span>
                       {!single && (
                         <span className={rowMeta}>
-                          {count}/{ids.length}
+                          {count + lockedInInst}/{ids.length + lockedInInst}
                         </span>
                       )}
                     </div>

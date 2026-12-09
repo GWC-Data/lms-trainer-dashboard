@@ -1,6 +1,5 @@
 "use client";
 
-import { MapPin } from "lucide-react";
 import { DropdownSelect } from "@/components/ui/Select";
 import { ALL, type BatchScope } from "./useBatchScope";
 
@@ -9,16 +8,7 @@ export function ScopeFilters({ scope }: { scope: BatchScope }) {
   return (
     <>
       <div className="col-span-3 min-w-0 sm:col-span-1 lg:w-[220px] lg:shrink-0 xl:shrink xl:min-w-[150px]">
-        {institutions.length === 1 ? (
-          <div
-            aria-label="Institution"
-            title={institutions[0].name}
-            className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#142B49]"
-          >
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-            <span className="min-w-0 truncate font-medium">{institutions[0].name}</span>
-          </div>
-        ) : institutions.length > 1 ? (
+        {institutions.length > 0 ? (
           <div title={institutions.find((i) => i.id === effectiveInstitution)?.name ?? "All institutions"}>
             <DropdownSelect
               aria-label="Institution filter"

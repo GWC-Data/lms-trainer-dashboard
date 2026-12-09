@@ -282,7 +282,7 @@ export function TrainerSidebar() {
                         aria-current={isActive ? "page" : undefined}
                         aria-label={iconOnly ? item.label : undefined}
                         className={cn(
-                          "group flex h-9 items-center gap-3 rounded-[6px] px-3 text-[13px] leading-4 shadow-none transition-colors duration-150 motion-reduce:transition-none",
+                          "group flex h-[34px] items-center gap-2.5 rounded-[6px] px-3 text-[12.5px] leading-4 shadow-none transition-colors duration-150 motion-reduce:transition-none",
                           railMode && "md:justify-center md:px-0",
                           isActive
                             ? "bg-primary-500 font-medium text-white shadow-glow-sm"

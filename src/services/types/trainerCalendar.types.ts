@@ -9,8 +9,8 @@ export interface SessionFormPayload {
   venue?: string;
   meetingLink?: string;
   sessionDate: string;
-  startTime: string;
-  endTime: string;
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface CreateSessionPayload extends SessionFormPayload {
@@ -21,9 +21,18 @@ export interface CreateSessionPayload extends SessionFormPayload {
 
 export interface UpdateSessionPayload extends SessionFormPayload {
   scope: EditScope;
+  batchIds?: string[];
+  courseId?: string;
+  institutionIds?: string[];
 }
 
 export interface SessionOutcome {
   affected: number;
   skipped: Array<{ sessionId: string; batchName: string; reason: string }>;
+}
+
+export interface CreateHolidayPayload {
+  title: string;
+  holidayDate: string;
+  batchIds: string[];
 }

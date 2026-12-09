@@ -400,7 +400,7 @@ export default function TraineesPage() {
               onValueChange={scope.setInstitutionId}
               placeholder="All institutions"
               options={[
-                ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
+                { value: "", label: "All institutions" },
                 ...institutions.map((i) => ({ value: i.id, label: i.name })),
               ]}
             />

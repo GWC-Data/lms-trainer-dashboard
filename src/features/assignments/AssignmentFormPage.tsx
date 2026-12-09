@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { usePageView } from "@/hooks/usePageQuery";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { ASSIGNMENTS_PAGE, type AssignmentDetail } from "@/services/pages/assignments";
+import { ASSIGNMENTS_PAGE, type AssignmentFormData } from "@/services/pages/assignments";
 import { AssignmentForm } from "./AssignmentForm";
 
 const LIST_PATH = "/trainer/assignments";
@@ -88,14 +88,14 @@ export function AssignmentCreatePage({ defaultBatchId }: { defaultBatchId?: stri
 
 export function AssignmentEditPage({ assignmentId }: { assignmentId: string }) {
   const { onDirtyChange, leave, done } = useFormNavigation();
-  const view = usePageView<AssignmentDetail>(ASSIGNMENTS_PAGE, { view: "detail", id: assignmentId });
-  const assignment = view.data;
+  const view = usePageView<AssignmentFormData>(ASSIGNMENTS_PAGE, { view: "form", id: assignmentId });
+  const assignment = view.data?.assignment;
   const notFound = view.errorStatus === 404 || view.errorStatus === 400;
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
   usePublishCrumbTitle(assignmentId, assignment?.title);
 
-  const subtitle = "Update details, maximum marks, schedule or attachment.";
+  const subtitle = "Update details, maximum marks, batches, schedule or attachment.";
 
   if (!assignment && view.loading) {
     return (
@@ -149,6 +149,7 @@ export function AssignmentEditPage({ assignmentId }: { assignmentId: string }) {
       <AssignmentForm
         key={assignment.id}
         assignment={assignment}
+        editBatches={view.data?.batches}
         onCancel={() => void leave()}
         onSaved={done}
         onDirtyChange={onDirtyChange}

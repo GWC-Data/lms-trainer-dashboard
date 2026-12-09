@@ -45,8 +45,7 @@ export function BatchesPage() {
   });
 
   const institutions = query.options?.institutions ?? [];
-  const institutionPick = query.filters.institutionId ?? "";
-  const institutionFilter = institutionPick || (institutions.length === 1 ? institutions[0].id : "");
+  const institutionFilter = query.filters.institutionId ?? "";
   const courseOptions = (query.options?.courses ?? []).filter(
     (course) => !institutionFilter || course.institutionIds.includes(institutionFilter)
   );
@@ -189,7 +188,7 @@ export function BatchesPage() {
       </div>
 
       <ResponsiveFilters
-        activeCount={[institutionPick, courseFilter, statusFilter].filter(Boolean).length}
+        activeCount={[institutionFilter, courseFilter, statusFilter].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -221,7 +220,7 @@ export function BatchesPage() {
               placeholder="All institutions"
               className="h-11 rounded-[6px] text-[13px]"
               options={[
-                ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
+                { value: "", label: "All institutions" },
                 ...institutions.map((i) => ({ value: i.id, label: i.name })),
               ]}
             />

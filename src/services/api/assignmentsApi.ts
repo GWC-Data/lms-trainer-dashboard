@@ -8,6 +8,7 @@ interface SavedAssignment {
 
 export interface AssignmentFormValues {
   batchId?: string;
+  batchIds?: string[];
   title: string;
   description: string;
   maxMarks: string;
@@ -18,9 +19,15 @@ export interface AssignmentFormValues {
 
 const toIso = (local: string): string => new Date(local).toISOString();
 
-function toFormData(values: Partial<AssignmentFormValues>, file: File | null, includeBatch: boolean): FormData {
+function toFormData(
+  values: Partial<AssignmentFormValues>,
+  file: File | null,
+  includeBatch: boolean,
+  includeBatchIds = false
+): FormData {
   const form = new FormData();
   if (includeBatch && values.batchId) form.append("batchId", values.batchId);
+  if (includeBatchIds && values.batchIds) form.append("batchIds", JSON.stringify(values.batchIds));
   if (values.title !== undefined) form.append("title", values.title.trim());
   if (values.description !== undefined) form.append("description", values.description);
   if (values.maxMarks !== undefined && values.maxMarks !== "") form.append("maxMarks", values.maxMarks);
@@ -88,10 +95,14 @@ export async function updateAssignment(
   file: File | null,
   onProgress?: (percent: number) => void
 ): Promise<SavedAssignment> {
-  const response = await apiClient.put<{ data: SavedAssignment }>(`/assignments/${encodeURIComponent(id)}`, toFormData(values, file, false), {
-    headers: { "Content-Type": undefined },
-    onUploadProgress: progressHandler(onProgress),
-  });
+  const response = await apiClient.put<{ data: SavedAssignment }>(
+    `/assignments/${encodeURIComponent(id)}`,
+    toFormData(values, file, false, true),
+    {
+      headers: { "Content-Type": undefined },
+      onUploadProgress: progressHandler(onProgress),
+    }
+  );
   return response.data.data;
 }
 

@@ -17,6 +17,7 @@ import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
 import { isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
 import { APP_TIME_ZONE, dateOnly } from "@/lib/dateOnly";
+import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
 import { createProjectAssignment, updateProjectAssignment } from "@/services/api/projectsApi";
 import { PROJECTS_PAGE, type ProjectAssignmentDetail, type ProjectBatchOption } from "@/services/pages/projects";
 
@@ -325,7 +326,15 @@ export function AssignmentFormDialog({
     }
   };
 
-  const minDate = dateOnly(new Date());
+  const today = dateOnly(new Date());
+  const batchWindow = intersectBatchWindows(
+    batchIds.flatMap((id) => {
+      const b = byId.get(id);
+      return b ? [{ start: dateOnly(b.startDate), end: dateOnly(b.endDate) }] : [];
+    })
+  );
+  const minDate = latestDate(today, batchWindow.start) ?? today;
+  const maxDate = batchWindow.end || undefined;
   const titleError = shown("title", "title");
   const descriptionError = shown("description", "description");
   const deadlineError = shown("deadline", "date", "time", "deadline") ?? (touched.date || touched.time || touched.__submit ? clientErrors.deadline : undefined);
@@ -556,6 +565,7 @@ export function AssignmentFormDialog({
                           className={inputClass}
                           value={date}
                           min={minDate}
+                          max={maxDate}
                           invalid={Boolean(deadlineError)}
                           describedBy={deadlineError ? "pa-deadline-error" : undefined}
                           placeholder="Select date"
@@ -574,7 +584,6 @@ export function AssignmentFormDialog({
                           className={inputClass}
                           label="Deadline time"
                           value={time}
-                          iconPosition="right"
                           placeholder="Select time"
                           invalid={Boolean(deadlineError)}
                           describedBy={deadlineError ? "pa-deadline-error" : undefined}

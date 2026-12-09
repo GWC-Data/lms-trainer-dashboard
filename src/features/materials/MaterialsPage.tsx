@@ -12,9 +12,11 @@ import {
   FileText,
   FolderOpen,
   Link as LinkIcon,
+  Lock,
   Pencil,
   Plus,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
@@ -95,9 +97,10 @@ export default function MaterialsPage() {
   const canRead = permissions.includes("material:read");
   const canCreate = permissions.includes("material:create");
   const canUpdate = permissions.includes("material:update");
-  const canArchive = permissions.includes("material:delete");
+  const canDelete = permissions.includes("material:delete");
 
   const [archiveTarget, setArchiveTarget] = useState<MaterialRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MaterialRow | null>(null);
   const [busy, setBusy] = useState("");
 
   const query = usePageQuery<MaterialRow, MaterialSummary, MaterialFilterOptions>(MATERIALS_PAGE, {
@@ -108,7 +111,7 @@ export default function MaterialsPage() {
   const institutions = query.options?.institutions ?? [];
   const institutionPick = query.filters.institutionId ?? "";
   const institutionFilter =
-    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
+    institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   const showInstitution = !institutionFilter && institutions.length > 1;
   const courseOptions = (query.options?.courses ?? []).filter(
     (course) => !institutionFilter || course.institutionIds.includes(institutionFilter)
@@ -135,11 +138,28 @@ export default function MaterialsPage() {
     const targetId = archiveTarget.id;
     setBusy(targetId);
     try {
-      await mutate("delete", `/materials/${encodeURIComponent(targetId)}`);
+      await mutate("put", `/materials/${encodeURIComponent(targetId)}`, { status: "ARCHIVED" });
       toast.success("Material archived.");
       setArchiveTarget(null);
     } catch (cause) {
       toast.error(parseApiError(cause, "Unable to archive this material.").message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const targetId = deleteTarget.id;
+    setBusy(targetId);
+    try {
+      await mutate("delete", `/materials/${encodeURIComponent(targetId)}`);
+      toast.success("Material deleted.");
+      setDeleteTarget(null);
+    } catch (cause) {
+      toast.error(parseApiError(cause, "Unable to delete this material.").message);
+      setDeleteTarget(null);
+      query.reload();
     } finally {
       setBusy("");
     }
@@ -248,7 +268,7 @@ export default function MaterialsPage() {
                   query.reload();
                 }}
                 placeholder="All institutions"
-                options={[...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []), ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
+                options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               />
             </div>
           )}
@@ -432,8 +452,9 @@ export default function MaterialsPage() {
         onPageSize={query.setLimit}
         actions={(row) => {
           const showEdit = canUpdate && row.canManage;
-          const showArchive = canArchive && row.canManage && row.status !== "ARCHIVED";
-          const hasMenu = showEdit || showArchive;
+          const showArchive = canUpdate && row.canManage && row.status !== "ARCHIVED";
+          const showDelete = canDelete && row.canManage;
+          const hasMenu = showEdit || showArchive || showDelete;
 
           return (
             <div className="flex w-full items-center justify-end gap-2 whitespace-nowrap">
@@ -480,17 +501,52 @@ export default function MaterialsPage() {
                       </DropdownMenuItem>
                     )}
                     {showArchive && (
-                      <DropdownMenuItem
-                        disabled={busy === row.id}
-                        onClick={() => setArchiveTarget(row)}
-                        className="text-red-600 focus:bg-red-50 focus:text-red-600"
-                      >
-                        <Archive className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                      <DropdownMenuItem disabled={busy === row.id} onClick={() => setArchiveTarget(row)}>
+                        <Archive className="mr-2 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
                         Archive
                       </DropdownMenuItem>
                     )}
+                    {showDelete &&
+                      (row.inUse ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={0} className="block cursor-not-allowed rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]">
+                              <DropdownMenuItem disabled className="text-red-600">
+                                <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                                Delete
+                              </DropdownMenuItem>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="left">Trainees have already used this material. Archive it instead</TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <DropdownMenuItem
+                          disabled={busy === row.id}
+                          onClick={() => setDeleteTarget(row)}
+                          className="text-red-600 focus:bg-red-50 focus:text-red-600"
+                        >
+                          <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                          Delete
+                        </DropdownMenuItem>
+                      ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
+              ) : !row.canManage ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      tabIndex={0}
+                      role="img"
+                      aria-label="Shared material: managed by the owner"
+                      className="inline-flex h-[30px] w-[30px] shrink-0 cursor-default items-center justify-center rounded-[6px] text-[#CBD5E1] hover:text-[#94A3B8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+                    >
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="left" className="border border-[#E2E8F0] bg-[#F1F5F9] text-[#475569] shadow-sm">
+                    Shared material: managed by the owner
+                  </TooltipContent>
+                </Tooltip>
               ) : (
                 <span className="h-[30px] w-[30px] shrink-0" aria-hidden="true" />
               )}
@@ -505,11 +561,23 @@ export default function MaterialsPage() {
           if (!next) setArchiveTarget(null);
         }}
         title="Archive material?"
-        description={`Archive "${archiveTarget?.title ?? ""}"? Trainees will no longer see it.`}
+        description={`Archive "${archiveTarget?.title ?? ""}"? Trainees will no longer see it. You can reactivate it later from Edit.`}
         confirmLabel="Archive"
-        variant="destructive"
         busy={Boolean(archiveTarget && busy === archiveTarget.id)}
         onConfirm={confirmArchive}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTarget(null);
+        }}
+        title="Delete material?"
+        description={`Delete "${deleteTarget?.title ?? ""}" permanently? Its file is removed too. This cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        busy={Boolean(deleteTarget && busy === deleteTarget.id)}
+        onConfirm={confirmDelete}
       />
     </div>
   );

@@ -13,6 +13,7 @@ export interface MaterialRow extends Record<string, unknown> {
   institutionName: string | null;
   status: string;
   canManage: boolean;
+  inUse: boolean;
 }
 
 export interface MaterialSummary {
@@ -53,6 +54,7 @@ export interface MaterialEditValues extends Record<string, unknown> {
   hasFile: boolean;
   fileName: string | null;
   mimeType: string | null;
+  sizeBytes: number | null;
   externalUrl: string | null;
   courseId: string | null;
   courseName: string | null;

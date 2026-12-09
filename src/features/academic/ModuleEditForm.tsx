@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { FormCard } from "@/components/forms/FormCard";
@@ -15,6 +15,7 @@ import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { MODULES_PAGE, type ModuleRecord } from "@/services/pages/modules";
+import ModuleAttachmentsEditor, { type ModuleAttachmentsHandle } from "./ModuleAttachmentsEditor";
 import { useAppSelector } from "@/store/hooks";
 
 interface EditValues {
@@ -47,6 +48,7 @@ export default function ModuleEditForm({
   const authUser = useAppSelector((state) => state.auth.user);
   const permissions = authUser?.permissions ?? [];
   const canUpdate = permissions.includes("module:update");
+  const canReadMaterials = permissions.includes("material:read");
 
   const view = usePageView<ModuleRecord>(MODULES_PAGE, { view: "record", id: moduleId });
   const mod: Row | null = view.data;
@@ -55,6 +57,8 @@ export default function ModuleEditForm({
   const [values, setValues] = useState<EditValues>({ title: "", description: "", sequence: "1" });
   const [errors, setErrors] = useState<EditErrors>({});
   const [saving, setSaving] = useState(false);
+  const attachmentsRef = useRef<ModuleAttachmentsHandle>(null);
+  const [attachmentsDirty, setAttachmentsDirty] = useState(false);
 
   if (view.data && loadedFor !== moduleId) {
     const init = toEditValues(view.data);
@@ -75,12 +79,9 @@ export default function ModuleEditForm({
     mod && canUpdate && mod.batchId && mod.isMine
   );
 
-  const dirty = Boolean(
-    canEditModule &&
-      (values.title !== initial.title ||
-        values.description !== initial.description ||
-        values.sequence !== initial.sequence)
-  );
+  const moduleFieldsDirty =
+    values.title !== initial.title || values.description !== initial.description || values.sequence !== initial.sequence;
+  const dirty = Boolean(canEditModule && (moduleFieldsDirty || attachmentsDirty));
 
   useEffect(() => {
     onDirtyChange?.(dirty && !saving);
@@ -161,12 +162,25 @@ export default function ModuleEditForm({
     return next;
   };
 
+  const handleSaveError = (cause: unknown) => {
+    const parsed = parseApiError(cause, "Could not update this module.");
+    const message = apiErrorMessage(cause, "Could not update this module.");
+    toast.error(message);
+    setErrors({
+      ...(parsed.fieldErrors.title ? { title: parsed.fieldErrors.title } : {}),
+      ...(parsed.fieldErrors.sequence ? { sequence: parsed.fieldErrors.sequence } : {}),
+      ...(parsed.fieldErrors.description ? { description: parsed.fieldErrors.description } : {}),
+      form: message,
+    });
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
 
     const validation = validate();
-    if (Object.keys(validation).length > 0) {
+    const attachmentsValid = attachmentsRef.current?.validate() ?? true;
+    if (Object.keys(validation).length > 0 || !attachmentsValid) {
       setErrors(validation);
       return;
     }
@@ -174,25 +188,27 @@ export default function ModuleEditForm({
     setSaving(true);
     setErrors({});
     try {
-      const payload: Record<string, unknown> = {
-        title: values.title.trim(),
-        description: values.description.trim(),
-        sequence: Number(values.sequence.trim()),
-      };
-      await mutate("put", `/modules/${encodeURIComponent(moduleId)}`, payload);
+      if (moduleFieldsDirty) {
+        const payload: Record<string, unknown> = {
+          title: values.title.trim(),
+          description: values.description.trim(),
+          sequence: Number(values.sequence.trim()),
+        };
+        await mutate("put", `/modules/${encodeURIComponent(moduleId)}`, payload);
+        setInitial(values);
+      }
+
+      const attachmentError = (await attachmentsRef.current?.save()) ?? null;
+      if (attachmentError) {
+        toast.error(attachmentError);
+        setErrors({ form: attachmentError });
+        return;
+      }
       onDirtyChange?.(false);
       toast.success("Module updated");
       onSaved();
     } catch (cause) {
-      const parsed = parseApiError(cause, "Could not update this module.");
-      const message = apiErrorMessage(cause, "Could not update this module.");
-      toast.error(message);
-      setErrors({
-        ...(parsed.fieldErrors.title ? { title: parsed.fieldErrors.title } : {}),
-        ...(parsed.fieldErrors.sequence ? { sequence: parsed.fieldErrors.sequence } : {}),
-        ...(parsed.fieldErrors.description ? { description: parsed.fieldErrors.description } : {}),
-        form: message,
-      });
+      handleSaveError(cause);
     } finally {
       setSaving(false);
     }
@@ -286,6 +302,15 @@ export default function ModuleEditForm({
           )}
         </FormField>
       </FormCard>
+
+      {canReadMaterials && (
+        <ModuleAttachmentsEditor
+          ref={attachmentsRef}
+          attachments={view.data?.attachments ?? []}
+          disabled={saving}
+          onDirtyChange={setAttachmentsDirty}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-2.5">
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>

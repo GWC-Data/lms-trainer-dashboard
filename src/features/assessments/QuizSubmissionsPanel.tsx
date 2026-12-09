@@ -162,7 +162,59 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId }: { quizId?: string 
     },
   ];
 
-  const toolbar = (
+  const refreshButton = (
+    <div className="shrink-0">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-11 w-11 shrink-0 rounded-[6px]"
+            onClick={() => reload()}
+            disabled={loading}
+            aria-label="Refresh submissions"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Refresh submissions</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+
+  const embeddedToolbar = (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+      <div className="min-w-0 sm:w-[45%]">
+        <label htmlFor="qs-search" className="sr-only">
+          Search submissions
+        </label>
+        <Input
+          id="qs-search"
+          type="search"
+          placeholder="Search trainee or reg. no."
+          className="h-11 rounded-[6px] text-[13px]"
+          value={query.searchInput}
+          onChange={(e) => query.setSearchInput(e.target.value)}
+        />
+      </div>
+      <div className="flex min-w-0 items-center gap-2 sm:ml-auto sm:gap-3">
+        <div className="min-w-0 flex-1 sm:w-[170px] sm:flex-none">
+          <DropdownSelect
+            aria-label="Status filter"
+            className="h-11 rounded-[6px] text-[13px]"
+            value={status}
+            onValueChange={(value) => query.setFilter("status", value)}
+            placeholder="All statuses"
+            options={STATUS_OPTIONS}
+          />
+        </div>
+        {refreshButton}
+      </div>
+    </div>
+  );
+
+  const fullToolbar = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:flex lg:flex-wrap lg:items-center lg:gap-3 xl:flex-nowrap">
       <div className="col-span-3 min-w-0 sm:col-span-4 lg:min-w-[220px] lg:flex-1">
         <label htmlFor="qs-search" className="sr-only">
@@ -178,20 +230,18 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId }: { quizId?: string 
         />
       </div>
 
-      {!embedded && <ScopeFilters scope={scope} />}
+      <ScopeFilters scope={scope} />
 
-      {!embedded && (
-        <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0 xl:shrink xl:min-w-[150px]">
-          <DropdownSelect
-            aria-label="Quiz filter"
-            className="h-11 rounded-[6px] text-[13px]"
-            value={effectiveQuiz}
-            onValueChange={(value) => query.setFilter("quizId", value)}
-            placeholder="All quizzes"
-            options={[{ value: ALL, label: "All quizzes" }, ...quizOptions.map((q) => ({ value: q.id, label: q.title }))]}
-          />
-        </div>
-      )}
+      <div className="col-span-2 min-w-0 sm:col-span-2 lg:w-[190px] lg:shrink-0 xl:shrink xl:min-w-[150px]">
+        <DropdownSelect
+          aria-label="Quiz filter"
+          className="h-11 rounded-[6px] text-[13px]"
+          value={effectiveQuiz}
+          onValueChange={(value) => query.setFilter("quizId", value)}
+          placeholder="All quizzes"
+          options={[{ value: ALL, label: "All quizzes" }, ...quizOptions.map((q) => ({ value: q.id, label: q.title }))]}
+        />
+      </div>
 
       <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0 lg:gap-3">
         <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
@@ -204,27 +254,12 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId }: { quizId?: string 
             options={STATUS_OPTIONS}
           />
         </div>
-        <div className="shrink-0">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-11 w-11 shrink-0 rounded-[6px]"
-                onClick={() => reload()}
-                disabled={loading}
-                aria-label="Refresh submissions"
-              >
-                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Refresh submissions</TooltipContent>
-          </Tooltip>
-        </div>
+        {refreshButton}
       </div>
     </div>
   );
+
+  const toolbar = embedded ? embeddedToolbar : fullToolbar;
 
   return (
     <div className="min-w-0 space-y-4">
@@ -260,7 +295,9 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId }: { quizId?: string 
             ? "Try adjusting your search or clearing the filters."
             : scopeReady && institutions.length === 0
               ? "You are not assigned to any batch yet. Ask your administrator to assign you."
-              : "Trainee quiz attempts will appear here once they are submitted."
+              : embedded
+                ? "Submissions will appear here once trainees complete the quiz."
+                : "Trainee quiz attempts will appear here once they are submitted."
         }
         emptyIcon={hasFilters ? SearchX : ClipboardCheck}
         emptyAction={

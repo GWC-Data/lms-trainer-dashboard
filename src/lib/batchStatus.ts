@@ -28,6 +28,20 @@ const todayFormatter = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
+const clockFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: APP_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export const nowMinutesInBatchZone = (now: Date = new Date()): number => {
+  const parts = clockFormatter.formatToParts(now);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+};
+
 export const todayInBatchZone = (now: Date = new Date()): string => todayFormatter.format(now);
 
 export const normalizeEffectiveStatus = (value: unknown): EffectiveBatchStatus | "" => {

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Boxes, Building2, Globe, Lock, MoreHorizontal, Plus, RefreshCw, SearchX, Users } from "lucide-react";
+import { ArrowRight, Boxes, Globe, Lock, MoreHorizontal, Plus, RefreshCw, SearchX, Users } from "lucide-react";
 import { toast } from "sonner";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { navigateRow } from "@/lib/navigateRow";
@@ -144,7 +144,8 @@ export function ModulesPage() {
 
   const institutionPick = query.filters.institutionId ?? "";
   const pickIsKnown = institutions.some((i) => i.id === institutionPick);
-  const institutionFilter = institutions.length === 1 ? institutions[0].id : pickIsKnown ? institutionPick : "";
+  const institutionFilter = pickIsKnown ? institutionPick : "";
+  const dialogInstitutionId = institutionFilter || (institutions.length === 1 ? institutions[0].id : "");
   const showInstitution = !institutionFilter && institutions.length > 1;
 
   useEffect(() => {
@@ -414,8 +415,8 @@ export function ModulesPage() {
           </Tooltip>
         }
       >
-        {institutions.length > 1 ? (
-          <div className="w-full sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]" title={activeInstitutionName}>
+        {institutions.length > 0 ? (
+          <div className="w-full sm:w-[260px] sm:shrink-0 xl:shrink xl:min-w-[180px]" title={activeInstitutionName}>
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
@@ -425,19 +426,6 @@ export function ModulesPage() {
               className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
           </div>
-        ) : institutions.length === 1 ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div
-                aria-label="Institution"
-                className="flex h-11 w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] font-medium text-[#142B49] max-sm:min-h-11 sm:w-auto sm:min-w-[230px] sm:max-w-[360px]"
-              >
-                <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
-                <span className="truncate">{activeInstitutionName}</span>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent>{activeInstitutionName}</TooltipContent>
-          </Tooltip>
         ) : null}
 
         <div
@@ -666,7 +654,7 @@ export function ModulesPage() {
       <RowActionDialogs
         state={rowAction}
         scopeBatchId={scopeFilter}
-        institutionId={institutionFilter}
+        institutionId={dialogInstitutionId}
         onClose={() => setRowAction(null)}
       />
     </div>

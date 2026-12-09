@@ -277,7 +277,7 @@ export function AttendanceMatrixTable({
             headerClass: "[&_.ag-header-cell-label]:justify-center",
           };
         }
-        const time = c.startTime ? `${hm(c.startTime)}${c.endTime ? `–${hm(c.endTime)}` : ""}` : "No session";
+        const time = c.startTime ? `${hm(c.startTime)}${c.endTime ? `–${hm(c.endTime)}` : ""}` : c.scheduled ? "" : "No session";
         return {
           ...base,
           minWidth: 96,

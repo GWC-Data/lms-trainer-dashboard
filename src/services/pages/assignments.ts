@@ -47,6 +47,56 @@ export interface AssignmentDetail {
   evaluatedCount: number;
 }
 
+export interface AssignmentScopeEntry {
+  id: string;
+  batchId: string;
+  batchName: string;
+  institutionId: string | null;
+  institutionName: string | null;
+  status: string;
+  startDate: string | null;
+  endDate: string | null;
+  hasActivity: boolean;
+}
+
+export interface AssignmentFormRecord {
+  id: string;
+  title: string;
+  description: string | null;
+  status: "DRAFT" | "PUBLISHED" | "CLOSED";
+  maxMarks: number;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  courseId: string;
+  courseName: string;
+  batchId: string;
+  batchName: string;
+  institutionId: string | null;
+  institutionName: string | null;
+  attachmentName: string | null;
+  attachmentSizeBytes: number | null;
+  evaluatedCount: number;
+  scopeBatches: AssignmentScopeEntry[];
+}
+
+export interface AssignmentFormBatch {
+  id: string;
+  name: string;
+  code: string | null;
+  courseId: string;
+  courseName: string;
+  institutionId: string;
+  institutionName: string;
+  effectiveStatus: string;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+export interface AssignmentFormData {
+  assignment: AssignmentFormRecord;
+  batches: AssignmentFormBatch[];
+}
+
 export interface AssignmentRegisterRow extends Record<string, unknown> {
   enrollmentId: string;
   registrationNumber: string | null;

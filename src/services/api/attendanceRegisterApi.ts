@@ -123,3 +123,22 @@ export async function submitInAppAttendance(body: InAppRegisterBody): Promise<Re
   const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/register", body);
   return response.data.data;
 }
+
+export interface SessionCorrectionBody {
+  reason?: string;
+  records: Array<{ recordId: string; status: RegisterStatus; remarks?: string }>;
+}
+
+export interface SessionCorrectionResult {
+  sessionId: string;
+  changed: number;
+  unchanged: number;
+}
+
+export async function correctSessionAttendance(sessionId: string, body: SessionCorrectionBody): Promise<SessionCorrectionResult> {
+  const response = await apiClient.post<{ data: SessionCorrectionResult }>(
+    `/attendance/sessions/${encodeURIComponent(sessionId)}/corrections`,
+    body
+  );
+  return response.data.data;
+}

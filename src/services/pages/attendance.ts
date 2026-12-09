@@ -19,7 +19,7 @@ export interface AttendanceSessionRow extends Record<string, unknown> {
 
 export interface AttendanceHistoryOptions {
   institutions: { id: string; name: string }[];
-  batches: { id: string; name: string; institutionId: string }[];
+  batches: { id: string; name: string; institutionId: string; startDate: string | null; endDate: string | null }[];
 }
 
 export interface AttendanceCounts {
@@ -40,9 +40,18 @@ export interface AttendanceRecordRow {
   correctionCount: number;
 }
 
-export interface AttendanceRecordsView {
+export interface AttendanceRecordsSummary {
   counts: AttendanceCounts;
-  records: AttendanceRecordRow[];
+  hasCorrections: boolean;
+}
+
+export interface AttendanceRegisterRow {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  registrationNumber: string | null;
+  status: string;
+  remarks: string | null;
 }
 
 export interface AttendanceCorrection {
@@ -66,16 +75,21 @@ export interface TakeBatch {
   firstEnrolledOn: string | null;
 }
 
+export interface TakenSession {
+  id: string;
+  startTime: string;
+  endTime: string | null;
+  markedCount: number;
+  presentCount: number;
+  absentCount: number;
+  lateCount: number;
+  excusedCount: number;
+}
+
 export interface AttendanceDayView {
-  taken: {
-    id: string;
-    markedCount: number;
-    presentCount: number;
-    absentCount: number;
-    lateCount: number;
-    excusedCount: number;
-  } | null;
+  taken: TakenSession[];
   scheduled: { startTime: string; endTime: string } | null;
+  holiday: { title: string } | null;
 }
 
 export interface RosterTrainee {
@@ -85,6 +99,5 @@ export interface RosterTrainee {
 }
 
 export interface AttendanceRosterView {
-  taken: boolean;
   trainees: RosterTrainee[];
 }

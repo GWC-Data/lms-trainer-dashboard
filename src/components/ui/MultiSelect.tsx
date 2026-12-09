@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { CheckboxIndicator } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -30,6 +30,7 @@ export function MultiSelect({
   describedBy,
   className,
   allLabel = "Select all",
+  chipMode = false,
 }: {
   id?: string;
   values: string[];
@@ -44,6 +45,7 @@ export function MultiSelect({
   describedBy?: string;
   className?: string;
   allLabel?: string;
+  chipMode?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -99,25 +101,82 @@ export function MultiSelect({
       }}
     >
       <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          disabled={disabled}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-describedby={describedBy}
-          className={cn(
-            "flex h-9 w-full items-center justify-between gap-2 rounded-[6px] border bg-white px-3 text-left text-[14px] text-[#142B49] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:text-[#64748B] max-sm:min-h-11",
-            invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]",
-            className
-          )}
-        >
-          <span className={cn("min-w-0 truncate", selected.length === 0 && "text-[#64748B]")}>{triggerText}</span>
-          <ChevronDown
-            className={cn("h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-150", open && "rotate-180")}
-            aria-hidden="true"
-          />
-        </button>
+        {chipMode ? (
+          <div
+            id={id}
+            role="combobox"
+            tabIndex={disabled ? -1 : 0}
+            aria-controls=""
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-disabled={disabled}
+            aria-describedby={describedBy}
+            onKeyDown={(e) => {
+              if (!disabled && (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                e.preventDefault();
+                setOpen((prev) => !prev);
+              }
+            }}
+            className={cn(
+              "flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] border bg-white px-2.5 py-1.5 text-left text-[14px] text-[#142B49] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]",
+              disabled && "cursor-not-allowed bg-[#F8FAFC] text-[#64748B]",
+              invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]",
+              className
+            )}
+          >
+            {selected.length === 0 ? (
+              <span className="min-w-0 truncate px-0.5 text-[#64748B]">{placeholder}</span>
+            ) : (
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                {selected.map((o) => (
+                  <span
+                    key={o.value}
+                    className="inline-flex max-w-full items-center gap-1 rounded-[5px] bg-[#FDF3F0] px-2 py-0.5 text-[12.5px] font-medium text-[#B45339]"
+                  >
+                    <span className="truncate">{o.label}</span>
+                    {!disabled && !o.disabled && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${o.label}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggle(o.value);
+                        }}
+                        className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[#B45339]/75 transition-colors hover:bg-[#DE896A]/20 hover:text-[#8C4438] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#DE896A]"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+            <ChevronDown
+              className={cn("h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-150", open && "rotate-180")}
+              aria-hidden="true"
+            />
+          </div>
+        ) : (
+          <button
+            id={id}
+            type="button"
+            disabled={disabled}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-describedby={describedBy}
+            className={cn(
+              "flex h-9 w-full items-center justify-between gap-2 rounded-[6px] border bg-white px-3 text-left text-[14px] text-[#142B49] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:text-[#64748B] max-sm:min-h-11",
+              invalid ? "border-destructive" : open ? "border-[#DE896A]" : "border-[#CBD5E1] hover:border-[#94A3B8]",
+              className
+            )}
+          >
+            <span className={cn("min-w-0 truncate", selected.length === 0 && "text-[#64748B]")}>{triggerText}</span>
+            <ChevronDown
+              className={cn("h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-150", open && "rotate-180")}
+              aria-hidden="true"
+            />
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[280px] p-0">
         <Command>

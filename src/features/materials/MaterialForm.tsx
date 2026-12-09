@@ -19,10 +19,12 @@ import {
   Link2,
   Presentation,
   RefreshCw,
+  Trash2,
+  Undo2,
   UploadCloud,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AttachmentField } from "@/components/forms/AttachmentField";
+import { AttachmentField, FileInfoRow } from "@/components/forms/AttachmentField";
 import { FormCard } from "@/components/forms/FormCard";
 import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/Button";
@@ -183,6 +185,9 @@ export default function MaterialForm({
   const [initial] = useState<Values>(() => initialValues(row, lockedContext));
   const [values, setValues] = useState<Values>(initial);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [removeStoredFile, setRemoveStoredFile] = useState(false);
+  const [resourceTouched, setResourceTouched] = useState(false);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
@@ -350,6 +355,12 @@ export default function MaterialForm({
           : "ready";
 
   const hasStoredFile = Boolean(editing && (row?.hasFile === true || row?.fileName || row?.filePath));
+  const fileAfter = Boolean(selectedFile) || (hasStoredFile && !removeStoredFile);
+  const linkAfter = values.externalUrl.trim().length > 0;
+  const resourceMissing = editing && !fileAfter && !linkAfter;
+  const RESOURCE_REQUIRED = "Add a file or a link: a material needs at least one of them.";
+  const resourceError = resourceMissing && resourceTouched ? RESOURCE_REQUIRED : undefined;
+  const fileError = errors.file && errors.file !== RESOURCE_REQUIRED ? errors.file : undefined;
 
   const isFormValid = useMemo(() => {
     const trimmedTitle = values.title.trim();
@@ -358,7 +369,6 @@ export default function MaterialForm({
 
     const trimmedUrl = values.externalUrl.trim();
     if (editing) {
-      if (!trimmedUrl && !hasStoredFile) return false;
       if (trimmedUrl && (trimmedUrl.length > 2000 || !isHttpUrl(trimmedUrl))) return false;
       return true;
     }
@@ -380,7 +390,6 @@ export default function MaterialForm({
     values.externalUrl,
     values.source,
     editing,
-    hasStoredFile,
     selectedFile,
     scopeState,
     activeCourseId,
@@ -406,6 +415,8 @@ export default function MaterialForm({
       values.externalUrl !== initial.externalUrl ||
       values.courseModuleId !== initial.courseModuleId ||
       values.status !== initial.status ||
+      Boolean(selectedFile) ||
+      removeStoredFile ||
       targetIds.length > 0
     : Boolean(selectedFile) ||
       values.title !== initial.title ||
@@ -538,8 +549,9 @@ export default function MaterialForm({
 
     if (editing) {
       const url = values.externalUrl.trim();
-      if (!url && !hasStoredFile) {
-        next.externalUrl = "Enter a valid URL starting with http:// or https://.";
+      if (!fileAfter && !url) {
+        next.file = RESOURCE_REQUIRED;
+        setResourceTouched(true);
       } else if (url) {
         if (url.length > 2000) next.externalUrl = "The link is too long (2000 characters at most).";
         else if (!isHttpUrl(url)) next.externalUrl = "Enter a valid URL starting with http:// or https://.";
@@ -568,9 +580,11 @@ export default function MaterialForm({
     return next;
   };
 
+  const sendsFile = editing ? Boolean(selectedFile) : values.source === "UPLOAD";
+
   const handleCancel = () => {
     if (saving) {
-      if (abortControllerRef.current && !editing && values.source === "UPLOAD") {
+      if (abortControllerRef.current && sendsFile) {
         abortControllerRef.current.abort();
         toast.info("Upload cancelled.");
         submittingRef.current = false;
@@ -605,15 +619,34 @@ export default function MaterialForm({
       if (editing) {
         const trimmedUrl = values.externalUrl.trim();
         const editType = row?.type ? String(row.type) : hasStoredFile ? "DOCUMENT" : "LINK";
-        await mutate("put", `/materials/${encodeURIComponent(String(row!.id))}`, {
-          title: trimmedTitle,
-          type: editType,
-          status: values.status,
-          ...(trimmedUrl ? { externalUrl: trimmedUrl } : {}),
-          ...(trimmedDesc ? { description: trimmedDesc } : {}),
-          ...(values.courseModuleId ? { courseModuleId: values.courseModuleId } : {}),
-          ...(targetIds.length > 0 ? { addBatchIds: targetIds } : {}),
-        });
+        const clearLink = Boolean(initial.externalUrl.trim()) && !trimmedUrl;
+        const dropFile = hasStoredFile && removeStoredFile && !selectedFile;
+        const url = `/materials/${encodeURIComponent(String(row!.id))}`;
+
+        if (selectedFile) {
+          const formData = new FormData();
+          formData.append("file", selectedFile);
+          formData.append("title", trimmedTitle);
+          formData.append("status", values.status);
+          if (trimmedUrl) formData.append("externalUrl", trimmedUrl);
+          if (trimmedDesc) formData.append("description", trimmedDesc);
+          if (values.courseModuleId) formData.append("courseModuleId", values.courseModuleId);
+          if (clearLink) formData.append("removeLink", "true");
+          if (targetIds.length > 0) formData.append("addBatchIds", JSON.stringify(targetIds));
+          await uploadMultipart(url, formData, setUploadProgress, controller.signal, "put");
+        } else {
+          await mutate("put", url, {
+            title: trimmedTitle,
+            type: editType,
+            status: values.status,
+            ...(trimmedUrl ? { externalUrl: trimmedUrl } : {}),
+            ...(clearLink ? { removeLink: true } : {}),
+            ...(dropFile ? { removeFile: true } : {}),
+            ...(trimmedDesc ? { description: trimmedDesc } : {}),
+            ...(values.courseModuleId ? { courseModuleId: values.courseModuleId } : {}),
+            ...(targetIds.length > 0 ? { addBatchIds: targetIds } : {}),
+          });
+        }
         onDirtyChange?.(false);
         toast.success(
           targetIds.length > 0
@@ -703,7 +736,7 @@ export default function MaterialForm({
       if (isCanceledRequest(cause)) return;
       const parsed = parseApiError(cause, "Unable to save this material.");
       const mapped: Errors = {};
-      for (const key of ["title", "description", "courseId", "batchId", "courseModuleId", "externalUrl", "status"] as const) {
+      for (const key of ["title", "description", "courseId", "batchId", "courseModuleId", "externalUrl", "status", "file"] as const) {
         if (parsed.fieldErrors[key]) mapped[key] = parsed.fieldErrors[key];
       }
       setErrors({ ...mapped, form: parsed.message });
@@ -718,7 +751,7 @@ export default function MaterialForm({
   const btn = "min-w-[96px] max-sm:flex-1 px-4 active:translate-y-px motion-reduce:active:translate-y-0";
   const actions = (
     <>
-      <Button type="button" variant="outline" onClick={handleCancel} disabled={saving && (editing || values.source !== "UPLOAD")} className={btn}>
+      <Button type="button" variant="outline" onClick={handleCancel} disabled={saving && !sendsFile} className={btn}>
         Cancel
       </Button>
       <Button
@@ -729,7 +762,11 @@ export default function MaterialForm({
         className={cn(btn, "disabled:border disabled:border-[#CBD5E1] disabled:bg-[#E2E8F0] disabled:text-[#475569] disabled:opacity-100")}
       >
         {editing
-          ? "Save changes"
+          ? saving && selectedFile
+            ? uploadProgress < 100
+              ? `Uploading (${uploadProgress}%)`
+              : "Saving material…"
+            : "Save changes"
           : saving && values.source === "UPLOAD"
             ? uploadProgress < 100
               ? `Uploading (${uploadProgress}%)`
@@ -759,8 +796,24 @@ export default function MaterialForm({
             placeholder={bare ? "https://" : "https://example.com/resource"}
             className={cn(fieldText, "min-w-0 truncate", !bare && "pl-9")}
             value={values.externalUrl}
-            onChange={(e) => setField("externalUrl")(e.target.value)}
+            onChange={(e) => {
+              if (editing) setResourceTouched(true);
+              setField("externalUrl")(e.target.value);
+            }}
           />
+          {editing && values.externalUrl.trim() && !saving && (
+            <button
+              type="button"
+              onClick={() => {
+                setResourceTouched(true);
+                setField("externalUrl")("");
+              }}
+              className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-medium text-[#64748B] hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              Remove link
+            </button>
+          )}
         </div>
       )}
     </FormField>
@@ -922,23 +975,122 @@ export default function MaterialForm({
           />
         ) : editing ? (
           <>
-            {hasStoredFile && (
-              <div className="flex min-w-0 items-center gap-3 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] p-2.5">
-                <span
-                  aria-hidden="true"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[11px] font-semibold uppercase text-[#DE896A]"
-                >
-                  {typeLabel.length > 4 ? typeLabel.slice(0, 4) : typeLabel}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-semibold leading-5 text-[#142B49]" title={String(row?.fileName ?? "")}>
-                    {String(row?.fileName ?? "Attached file")}
-                  </p>
-                  <p className="text-[12px] leading-4 text-[#64748B]">Stored attachment</p>
-                </div>
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept={ACCEPTED_EXTENSIONS.join(",")}
+              aria-label="Choose a file for this material"
+              tabIndex={-1}
+              className="hidden"
+              disabled={saving}
+              onChange={(e) => {
+                handleFileCandidate(e.target.files?.[0] ?? null);
+                e.target.value = "";
+              }}
+            />
+            <div className="space-y-1.5">
+              <span className="block text-[13px] font-medium leading-[18px] text-[#142B49]">
+                Document file{" "}
+                <span className="text-[11.5px] font-normal text-[#64748B]">{linkAfter ? "(optional)" : "(or add a link below)"}</span>
+              </span>
+              <div
+                className={cn(
+                  "rounded-[6px] border p-3",
+                  fileError ? "border-destructive bg-red-50/40" : "border-[#E5E7EB] bg-[#F8FAFC]"
+                )}
+              >
+                {selectedFile ? (
+                  <FileInfoRow
+                    name={selectedFile.name}
+                    detail={`${formatFileSize(selectedFile.size)} · ${
+                      saving ? (uploadProgress < 100 ? `Uploading ${uploadProgress}%` : "Saving material…") : hasStoredFile ? "Replaces the current file when you save" : "Attached when you save"
+                    }`}
+                    icon={SelectedFileIcon}
+                  >
+                    {!saving && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button type="button" variant="outline" size="sm" onClick={() => replaceInputRef.current?.click()} className="gap-1.5">
+                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          Choose another
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setSelectedFile(null);
+                            setErrors((prev) => ({ ...prev, file: undefined }));
+                          }}
+                          className="gap-1.5"
+                        >
+                          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          {hasStoredFile ? "Keep current" : "Cancel"}
+                        </Button>
+                      </div>
+                    )}
+                  </FileInfoRow>
+                ) : hasStoredFile && !removeStoredFile ? (
+                  <FileInfoRow
+                    name={String(row?.fileName ?? "Attached file")}
+                    detail={`${typeLabel}${typeof row?.sizeBytes === "number" && row.sizeBytes > 0 ? ` · ${formatFileSize(row.sizeBytes)}` : ""} · Current file`}
+                    icon={FileText}
+                  >
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => replaceInputRef.current?.click()} className="gap-1.5">
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Replace file
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={saving}
+                        onClick={() => {
+                          setRemoveStoredFile(true);
+                          setResourceTouched(true);
+                          setErrors((prev) => ({ ...prev, file: undefined }));
+                        }}
+                        className="gap-1.5 text-[#64748B] hover:border-red-300 hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Remove file
+                      </Button>
+                    </div>
+                  </FileInfoRow>
+                ) : (
+                  <FileInfoRow
+                    name={hasStoredFile ? `${String(row?.fileName ?? "Current file")} will be removed` : "No file attached"}
+                    detail={`PDF, Word, PowerPoint, Text or Images · Max ${formatFileSize(MAX_FILE_BYTES)}`}
+                    icon={UploadCloud}
+                  >
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => replaceInputRef.current?.click()} className="gap-1.5">
+                        <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
+                        {hasStoredFile ? "Upload a different file" : "Add file"}
+                      </Button>
+                      {hasStoredFile && (
+                        <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setRemoveStoredFile(false)} className="gap-1.5">
+                          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Keep file
+                        </Button>
+                      )}
+                    </div>
+                  </FileInfoRow>
+                )}
               </div>
+              {fileError && (
+                <p role="alert" className="form-reveal text-[12px] font-medium leading-4 text-destructive">
+                  {fileError}
+                </p>
+              )}
+            </div>
+            {linkField("External link", fileAfter, true)}
+            {resourceError && (
+              <p role="alert" className="form-reveal flex items-start gap-1.5 text-[12px] font-medium leading-4 text-destructive">
+                <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {resourceError}
+              </p>
             )}
-            {linkField("External link", hasStoredFile, true)}
           </>
         ) : (
           linkField("Resource URL", false)

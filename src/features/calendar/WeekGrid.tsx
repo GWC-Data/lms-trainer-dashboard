@@ -5,7 +5,8 @@ import { format } from "date-fns";
 import { APP_TIME_ZONE } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import type { CalendarSession } from "@/services/pages/calendar";
-import { PHASE_STYLES, timeRange, toMinutes } from "./calendarUi";
+
+import { eventClass, timeRange, toMinutes, type HolidayGroup } from "./calendarUi";
 
 const HOUR_H = 52;
 const DEFAULT_START = 8;
@@ -33,8 +34,9 @@ interface Placed {
 
 function layout(sessions: CalendarSession[], originMin: number): Placed[] {
   const items = sessions
+    .filter((s) => Boolean(s.startTime))
     .map((s) => {
-      const start = toMinutes(s.startTime) ?? 0;
+      const start = toMinutes(s.startTime ?? "") ?? 0;
       const end = Math.max((s.endTime ? toMinutes(s.endTime) : null) ?? start + 60, start + MIN_CARD_MIN);
       return { s, start, end };
     })
@@ -73,6 +75,7 @@ function layout(sessions: CalendarSession[], originMin: number): Placed[] {
 export function WeekGrid({
   days,
   byDate,
+  holidaysByDate,
   today,
   selected,
   onSelect,
@@ -81,6 +84,7 @@ export function WeekGrid({
 }: {
   days: Date[];
   byDate: Map<string, CalendarSession[]>;
+  holidaysByDate?: Map<string, HolidayGroup[]>;
   today: string;
   selected: string;
   onSelect: (ymd: string) => void;
@@ -102,6 +106,7 @@ export function WeekGrid({
     let out = false;
     for (const day of days) {
       for (const s of byDate.get(format(day, "yyyy-MM-dd")) ?? []) {
+        if (!s.startTime) continue;
         const a = toMinutes(s.startTime) ?? 0;
         const b = (s.endTime ? toMinutes(s.endTime) : null) ?? a + 60;
         if (a < DEFAULT_START * 60 || b > DEFAULT_END * 60) out = true;
@@ -116,6 +121,7 @@ export function WeekGrid({
   const gridHeight = hours.length * HOUR_H;
   const origin = startHour * 60;
   const todayVisible = days.some((d) => format(d, "yyyy-MM-dd") === today);
+  const hasUntimed = days.some((d) => (byDate.get(format(d, "yyyy-MM-dd")) ?? []).some((s) => !s.startTime));
 
   return (
     <div className="overflow-x-auto" aria-label="Week schedule">
@@ -144,23 +150,64 @@ export function WeekGrid({
                 aria-current={isToday ? "date" : undefined}
                 aria-pressed={ymd === selected}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 border-l border-[#F1F5F9] py-2 text-center transition-colors duration-150 hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                  ymd === selected && "bg-[#FDF6F3] hover:bg-[#FDF6F3]"
+                  "flex flex-col items-center gap-0.5 border-l border-[#E5E7EB] py-2 text-center transition-colors duration-150 hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                  isToday && "bg-[#FDF3F0]",
+                  !isToday && ymd === selected && "bg-[#F8FAFC]"
                 )}
               >
-                <span className="text-[11px] font-medium uppercase tracking-wide text-[#64748B]">{format(day, "EEE")}</span>
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">{format(day, "EEE")}</span>
                 <span
                   className={cn(
-                    "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-semibold tabular-nums",
-                    isToday ? "bg-[#DE896A] text-white" : ymd === selected ? "text-[#8C4438] ring-1 ring-[#DE896A]/50" : "text-[#142B49]"
+                    "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-medium tabular-nums",
+                    isToday ? "bg-[#DE896A] font-semibold text-white" : ymd === selected ? "font-semibold text-[#8C4438] ring-1 ring-[#DE896A]/50" : "text-[#142B49]"
                   )}
                 >
                   {format(day, "d")}
                 </span>
+                {(holidaysByDate?.get(ymd) ?? []).slice(0, 1).map((g) => (
+                  <span
+                    key={g.key}
+                    title={`Holiday: ${g.title}`}
+                    className="mt-0.5 max-w-full truncate rounded-[4px] bg-[#FEF3C7] px-1.5 text-[10.5px] font-semibold leading-4 text-[#92400E]"
+                  >
+                    {g.title}
+                  </span>
+                ))}
               </button>
             );
           })}
         </div>
+
+        {hasUntimed && (
+          <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] border-b border-[#E5E7EB] bg-white">
+            <div className="flex items-center justify-end pr-2 text-[10.5px] leading-tight text-[#64748B]">No time</div>
+            {days.map((day) => {
+              const ymd = format(day, "yyyy-MM-dd");
+              const untimed = (byDate.get(ymd) ?? []).filter((s) => !s.startTime);
+              return (
+                <div key={ymd} className="flex min-w-0 flex-col gap-1 border-l border-[#E5E7EB] p-1">
+                  {untimed.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        onSelect(ymd);
+                        onOpen(s);
+                      }}
+                      title={`${s.title} · No time set · ${s.institutionName} · ${s.batchName}`}
+                      className={cn(
+                        "min-w-0 truncate rounded-[4px] border-l-[3px] px-1.5 py-1 text-left text-xs font-semibold leading-tight transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                        eventClass(s)
+                      )}
+                    >
+                      {s.title}
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className={cn("overflow-y-auto", showAll && "max-h-[640px]")}>
           <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]" style={{ height: gridHeight }}>
@@ -196,10 +243,10 @@ export function WeekGrid({
                     onCreateAt(ymd, hhmm(Math.min(minutes, 23 * 60 + 30)));
                   }}
                   className={cn(
-                    "relative border-l border-[#F1F5F9] transition-colors duration-150 motion-reduce:transition-none",
+                    "relative border-l border-[#E5E7EB] transition-colors duration-150 motion-reduce:transition-none",
                     canCreate ? "cursor-pointer" : "cursor-default",
-                    ymd === selected ? "bg-[#FDF6F3]" : isToday ? "bg-[#FFFAF8]" : "bg-white",
-                    canCreate && "hover:bg-[#F8FAFC]"
+                    isToday ? "bg-[#FDF3F0]/70" : ymd === selected ? "bg-[#F8FAFC]" : "bg-white",
+                    canCreate && !isToday && "hover:bg-[#F8FAFC]"
                   )}
                 >
                   {hours.map((h, i) => (
@@ -221,8 +268,8 @@ export function WeekGrid({
                       }}
                       title={`${s.title} · ${timeRange(s)} · ${s.institutionName} · ${s.batchName}`}
                       className={cn(
-                        "form-reveal absolute overflow-hidden rounded-[6px] border-l-[3px] px-1.5 py-1 text-left text-[12px] leading-[15px] transition-[background-color,box-shadow] duration-150 hover:z-10 hover:shadow-[0_3px_10px_rgba(20,43,73,0.12)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
-                        PHASE_STYLES[s.phase].event
+                        "form-reveal absolute overflow-hidden rounded-[4px] border-l-[3px] px-1.5 py-1 text-left transition-[background-color,box-shadow] duration-150 hover:z-10 hover:shadow-[0_2px_8px_rgba(20,43,73,0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none",
+                        eventClass(s)
                       )}
                       style={{
                         top: Math.max(0, top) + 1,
@@ -231,9 +278,8 @@ export function WeekGrid({
                         width: `calc(${100 / lanes}% - 4px)`,
                       }}
                     >
-                      <span className="block truncate font-semibold">{s.title}</span>
-                      {height >= 44 && <span className="block truncate tabular-nums opacity-90">{timeRange(s)}</span>}
-                      {height >= 62 && <span className="block truncate opacity-80">{s.batchName}</span>}
+                      {height >= 36 && <span className="block truncate text-[11px] leading-tight text-[#64748B] tabular-nums">{timeRange(s)}</span>}
+                      <span className="block truncate text-xs font-semibold leading-tight">{s.title}</span>
                     </button>
                   ))}
                   {showNow && (

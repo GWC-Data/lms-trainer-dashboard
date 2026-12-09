@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, FileText, Lock, RefreshCw } from "lucide-react";
+import { AlertCircle, CalendarClock, CheckCircle2, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { AttachmentField } from "@/components/forms/AttachmentField";
 import { FormCard } from "@/components/forms/FormCard";
@@ -20,7 +20,9 @@ import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useLookups } from "@/hooks/useLookups";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
+import { NO_ELIGIBLE_BATCHES_TEXT, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
+import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
+import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import {
   createAssignment,
@@ -28,11 +30,12 @@ import {
   updateAssignment,
   type AssignmentFormValues,
 } from "@/services/api/assignmentsApi";
-import type { AssignmentDetail } from "@/services/pages/assignments";
+import type { AssignmentFormBatch, AssignmentFormRecord } from "@/services/pages/assignments";
 
 const ATTACHMENT_EXTENSIONS = [".pdf", ".doc", ".docx", ".txt"];
 const ATTACHMENT_FORMATS = "PDF, Word (.doc, .docx) or Text (.txt)";
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const NO_BATCHES: AssignmentFormBatch[] = [];
 
 const makeClientRequestId = (): string => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -67,7 +70,7 @@ interface Initial {
   endTime: string;
 }
 
-const initialOf = (a?: AssignmentDetail | null): Initial => {
+const initialOf = (a?: AssignmentFormRecord | null): Initial => {
   const from = splitLocal(toLocalInput(a?.scheduledStart));
   const to = splitLocal(toLocalInput(a?.scheduledEnd));
   return {
@@ -82,7 +85,8 @@ const initialOf = (a?: AssignmentDetail | null): Initial => {
 };
 
 export interface AssignmentFormProps {
-  assignment?: AssignmentDetail | null;
+  assignment?: AssignmentFormRecord | null;
+  editBatches?: AssignmentFormBatch[];
   defaultBatchId?: string;
   onCancel: () => void;
   onSaved: (result: { single?: { id: string }; distributed?: boolean }) => void;
@@ -97,6 +101,7 @@ export function AssignmentForm({
   onSaved,
   onDirtyChange,
   actionsContainer,
+  editBatches = NO_BATCHES,
 }: AssignmentFormProps) {
   const editing = Boolean(assignment);
   const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
@@ -105,31 +110,103 @@ export function AssignmentForm({
   const clientRequestIdRef = useRef<string>(makeClientRequestId());
 
   const lookups = useLookups(["batches"], {}, !editing);
-  const batches = lookups.batches;
-  const loadingBatches = lookups.loading;
-  const batchesError = lookups.error;
+  const batches = editing ? editBatches : lookups.batches;
+  const loadingBatches = !editing && lookups.loading;
+  const batchesError = editing ? "" : lookups.error;
 
-  const eligible = useMemo(
-    () =>
-      batches
-        .map((b) => ({
-          id: b.id,
-          name: b.name || "Batch",
-          code: b.code ?? undefined,
-          status: resolveBatchStatus(b),
-          institutionId: b.institutionId ?? "",
-          institutionName: b.institutionName || "Institution",
-          courseId: b.courseId ?? "",
-          courseName: b.courseName || "Course",
-        }))
-        .filter((b) => b.id && isBatchEligibleForNewContent({ effectiveStatus: b.status })),
-    [batches]
+  const initialScopeBatches = useMemo(() => {
+    if (!assignment) return [];
+    if (assignment.scopeBatches.length > 0) return assignment.scopeBatches;
+    return [
+      {
+        id: assignment.id,
+        batchId: assignment.batchId,
+        batchName: assignment.batchName,
+        institutionId: assignment.institutionId,
+        institutionName: assignment.institutionName,
+        status: assignment.status,
+        startDate: null,
+        endDate: null,
+        hasActivity: false,
+      },
+    ];
+  }, [assignment]);
+
+  const lockedBatchIds = useMemo(
+    () => new Set(initialScopeBatches.filter((s) => s.hasActivity).map((s) => s.batchId)),
+    [initialScopeBatches]
   );
 
+  const initialBatchIds = useMemo(
+    () => initialScopeBatches.map((s) => s.batchId),
+    [initialScopeBatches]
+  );
+
+  const initialInstitutionIds = useMemo(
+    () =>
+      Array.from(
+        new Set(initialScopeBatches.map((s) => s.institutionId).filter((id): id is string => Boolean(id)))
+      ),
+    [initialScopeBatches]
+  );
+
+  const eligible = useMemo(() => {
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        code: string | undefined;
+        status: string;
+        institutionId: string;
+        institutionName: string;
+        courseId: string;
+        courseName: string;
+        startDate: string;
+        endDate: string;
+      }
+    >();
+    for (const b of batches) {
+      const status = resolveBatchStatus(b);
+      if (!b.id || !isBatchEligibleForNewContent({ effectiveStatus: status })) continue;
+      byId.set(b.id, {
+        id: b.id,
+        name: b.name || "Batch",
+        code: b.code ?? undefined,
+        status,
+        institutionId: b.institutionId ?? "",
+        institutionName: b.institutionName || "Institution",
+        courseId: b.courseId ?? "",
+        courseName: b.courseName || "Course",
+        startDate: dateOnly(b.startDate),
+        endDate: dateOnly(b.endDate),
+      });
+    }
+    if (assignment) {
+      for (const s of initialScopeBatches) {
+        if (!byId.has(s.batchId) && s.institutionId) {
+          byId.set(s.batchId, {
+            id: s.batchId,
+            name: s.batchName,
+            code: undefined,
+            status: s.status,
+            institutionId: s.institutionId,
+            institutionName: s.institutionName ?? "Institution",
+            courseId: assignment.courseId,
+            courseName: assignment.courseName,
+            startDate: dateOnly(s.startDate),
+            endDate: dateOnly(s.endDate),
+          });
+        }
+      }
+    }
+    return Array.from(byId.values());
+  }, [batches, assignment, initialScopeBatches]);
+
   const [initial] = useState<Initial>(() => initialOf(assignment));
-  const [courseId, setCourseId] = useState("");
-  const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
-  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [courseId, setCourseId] = useState(() => assignment?.courseId ?? "");
+  const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>(() => initialInstitutionIds);
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>(() => initialBatchIds);
   const [addedBatchIds, setAddedBatchIds] = useState<string[]>([]);
   const [batchFailures, setBatchFailures] = useState<Record<string, string>>({});
   const [scopeEdited, setScopeEdited] = useState(false);
@@ -138,6 +215,7 @@ export function AssignmentForm({
   const [description, setDescription] = useState(initial.description);
   const [maxMarks, setMaxMarks] = useState(initial.maxMarks);
   const [marksTried, setMarksTried] = useState(false);
+  const [contentTried, setContentTried] = useState(false);
   const [startDate, setStartDate] = useState(initial.startDate);
   const [startTime, setStartTime] = useState(initial.startTime);
   const [endDate, setEndDate] = useState(initial.endDate);
@@ -167,7 +245,7 @@ export function AssignmentForm({
     startTime !== initial.startTime ||
     endDate !== initial.endDate ||
     endTime !== initial.endTime ||
-    (!editing && scopeEdited);
+    scopeEdited;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -182,9 +260,10 @@ export function AssignmentForm({
   }, [eligible]);
 
   const activeCourseId = useMemo(() => {
+    if (editing) return courseId;
     if (courseOptions.length === 1) return courseOptions[0].id;
     return courseOptions.some((c) => c.id === courseId) ? courseId : "";
-  }, [courseOptions, courseId]);
+  }, [editing, courseOptions, courseId]);
 
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
@@ -244,12 +323,18 @@ export function AssignmentForm({
 
   const handleInstitutionsChange = (nextInstIds: string[]) => {
     setScopeEdited(true);
-    setSelectedInstitutionIds(nextInstIds);
-    const nextInstSet = new Set(nextInstIds);
+    const lockedInstIds = courseInstitutions
+      .filter((inst) => inst.batches.some((b) => lockedBatchIds.has(b.id)))
+      .map((inst) => inst.id);
+    const mergedInstIds = Array.from(new Set([...nextInstIds, ...lockedInstIds]));
+    setSelectedInstitutionIds(mergedInstIds);
+    const nextInstSet = new Set(mergedInstIds);
     const allowedBatches = new Set(
       courseInstitutions.filter((inst) => nextInstSet.has(inst.id)).flatMap((inst) => inst.batches.map((b) => b.id))
     );
-    setSelectedBatchIds((prev) => prev.filter((id) => allowedBatches.has(id)));
+    setSelectedBatchIds((prev) =>
+      Array.from(new Set([...prev.filter((id) => allowedBatches.has(id)), ...lockedBatchIds]))
+    );
     setBatchFailures((prev) => {
       const next: Record<string, string> = {};
       for (const [bId, msg] of Object.entries(prev)) {
@@ -261,6 +346,7 @@ export function AssignmentForm({
   };
 
   const toggleBatch = (batchId: string, next: boolean) => {
+    if (!next && lockedBatchIds.has(batchId)) return;
     setScopeEdited(true);
     setSelectedBatchIds((prev) =>
       next ? (prev.includes(batchId) ? prev : [...prev, batchId]) : prev.filter((id) => id !== batchId)
@@ -278,7 +364,7 @@ export function AssignmentForm({
     setScopeEdited(true);
     const ids = (courseInstitutions.find((i) => i.id === institutionId)?.batches ?? [])
       .map((b) => b.id)
-      .filter((id) => !addedBatchIds.includes(id));
+      .filter((id) => !addedBatchIds.includes(id) && !lockedBatchIds.has(id));
     setSelectedBatchIds((prev) =>
       next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
     );
@@ -292,7 +378,7 @@ export function AssignmentForm({
 
   const toggleAllBatches = (next: boolean) => {
     setScopeEdited(true);
-    const ids = eligibleBatchIds.filter((id) => !addedBatchIds.includes(id));
+    const ids = eligibleBatchIds.filter((id) => !addedBatchIds.includes(id) && !lockedBatchIds.has(id));
     setSelectedBatchIds((prev) =>
       next ? Array.from(new Set([...prev, ...ids])) : prev.filter((id) => !ids.includes(id))
     );
@@ -318,15 +404,13 @@ export function AssignmentForm({
     setFile(candidate);
   };
 
-  const scopeState: "loading" | "error" | "empty" | "ready" = editing
-    ? "ready"
-    : loadingBatches
-      ? "loading"
-      : batchesError
-        ? "error"
-        : eligible.length === 0
-          ? "empty"
-          : "ready";
+  const scopeState: "loading" | "error" | "empty" | "ready" = loadingBatches
+    ? "loading"
+    : batchesError
+      ? "error"
+      : !editing && eligible.length === 0
+        ? "empty"
+        : "ready";
 
   const hasContent = Boolean(description.trim()) || Boolean(file) || Boolean(assignment?.attachmentName);
   const marksLockedOrIdle = editing && (assignment!.evaluatedCount ?? 0) > 0;
@@ -343,6 +427,19 @@ export function AssignmentForm({
     if (marksNumber > 100000) return "Maximum marks cannot exceed 100,000.";
     return undefined;
   })();
+  const batchWindow = intersectBatchWindows(
+    selectedBatchIds.flatMap((id) => {
+      const row = eligible.find((b) => b.id === id);
+      return row ? [{ start: row.startDate, end: row.endDate }] : [];
+    })
+  );
+  const startError = !startDate
+    ? undefined
+    : batchWindow.start && startDate < batchWindow.start
+      ? `The assignment cannot open before the batch starts on ${formatDateOnly(batchWindow.start)}.`
+      : batchWindow.end && startDate > batchWindow.end
+        ? `The assignment cannot open after the batch ends on ${formatDateOnly(batchWindow.end)}.`
+        : undefined;
   const scheduledStart = joinLocal(startDate, startTime, "00:00");
   const scheduledEnd = joinLocal(endDate, endTime, "23:59");
   const datesValid = !scheduledStart || !scheduledEnd || scheduledEnd >= scheduledStart;
@@ -354,19 +451,20 @@ export function AssignmentForm({
     if (saving || submittingRef.current) return;
     setError("");
 
-    if (!editing) {
-      if (!activeCourseId) return setError("Choose a course.");
-      if (activeInstitutionIds.length === 0) return setError("Select at least one institution.");
-      if (targetBatchIds.length === 0) return setError("Select at least one batch.");
-    }
+    if (!editing && !activeCourseId) return setError("Choose a course.");
+    if (activeInstitutionIds.length === 0) return setError("Select at least one institution.");
+    if (targetBatchIds.length === 0) return setError("Select at least one batch.");
     if (title.trim().length < 2) return setError("Enter an assignment title of at least 2 characters.");
     if (!marksValid) {
       setMarksTried(true);
       return setError("Maximum marks must be between 0.01 and 100,000.");
     }
+    if (startError) return setError(startError);
     if (!datesValid) return setError("The due date cannot be earlier than the availability date.");
     if (status === "PUBLISHED" && !hasContent) {
-      return setError("Add instructions or attach a document before publishing.");
+      setContentTried(true);
+      document.getElementById("asg-desc")?.focus();
+      return;
     }
 
     submittingRef.current = true;
@@ -382,6 +480,7 @@ export function AssignmentForm({
           scheduledStart,
           scheduledEnd,
           status: status === "DRAFT" && assignment!.status !== "DRAFT" ? assignment!.status : status,
+          batchIds: targetBatchIds,
         };
         const saved = await updateAssignment(assignment!.id, values, file, setProgress);
         onDirtyChange?.(false);
@@ -507,19 +606,14 @@ export function AssignmentForm({
 
   const twoColumn = layoutWidth >= 960;
 
-  const lockedRow = (label: string, value: string | null | undefined) => (
-    <div className="flex items-start gap-3 py-2.5">
-      <dt className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">{label}</dt>
-      <dd className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">{value || "—"}</dd>
-    </div>
-  );
-
   const scopeError = (message?: string) =>
     message ? (
       <p role="alert" className="form-reveal text-[12px] font-medium leading-4 text-destructive">
         {message}
       </p>
     ) : null;
+
+  const showContentError = contentTried && !hasContent;
 
   const totalSelected = targetBatchIds.length;
   const selectedInstitutionTotal = new Set(
@@ -542,45 +636,86 @@ export function AssignmentForm({
         )}
       </FormField>
 
-      <FormField id="asg-desc" label="Instructions" optional>
-        {(p) => (
-          <Textarea
-            id={p.id}
-            rows={5}
-            placeholder="Describe the assignment task or submission guidelines"
-            className="h-[104px] min-h-[96px] resize-y rounded-[6px] text-[14px] leading-5 max-sm:text-base"
-            value={description}
-            maxLength={5000}
-            disabled={saving}
-            onChange={(e) => setDescription(e.target.value)}
-          />
+      <div
+        role="group"
+        aria-labelledby="asg-content-title"
+        className={cn(
+          "space-y-4 rounded-[10px] border p-4 transition-colors",
+          showContentError ? "border-red-300 bg-red-50/50" : hasContent ? "border-emerald-200 bg-emerald-50/40" : "border-[#E5E7EB] bg-[#FAFBFC]"
         )}
-      </FormField>
+      >
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <h3 id="asg-content-title" className="text-[14px] font-semibold leading-5 text-[#0F172A]">
+              Assignment content
+            </h3>
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium",
+                hasContent ? "bg-emerald-100 text-emerald-800" : showContentError ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+              )}
+            >
+              {hasContent ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />}
+              {hasContent ? "Content added" : "Instructions or document required"}
+            </span>
+          </div>
+          <p className="text-[12.5px] leading-[18px] text-[#64748B]">
+            Add instructions, upload a document, or both. At least one is needed to publish; a draft can be saved without either.
+          </p>
+        </div>
 
-      <AttachmentField
-        id="asg-file"
-        label="Attachment"
-        optional
-        file={file}
-        existing={
-          assignment?.attachmentName
-            ? { name: assignment.attachmentName, sizeBytes: assignment.attachmentSizeBytes }
-            : null
-        }
-        fileIcon={FileText}
-        onFile={handleFileCandidate}
-        onRemove={() => {
-          setFileError("");
-          setFile(null);
-        }}
-        saving={saving}
-        uploadProgress={progress ?? 0}
-        error={fileError}
-        accept={ATTACHMENT_EXTENSIONS}
-        supportedText={`${ATTACHMENT_FORMATS} · Max ${formatFileSize(MAX_ATTACHMENT_BYTES)}`}
-        hint={editing && assignment!.attachmentName ? "Choosing a new file replaces the current attachment." : undefined}
-        savingLabel="Saving assignment…"
-      />
+        <FormField id="asg-desc" label="Instructions">
+          {(p) => (
+            <Textarea
+              id={p.id}
+              rows={5}
+              placeholder="Describe the assignment task or submission guidelines"
+              className="h-[104px] min-h-[96px] resize-y rounded-[6px] bg-white text-[14px] leading-5 max-sm:text-base"
+              value={description}
+              maxLength={5000}
+              disabled={saving}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          )}
+        </FormField>
+
+        <div className="flex items-center gap-3 text-[11.5px] font-semibold uppercase tracking-wider text-[#94A3B8]" aria-hidden="true">
+          <span className="h-px flex-1 bg-[#E5E7EB]" />
+          or
+          <span className="h-px flex-1 bg-[#E5E7EB]" />
+        </div>
+
+        <AttachmentField
+          id="asg-file"
+          label="Document"
+          file={file}
+          existing={
+            assignment?.attachmentName
+              ? { name: assignment.attachmentName, sizeBytes: assignment.attachmentSizeBytes }
+              : null
+          }
+          fileIcon={FileText}
+          onFile={handleFileCandidate}
+          onRemove={() => {
+            setFileError("");
+            setFile(null);
+          }}
+          saving={saving}
+          uploadProgress={progress ?? 0}
+          error={fileError}
+          accept={ATTACHMENT_EXTENSIONS}
+          supportedText={`${ATTACHMENT_FORMATS} · Max ${formatFileSize(MAX_ATTACHMENT_BYTES)}`}
+          hint={editing && assignment!.attachmentName ? "Choosing a new file replaces the current attachment." : undefined}
+          savingLabel="Saving assignment…"
+        />
+
+        {showContentError && (
+          <p role="alert" className="form-reveal flex items-start gap-1.5 text-[12.5px] font-medium leading-4 text-red-700">
+            <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Add instructions or upload a document to publish. At least one is required.
+          </p>
+        )}
+      </div>
 
       <div className="border-t border-[#F1F5F9] pt-4">
         <FormField
@@ -612,16 +747,17 @@ export function AssignmentForm({
   );
 
   const scheduleSection = (
-    <div role="group" aria-labelledby="asg-sec-schedule" className="space-y-4 border-t border-[#F1F5F9] pt-4">
+    <div role="group" aria-labelledby="asg-sec-schedule" className="space-y-4 rounded-[10px] border border-[#E5E7EB] bg-[#FAFBFC] p-4">
       <div>
-        <h3 id="asg-sec-schedule" className="text-[14px] font-semibold leading-5 text-[#0F172A]">
+        <h3 id="asg-sec-schedule" className="flex items-center gap-1.5 text-[14px] font-semibold leading-5 text-[#0F172A]">
+          <CalendarClock className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
           Schedule
         </h3>
         <p className="mt-0.5 text-[12.5px] leading-[18px] text-[#64748B]">
           Optional. Leave empty to make the assignment available immediately with no due date.
         </p>
       </div>
-      <FormField id="asg-start-date" label="Available from">
+      <FormField id="asg-start-date" label="Available from" error={startError}>
         {(p) => (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
             <DatePicker
@@ -633,7 +769,9 @@ export function AssignmentForm({
               }}
               placeholder="Select a date"
               clearable
-              max={endDate || undefined}
+              min={batchWindow.start || undefined}
+              max={[endDate, batchWindow.end].filter(Boolean).sort()[0] || undefined}
+              invalid={Boolean(startError)}
               disabled={saving}
             />
             <TimeInput
@@ -664,7 +802,8 @@ export function AssignmentForm({
               }}
               placeholder="Select a date"
               clearable
-              min={startDate || undefined}
+              min={latestDate(startDate, batchWindow.start)}
+              max={batchWindow.end || undefined}
               invalid={!datesValid}
               disabled={saving}
             />
@@ -685,19 +824,7 @@ export function AssignmentForm({
 
   const scopeCard = (
     <FormCard compact id="asg-sec-scope" title="Academic scope and schedule" className="[animation-delay:30ms]">
-      {editing ? (
-        <div className="space-y-3">
-          <p className="flex items-center gap-1.5 rounded-[6px] bg-[#F1F5F9] px-2.5 py-1.5 text-[12px] font-medium text-[#475569]">
-            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Academic scope is fixed after creation</span>
-          </p>
-          <dl className="divide-y divide-[#F1F5F9] rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3">
-            {lockedRow("Course", assignment!.courseName)}
-            {lockedRow("Institution", assignment!.institutionName)}
-            {lockedRow("Batch", [assignment!.batchName, closedBatchTag(assignment!.batchStatus)].filter(Boolean).join(" · "))}
-          </dl>
-        </div>
-      ) : scopeState === "loading" ? (
+      {scopeState === "loading" ? (
         <div className="space-y-3" role="status" aria-label="Loading academic scope">
           <Skeleton className="h-9 w-full rounded-[6px]" />
           <Skeleton className="h-9 w-full rounded-[6px]" />
@@ -705,7 +832,14 @@ export function AssignmentForm({
         </div>
       ) : (
         <>
-          {courseOptions.length === 1 ? (
+          {editing ? (
+            <div className="flex items-start gap-3">
+              <span className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">Course</span>
+              <span className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">
+                {assignment!.courseName}
+              </span>
+            </div>
+          ) : courseOptions.length === 1 ? (
             <div className="flex items-start gap-3">
               <span className="w-[84px] shrink-0 text-[13px] font-medium leading-5 text-[#64748B]">Course</span>
               <span className="min-w-0 flex-1 break-words text-[14px] font-medium leading-5 text-[#141413]">
@@ -753,6 +887,8 @@ export function AssignmentForm({
                 institutions={visibleInstitutions}
                 selected={new Set(selectedBatchIds)}
                 added={new Set(addedBatchIds)}
+                lockedIds={editing ? lockedBatchIds : undefined}
+                lockedLabel="Has submissions"
                 failures={batchFailures}
                 disabled={saving}
                 onToggleBatch={toggleBatch}

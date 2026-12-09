@@ -42,8 +42,7 @@ export function useScopeOptions(
     [batches]
   );
   const pickedInstitution = selection.institutionId ?? ALL;
-  const effectiveInstitution =
-    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === pickedInstitution) ? pickedInstitution : ALL;
+  const effectiveInstitution = institutions.some((i) => i.id === pickedInstitution) ? pickedInstitution : ALL;
 
   const inInstitution = useMemo(
     () => (effectiveInstitution ? batches.filter((b) => b.institutionId === effectiveInstitution) : batches),
