@@ -16,7 +16,6 @@ import {
   ChangePasswordForm,
   useAccountSessions,
 } from "@/components/account/AccountSecurity";
-
 import { MyHierarchy } from "@/components/account/MyHierarchy";
 
 type SettingsTab = "profile" | "hierarchy" | "sessions";
@@ -100,7 +99,7 @@ function ActionRow({
 export default function TrainerProfilePage() {
   const { user } = useAppSelector((state) => state.auth);
   const [tab, setTab] = useState<SettingsTab>("profile");
-  const { sessions, limit, loading, error, reload } = useAccountSessions();
+  const { sessions, limit, loading, error, reload } = useAccountSessions(tab === "sessions");
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
   const stacked = width < ACTION_ROW_STACK_BELOW;
 

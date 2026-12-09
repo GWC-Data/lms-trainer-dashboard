@@ -13,7 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import type { HierarchyBranch } from "@/services/api/trainerHierarchyApi";
+import type { HierarchyBranch } from "@/services/pages/profile";
 import styles from "./TeachingAssignments.module.css";
 
 interface SummaryMetric {

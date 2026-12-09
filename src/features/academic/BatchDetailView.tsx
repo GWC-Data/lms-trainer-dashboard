@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -30,14 +30,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatTime12 } from "@/components/ui/time-input";
 import { formatValue } from "@/features/detail/columns";
 import RelatedList from "@/features/detail/RelatedList";
-import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { usePageView } from "@/hooks/usePageQuery";
 import { resolveBatchStatus } from "@/lib/batchStatus";
-import { parseApiError } from "@/lib/apiErrors";
 import { assessmentHref, materialHref, traineeHref } from "@/features/detail/rowLinks";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
-import { deduplicatedGet } from "@/services/api/apiClient";
+import { BATCHES_PAGE, type BatchDetail } from "@/services/pages/batches";
 import { useAppSelector } from "@/store/hooks";
 
 const fullNameOf = (row: Row): string =>
@@ -97,12 +96,14 @@ function CompactEmptyState({
 
 export default function BatchDetailView({ id }: { id: string }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
-  const [batch, setBatch] = useState<Row | null>(null);
-  const [error, setError] = useState("");
-  const [errorStatus, setErrorStatus] = useState<number | null>(null);
-  const [tick, setTick] = useState(0);
+  const detail = usePageView<BatchDetail>(BATCHES_PAGE, { view: "detail", id });
+  const batch = detail.data;
+  const errorStatus = detail.errorStatus;
+  const error =
+    errorStatus === 400 || errorStatus === 404
+      ? "This batch was not found, or you are not assigned to it."
+      : detail.error;
 
-  const [traineeTotal, setTraineeTotal] = useState<number | null>(null);
   const [traineeSearch, setTraineeSearch] = useState("");
   const [traineeTerm, setTraineeTerm] = useState("");
 
@@ -114,42 +115,7 @@ export default function BatchDetailView({ id }: { id: string }) {
     return () => clearTimeout(timer);
   }, [traineeSearch, traineeTerm]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setBatch(null);
-    setError("");
-    setErrorStatus(null);
-    setTraineeTotal(null);
-    deduplicatedGet<Envelope<Row>>(`/batches/${encodeURIComponent(id)}`)
-      .then((env) => {
-        if (!cancelled) setBatch(env.data);
-      })
-      .catch((cause) => {
-        if (!cancelled) {
-          const parsed = parseApiError(cause, "Unable to load this batch.");
-          setErrorStatus(parsed.status);
-          setError(
-            parsed.status === 400 || parsed.status === 404
-              ? "This batch was not found, or you are not assigned to it."
-              : parsed.message
-          );
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [id, tick]);
-
   usePublishCrumbTitle(id, batch ? String(batch.name ?? "") : undefined);
-
-  const handleTraineeTotal = useCallback(
-    (total: number) => {
-      if (!traineeTerm) {
-        setTraineeTotal((prev) => (prev === total ? prev : total));
-      }
-    },
-    [traineeTerm]
-  );
 
   const traineeColumns: Column[] = useMemo(
     () => [
@@ -236,7 +202,7 @@ export default function BatchDetailView({ id }: { id: string }) {
         minWidth: 94,
         flex: 1.3,
         cell: (row) => {
-          const parsed = formatPercentValue(row.progressPct ?? row.overallProgressPct);
+          const parsed = formatPercentValue(row.progressPct);
           if (!parsed) return <span className="text-[13px] font-normal text-[#64748B]">—</span>;
           return (
             <span className="text-[13px] font-medium text-[#142B49] tabular-nums">
@@ -277,14 +243,9 @@ export default function BatchDetailView({ id }: { id: string }) {
         header: "Session",
         minWidth: 220,
         flex: 1.8,
-        tooltipValue: (row) => {
-          const topic = String(row.topic || "Class session");
-          const notes = row.notes ? String(row.notes) : "";
-          return notes ? `${topic} — ${notes}` : topic;
-        },
+        tooltipValue: (row) => String(row.topic || "Class session"),
         cell: (row) => {
           const topic = String(row.topic || "Class session");
-          const notes = row.notes ? String(row.notes) : "";
           return (
             <div className="flex w-full min-w-0 items-center gap-2.5">
               <span
@@ -297,11 +258,6 @@ export default function BatchDetailView({ id }: { id: string }) {
                 <p className="truncate text-[13px] font-medium leading-[18px] text-[#142B49]">
                   {topic}
                 </p>
-                {notes && (
-                  <p className="mt-0.5 truncate text-[12px] font-normal leading-4 text-[#64748B]">
-                    {notes}
-                  </p>
-                )}
               </div>
             </div>
           );
@@ -643,7 +599,7 @@ export default function BatchDetailView({ id }: { id: string }) {
         >
           <p className="text-[13px] text-destructive">{error}</p>
           {errorStatus !== 400 && errorStatus !== 404 && (
-            <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>
+            <Button variant="outline" size="sm" onClick={() => detail.reload()}>
               Try again
             </Button>
           )}
@@ -693,10 +649,7 @@ export default function BatchDetailView({ id }: { id: string }) {
   const startDate = formatDateOnly(batch.startDate) || "—";
   const endDate = formatDateOnly(batch.endDate) || "—";
 
-  const enrolledCount =
-    batch.enrolledCount != null && Number.isFinite(Number(batch.enrolledCount))
-      ? Number(batch.enrolledCount)
-      : traineeTotal;
+  const enrolledCount = batch.enrolledCount;
 
   const canCreateAttendance = permissions.includes("attendance:create");
 
@@ -709,14 +662,13 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Trainees"
-          path={`/batches/${encodeURIComponent(id)}/trainees`}
-          params={{ search: traineeTerm || undefined }}
+          path={BATCHES_PAGE}
+          params={{ view: "trainees", id, search: traineeTerm || undefined }}
           columns={traineeColumns}
           rowHref={(row) => (row.traineeId ? traineeHref(row) : undefined)}
           rowHeight={52}
           containerClassName="border-0 rounded-none"
           footerClassName="min-h-[42px] px-4 py-2"
-          onTotalRecordsChange={handleTraineeTotal}
           toolbar={
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="w-full sm:w-[300px]">
@@ -777,8 +729,8 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Sessions"
-          path="/attendance/sessions"
-          params={{ batchId: id }}
+          path={BATCHES_PAGE}
+          params={{ view: "sessions", id }}
           columns={sessionColumns}
           rowHeight={52}
           containerClassName="border-0 rounded-none"
@@ -840,8 +792,8 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Attendance"
-          path="/attendance/records"
-          params={{ batchId: id }}
+          path={BATCHES_PAGE}
+          params={{ view: "attendance", id }}
           columns={attendanceColumns}
           rowHeight={46}
           containerClassName="border-0 rounded-none"
@@ -866,8 +818,8 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Assessments"
-          path="/assessments"
-          params={{ batchId: id }}
+          path={BATCHES_PAGE}
+          params={{ view: "assessments", id }}
           columns={assessmentColumns}
           rowHref={assessmentHref}
           rowHeight={46}
@@ -893,8 +845,8 @@ export default function BatchDetailView({ id }: { id: string }) {
       content: (
         <RelatedList
           label="Materials"
-          path="/materials"
-          params={{ batchId: id }}
+          path={BATCHES_PAGE}
+          params={{ view: "materials", id }}
           columns={materialColumns}
           rowHref={materialHref}
           rowHeight={52}

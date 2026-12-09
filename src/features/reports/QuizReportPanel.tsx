@@ -1,47 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CheckCircle2,
-  ClipboardList,
-  Clock,
-  Eye,
-  FileCheck2,
-  RefreshCw,
-  SearchX,
-  Users,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { useMemo } from "react";
+import { CheckCircle2, ClipboardList, Clock, FileCheck2, SearchX, Users } from "lucide-react";
 import { DropdownSelect } from "@/components/ui/Select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { formatPercent } from "@/features/detail/columns";
-import { downloadAuthenticatedFile } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import {
-  getQuizReport,
   quizExportPath,
-  type QuizReport,
   type QuizReportCell,
   type QuizReportRow,
+  type QuizReportSummary,
   type QuizState,
-} from "@/services/api/batchReportsApi";
+} from "@/services/pages/reports";
 import {
   AcademicScopeFields,
   DownloadReportButton,
   ReportFilterCard,
   ReportFilterField,
-  useAcademicBatchScope,
+  ReportTableToolbar,
+  RetryBatchesNote,
+  useReportDownload,
+  useReportPage,
 } from "./ReportFilterLayout";
 import { ReportKpiStrip, type ReportKpiItem } from "./ReportKpiStrip";
-import { readJson, shouldRestoreReports, writeJson } from "./reportsState";
-
-const PANEL_STATE_KEY = "trainer.reports.quizPanel";
 
 const STATE_LABEL: Record<QuizState, string> = {
   NOT_ATTEMPTED: "Not attempted",
@@ -83,208 +65,60 @@ const marksText = (cell: QuizReportCell) =>
     ? `${cell.obtainedMarks} / ${cell.totalMarks ?? 0}`
     : "—";
 
-export function QuizReportPanel({
-  batches,
-  batchesLoaded,
-  batchesError = "",
-  onRetryBatches,
-  refreshKey,
-}: {
-  batches: Row[];
-  batchesLoaded: boolean;
-  batchesError?: string;
-  onRetryBatches?: () => void;
-  refreshKey: number;
-}) {
-  const [institutionId, setInstitutionId] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [quizId, setQuizId] = useState("");
-  const [status, setStatus] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [term, setTerm] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  const [tick, setTick] = useState(0);
-  const [restored, setRestored] = useState(false);
-
-  useEffect(() => {
-    if (shouldRestoreReports()) {
-      const saved = readJson<{
-        institutionId?: string;
-        courseId?: string;
-        batchId?: string;
-        quizId?: string;
-        status?: string;
-        search?: string;
-      }>(PANEL_STATE_KEY);
-      if (saved) {
-        setInstitutionId(saved.institutionId ?? "");
-        setCourseId(saved.courseId ?? "");
-        setBatchId(saved.batchId ?? "");
-        setQuizId(saved.quizId ?? "");
-        setStatus(saved.status ?? "");
-        setSearchInput(saved.search ?? "");
-        setTerm((saved.search ?? "").trim());
-      }
-    }
-    setRestored(true);
-  }, []);
-
-  useEffect(() => {
-    if (!restored) return;
-    writeJson(PANEL_STATE_KEY, {
-      institutionId,
-      courseId,
-      batchId,
-      quizId,
-      status,
-      search: searchInput,
-    });
-  }, [restored, institutionId, courseId, batchId, quizId, status, searchInput]);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => setTerm(searchInput.trim()), 400);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  const filterNonCancelled = useCallback(
-    (b: { status: string }) => !isBatchCancelled(b),
-    []
-  );
-  const scope = useAcademicBatchScope({
-    batches,
-    filterBatch: filterNonCancelled,
-    institutionId,
-    courseId,
-    batchId,
+export function QuizReportPanel() {
+  const report = useReportPage<QuizReportRow, QuizReportSummary>("quizzes", {
+    prefix: "quiz.",
+    filterKeys: ["quizId", "status"],
+    resetKeys: ["quizId"],
   });
+  const { query, summary: data, batchEff, institutionEff, courseEff } = report;
+  const quizzes = useMemo(() => data?.quizzes ?? [], [data]);
+  const quizPick = query.filters.quizId ?? "";
+  const quizEff = quizzes.some((q) => q.id === quizPick) ? quizPick : "";
+  const selectedQuiz = quizzes.find((q) => q.id === data?.selectedQuizId);
+  const single = Boolean(selectedQuiz);
+  const loading = Boolean(batchEff) && report.loading;
+  const download = useReportDownload("Quiz report");
+  const canDownload = Boolean(batchEff && institutionEff && courseEff && data && quizzes.length > 0);
 
-  const { eligible, institutions, institutionEff, courses, courseEff, scopedBatches, batchEff } =
-    scope;
-
-  const [state, setState] = useState<{
-    key: string;
-    data: QuizReport | null;
-    quizzes: QuizReport["quizzes"];
-    error: string;
-    loading: boolean;
-    batchId: string;
-  }>({ key: "", data: null, quizzes: [], error: "", loading: false, batchId: "" });
-
-  const quizEff =
-    state.batchId === batchEff && state.quizzes.some((q) => q.id === quizId) ? quizId : "";
-  const requestQuiz = state.batchId === batchEff ? quizEff : "";
-
-  const resetKey = `${batchEff}|${requestQuiz}|${status}|${term}|${size}`;
-  useEffect(() => setPage(1), [resetKey]);
-
-  useEffect(() => {
-    if (!batchEff) return;
-    const controller = new AbortController();
-    setState((s) => ({
-      ...s,
-      loading: true,
-      error: "",
-      ...(s.batchId === batchEff ? {} : { data: null, quizzes: [], batchId: batchEff }),
-    }));
-    getQuizReport(
-      batchEff,
-      { quizId: requestQuiz, status, search: term, page, limit: size },
-      controller.signal
-    )
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setState({
-          key: resetKey,
-          data,
-          quizzes: data.quizzes,
-          error: "",
-          loading: false,
-          batchId: batchEff,
-        });
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        setState((s) => ({
-          ...s,
-          data: null,
-          error: apiErrorMessage(cause, "The quiz report could not be loaded."),
-          loading: false,
-        }));
-      });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchEff, requestQuiz, status, term, page, size, tick, refreshKey]);
-
-  const data = state.batchId === batchEff ? state.data : null;
-  const loading = Boolean(batchEff) && state.loading;
-  const single = Boolean(data?.selectedQuiz);
-
-  const [downloading, setDownloading] = useState(false);
-  const lock = useRef(false);
-  const canDownload = Boolean(
-    batchEff && institutionEff && courseEff && data && state.quizzes.length > 0
-  );
-  const download = useCallback(async () => {
-    if (!canDownload || lock.current) return;
-    lock.current = true;
-    setDownloading(true);
-    try {
-      await downloadAuthenticatedFile(
-        quizExportPath(batchEff, quizEff || undefined),
-        "Quiz_Report.xlsx"
-      );
-      toast.success("Quiz report downloaded");
-    } catch (cause) {
-      toast.error("The quiz report could not be generated", {
-        description: apiErrorMessage(cause),
-      });
-    } finally {
-      lock.current = false;
-      setDownloading(false);
-    }
-  }, [canDownload, batchEff, quizEff]);
-
-  const summary = data?.summary;
-  const kpis: ReportKpiItem[] = summary
+  const kpis: ReportKpiItem[] = data
     ? single
       ? [
-          { label: "Eligible trainees", value: summary.total, icon: Users, iconClass: "text-[#DE896A]" },
-          { label: "Completed quizzes", value: summary.completed, icon: CheckCircle2, iconClass: "text-[#10B981]" },
+          { label: "Eligible trainees", value: data.total, icon: Users, iconClass: "text-[#DE896A]" },
+          { label: "Completed quizzes", value: data.completed, icon: CheckCircle2, iconClass: "text-[#10B981]" },
           {
             label: "In progress / pending",
-            value: summary.inProgress + summary.pendingEvaluation,
+            value: data.inProgress + data.pendingEvaluation,
             icon: Clock,
             iconClass: "text-[#F59E0B]",
           },
-          { label: "Not attempted", value: summary.notAttempted, icon: ClipboardList, iconClass: "text-[#64748B]" },
+          { label: "Not attempted", value: data.notAttempted, icon: ClipboardList, iconClass: "text-[#64748B]" },
         ]
       : [
           {
             label: "Trainee-quiz assignments",
-            value: summary.total,
+            value: data.total,
             icon: Users,
             iconClass: "text-[#DE896A]",
           },
           {
             label: "Completed quizzes",
-            value: summary.completed,
+            value: data.completed,
             icon: CheckCircle2,
             iconClass: "text-[#10B981]",
           },
           {
             label: "In progress / pending",
-            value: summary.inProgress + summary.pendingEvaluation,
+            value: data.inProgress + data.pendingEvaluation,
             icon: Clock,
             iconClass: "text-[#F59E0B]",
           },
-          { label: "Not attempted", value: summary.notAttempted, icon: ClipboardList, iconClass: "text-[#64748B]" },
+          { label: "Not attempted", value: data.notAttempted, icon: ClipboardList, iconClass: "text-[#64748B]" },
         ]
     : [];
 
   const columns: Column<QuizReportRow>[] = useMemo(() => {
-    const fill = !data?.selectedQuiz && (data?.quizzes ?? []).length === 0;
+    const fill = !selectedQuiz && quizzes.length === 0;
     const pinnedReg: Column<QuizReportRow> = {
       key: "registrationNumber",
       header: "Reg. no.",
@@ -306,7 +140,7 @@ export function QuizReportPanel({
       ),
     };
 
-    const selected = data?.selectedQuiz;
+    const selected = selectedQuiz;
     if (selected) {
       const cell = (r: QuizReportRow) => r.cells[0];
       return [
@@ -333,7 +167,7 @@ export function QuizReportPanel({
           maxWidth: 96,
           flex: 0.45,
           cell: (r) => (
-            <span className="text-[13px] tabular-nums text-[#142B49]">{cell(r).attempts}</span>
+            <span className="text-[13px] tabular-nums text-[#142B49]">{cell(r).attempts ?? 0}</span>
           ),
         },
         {
@@ -358,7 +192,7 @@ export function QuizReportPanel({
           flex: 0.5,
           cell: (r) => (
             <span className="text-[13px] tabular-nums text-[#142B49]">
-              {cell(r).percentage === null ? "—" : formatPercent(cell(r).percentage) || "—"}
+              {cell(r).percentage == null ? "—" : formatPercent(cell(r).percentage) || "—"}
             </span>
           ),
         },
@@ -412,7 +246,7 @@ export function QuizReportPanel({
       ];
     }
 
-    const quizColumns: Column<QuizReportRow>[] = (data?.quizzes ?? []).map((q, index) => ({
+    const quizColumns: Column<QuizReportRow>[] = quizzes.map((q, index) => ({
       key: `quiz-${q.id}`,
       header: `${q.title} (${q.totalMarks})`,
       align: "center",
@@ -476,15 +310,15 @@ export function QuizReportPanel({
         ),
       },
     ];
-  }, [data]);
+  }, [quizzes, selectedQuiz]);
 
-  const hasFilters = Boolean(term || status);
-  const noQuizzes = Boolean(data) && state.quizzes.length === 0;
-  const empty = batchesError
-    ? { title: "Batches could not be loaded", hint: batchesError }
-    : !batchesLoaded
+  const hasFilters = report.hasFilters;
+  const noQuizzes = Boolean(data) && quizzes.length === 0;
+  const empty = report.batchesError
+    ? { title: "Batches could not be loaded", hint: report.batchesError }
+    : !report.batchesLoaded
     ? { title: "Loading batches...", hint: "Fetching your assigned batches." }
-    : eligible.length === 0
+    : report.eligible.length === 0
     ? { title: "No eligible batches", hint: "Quiz reports appear once you are assigned to an active, planned, or completed batch." }
     : noQuizzes
     ? {
@@ -502,60 +336,17 @@ export function QuizReportPanel({
       };
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 flex-1 sm:max-w-[320px]">
-        <label htmlFor="quiz-report-search" className="sr-only">
-          Search trainee or registration no.
-        </label>
-        <Input
-          id="quiz-report-search"
-          type="search"
-          placeholder="Search trainee or registration no."
-          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-          disabled={!batchEff}
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-        />
-      </div>
-      <div className="flex items-center gap-2">
-        {hasFilters && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-            onClick={() => {
-              setSearchInput("");
-              setTerm("");
-              setStatus("");
-            }}
-          >
-            Clear filters
-          </Button>
-        )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
-              onClick={() => setTick((n) => n + 1)}
-              disabled={!batchEff || loading}
-              aria-label="Refresh quiz report"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${
-                  loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]"
-                }`}
-                aria-hidden="true"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh quiz report</TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
+    <ReportTableToolbar
+      id="quiz-report-search"
+      placeholder="Search trainee or registration no."
+      search={query.searchInput}
+      onSearch={query.setSearchInput}
+      disabled={!batchEff}
+      loading={loading}
+      onRefresh={report.retry}
+      caption="quiz report"
+      onClear={hasFilters ? report.clearFilters : undefined}
+    />
   );
 
   return (
@@ -568,44 +359,13 @@ export function QuizReportPanel({
             : "Counts reflect trainee-quiz pairs across the batch."
         }
         tooltip="Each trainee is counted once per eligible quiz. Search and submission status narrow the table only; the Excel export always contains the full batch roster."
-        actionNote={
-          batchesError && onRetryBatches ? (
-            <button
-              type="button"
-              className="font-medium text-[#8C4438] underline"
-              onClick={onRetryBatches}
-            >
-              Retry loading batches
-            </button>
-          ) : undefined
-        }
+        actionNote={<RetryBatchesNote report={report} />}
       >
         <div className="flex flex-1 flex-wrap items-end gap-3">
           <AcademicScopeFields
+            report={report}
             idPrefix="quiz"
-            batchesLoaded={batchesLoaded}
-            emptyInstitutionPlaceholder={scope.allBatches.length === 0 ? "No batches assigned" : "No eligible batches"}
-            institutionValue={institutionEff}
-            institutions={institutions}
-            onInstitutionChange={(val) => {
-              setInstitutionId(val);
-              setCourseId("");
-              setBatchId("");
-              setQuizId("");
-            }}
-            courseValue={courseEff}
-            courses={courses}
-            onCourseChange={(val) => {
-              setCourseId(val);
-              setBatchId("");
-              setQuizId("");
-            }}
-            batchValue={batchEff}
-            batches={scopedBatches}
-            onBatchChange={(val) => {
-              setBatchId(val);
-              setQuizId("");
-            }}
+            emptyInstitutionPlaceholder={report.allBatches.length === 0 ? "No batches assigned" : "No eligible batches"}
           />
 
           <ReportFilterField
@@ -616,13 +376,13 @@ export function QuizReportPanel({
             <DropdownSelect
               id="quiz-quiz"
               className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-              disabled={!batchEff || state.quizzes.length === 0}
+              disabled={!batchEff || quizzes.length === 0}
               value={quizEff}
-              onValueChange={setQuizId}
+              onValueChange={(val) => query.setFilter("quizId", val)}
               placeholder="All quizzes"
               options={[
                 { value: "", label: "All quizzes" },
-                ...state.quizzes.map((q) => ({
+                ...quizzes.map((q) => ({
                   value: q.id,
                   label: q.title,
                   description: `${q.totalMarks} marks`,
@@ -640,17 +400,17 @@ export function QuizReportPanel({
               id="quiz-status"
               className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff}
-              value={status}
-              onValueChange={setStatus}
+              value={report.status}
+              onValueChange={report.setStatus}
               placeholder="All statuses"
               options={STATUS_OPTIONS}
             />
           </ReportFilterField>
 
           <DownloadReportButton
-            busy={downloading}
+            busy={download.busy}
             disabled={!canDownload}
-            onClick={download}
+            onClick={() => download.run(quizExportPath(batchEff, quizEff || undefined), "Quiz_Report.xlsx")}
           />
         </div>
       </ReportFilterCard>
@@ -663,22 +423,22 @@ export function QuizReportPanel({
       <DataTable<QuizReportRow>
         caption="Quiz report"
         columns={columns}
-        rows={batchEff && data ? data.rows : []}
+        rows={batchEff ? report.rows : []}
         rowKey={(r) => r.traineeId}
         rowHeight={46}
         toolbar={toolbar}
         loading={loading && !data}
-        error={state.error}
-        onRetry={() => setTick((n) => n + 1)}
+        error={report.error}
+        onRetry={report.retry}
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={hasFilters ? SearchX : FileCheck2}
-        page={data?.pagination.page ?? 1}
-        totalPages={data?.pagination.totalPages ?? 1}
-        totalRecords={data?.pagination.totalRecords ?? 0}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         containerClassName={gridContainerClass}
       />
     </div>

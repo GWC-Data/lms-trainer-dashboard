@@ -21,7 +21,12 @@ export const toBatchRefs = (value: unknown): BatchRef[] =>
     ? value
         .map((entry) => entry as Row)
         .filter((entry) => entry && entry.batchId)
-        .map((entry) => ({ batchId: String(entry.batchId), batchName: String(entry.batchName ?? "Batch") }))
+        .map((entry) => ({
+          batchId: String(entry.batchId),
+          batchName: String(entry.batchName ?? "Batch"),
+          institutionId: entry.institutionId ? String(entry.institutionId) : undefined,
+          institutionName: entry.institutionName ? String(entry.institutionName) : undefined,
+        }))
     : [];
 
 export type ModuleBadgeKind = "admin" | "customised" | "trainer";

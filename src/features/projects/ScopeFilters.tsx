@@ -2,9 +2,9 @@
 
 import { MapPin } from "lucide-react";
 import { DropdownSelect } from "@/components/ui/Select";
-import { ALL, type useBatchScope } from "./useBatchScope";
+import { ALL, type BatchScope } from "./useBatchScope";
 
-export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope> }) {
+export function ScopeFilters({ scope }: { scope: BatchScope }) {
   const { institutions, courses, scopedBatches, effectiveInstitution, effectiveCourse, effectiveBatch, state } = scope;
   return (
     <>

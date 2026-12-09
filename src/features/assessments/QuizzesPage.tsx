@@ -8,8 +8,21 @@ import { Button } from "@/components/ui/Button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppSelector } from "@/store/hooks";
 import { useUrlParams } from "@/lib/useUrlParams";
-import AssessmentsPage from "./AssessmentsPage";
+import QuizListPanel from "./QuizListPanel";
 import { QuizSubmissionsPanel } from "./QuizSubmissionsPanel";
+
+const RESET = {
+  institutionId: undefined,
+  courseId: undefined,
+  batchId: undefined,
+  quizId: undefined,
+  status: undefined,
+  search: undefined,
+  page: undefined,
+  limit: undefined,
+  sortBy: undefined,
+  sortOrder: undefined,
+};
 
 export default function QuizzesPage() {
   return (
@@ -43,13 +56,7 @@ function QuizzesTabs() {
       />
       <Tabs
         value={tab}
-        onValueChange={(next) =>
-          url.set(
-            next === "submissions"
-              ? { tab: "submissions" }
-              : { tab: undefined, institutionId: undefined, courseId: undefined, batchId: undefined, quizId: undefined, status: undefined, q: undefined }
-          )
-        }
+        onValueChange={(next) => url.set({ ...RESET, tab: next === "submissions" ? "submissions" : undefined })}
         className="space-y-4"
       >
         <TabsList aria-label="Quizzes views">
@@ -57,7 +64,7 @@ function QuizzesTabs() {
           <TabsTrigger value="submissions">Submissions</TabsTrigger>
         </TabsList>
         <TabsContent value="quizzes" className="mt-0">
-          <AssessmentsPage kind="QUIZ" embedded />
+          <QuizListPanel />
         </TabsContent>
         <TabsContent value="submissions" className="mt-0">
           <QuizSubmissionsPanel />

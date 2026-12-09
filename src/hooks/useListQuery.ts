@@ -22,7 +22,7 @@ export function useListQuery(path: string, params: Record<string, string | numbe
   const key = JSON.stringify(params);
   const latest = useRef(0);
 
-  useEffect(() => onDataChanged(() => setTick((value) => value + 1), path), [path]);
+  useEffect(() => onDataChanged(() => setTick((value) => value + 1), path.startsWith("/trainer/pages/") ? undefined : path), [path]);
 
   useEffect(() => {
     if (!enabled) { setState((prev) => ({ ...prev, rows: [], loading: true, error: "" })); return; }

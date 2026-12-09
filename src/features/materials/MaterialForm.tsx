@@ -22,7 +22,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AttachmentField, FileInfoRow } from "@/components/forms/AttachmentField";
+import { AttachmentField } from "@/components/forms/AttachmentField";
 import { FormCard } from "@/components/forms/FormCard";
 import { FormField } from "@/components/forms/FormField";
 import { Button } from "@/components/ui/Button";
@@ -32,11 +32,12 @@ import type { DropdownOption } from "@/components/ui/Select";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
+import { mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { fetchLookups, useLookups, type ModuleOption } from "@/hooks/useLookups";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
 import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
@@ -190,46 +191,26 @@ export default function MaterialForm({
   const abortControllerRef = useRef<AbortController | null>(null);
   const institutionPresetRef = useRef(false);
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(true);
-  const [optionsError, setOptionsError] = useState("");
-  const [optionsTick, setOptionsTick] = useState(0);
+  const editBatchKey = String(row?.batchId ?? "");
+  const lookupCourseId = lockedContext?.courseId ?? (editing ? initial.courseId : "");
+  const withEditModules = editing && canReadModules && Boolean(lookupCourseId);
+  const lookups = useLookups(withEditModules ? ["batches", "modules"] : ["batches"], {
+    courseId: lookupCourseId || undefined,
+    batchId: withEditModules && editBatchKey ? editBatchKey : undefined,
+  });
+  const loadingOptions = lookups.loading;
+  const optionsError = lookups.error;
+  const lockedBatchId = lockedContext?.batchId;
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingOptions(true);
-    setOptionsError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (cancelled) return;
-        const usable = rows.filter(isBatchEligibleForNewContent);
-        const forCourse = lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable;
-        const lockedBatchId = lockedContext?.batchId;
-        setBatches(lockedBatchId ? forCourse.filter((b) => String(b.id) === lockedBatchId) : forCourse);
-        const lockedBatch = lockedBatchId ? forCourse.find((b) => String(b.id) === lockedBatchId) : undefined;
-        if (lockedBatch) {
-          setSelectedIds([String(lockedBatch.id)]);
-          if (lockedBatch.institutionId) setSelectedInstitutionIds([String(lockedBatch.institutionId)]);
-        }
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setOptionsError(parseApiError(cause, "Unable to load your assigned batches.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOptions(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [editing, lockedContext?.courseId, lockedContext?.batchId, optionsTick]);
+  const batches = useMemo(() => {
+    const usable = lookups.batches.filter(isBatchEligibleForNewContent);
+    return lockedBatchId ? usable.filter((b) => b.id === lockedBatchId) : usable;
+  }, [lookups.batches, lockedBatchId]);
 
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const batch of batches) {
-      const id = String(batch.courseId ?? "");
-      if (id) map.set(id, String(batch.courseName ?? "Course"));
+      if (batch.courseId) map.set(batch.courseId, batch.courseName || "Course");
     }
     return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [batches]);
@@ -245,22 +226,19 @@ export default function MaterialForm({
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
     for (const b of batches) {
-      if (String(b.courseId ?? "") !== activeCourseId) continue;
-      const instId = String(b.institutionId ?? "");
-      const batchId = String(b.id ?? "");
-      if (!instId || !batchId) continue;
-      if (editing && batchId === String(row?.batchId ?? "")) continue;
-      let group = map.get(instId);
+      if (b.courseId !== activeCourseId || !b.institutionId || !b.id) continue;
+      if (editing && b.id === editBatchKey) continue;
+      let group = map.get(b.institutionId);
       if (!group) {
-        group = { id: instId, name: String(b.institutionName ?? "Institution"), batches: [] };
-        map.set(instId, group);
+        group = { id: b.institutionId, name: b.institutionName || "Institution", batches: [] };
+        map.set(b.institutionId, group);
       }
-      group.batches.push({ id: batchId, name: String(b.name ?? "Batch"), code: b.code ? String(b.code) : undefined });
+      group.batches.push({ id: b.id, name: b.name || "Batch", code: b.code || undefined });
     }
     const groups = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
     for (const g of groups) g.batches.sort((a, b) => a.name.localeCompare(b.name));
     return groups;
-  }, [batches, activeCourseId, editing, row?.batchId]);
+  }, [batches, activeCourseId, editing, editBatchKey]);
 
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -268,6 +246,13 @@ export default function MaterialForm({
   const [failures, setFailures] = useState<Record<string, string>>({});
   const [sharedModuleId, setSharedModuleId] = useState("");
   const [batchModuleIds, setBatchModuleIds] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const locked = lockedBatchId ? batches.find((b) => b.id === lockedBatchId) : undefined;
+    if (!locked) return;
+    setSelectedIds([locked.id]);
+    setSelectedInstitutionIds([locked.institutionId]);
+  }, [batches, lockedBatchId]);
 
   useEffect(() => {
     if (editing || institutionPresetRef.current || !institutionId || courseInstitutions.length <= 1) return;
@@ -304,24 +289,21 @@ export default function MaterialForm({
     setSelectedIds((prev) => (prev.length > 0 || added.includes(only) ? prev : [only]));
   }, [editing, courseInstitutions, added]);
 
-  const [modulesByBatch, setModulesByBatch] = useState<Record<string, Row[]>>({});
-  const [loadingModules, setLoadingModules] = useState(false);
-  const editBatchKey = String(row?.batchId ?? "");
+  const [modulesByBatch, setModulesByBatch] = useState<Record<string, ModuleOption[]>>({});
+  const [loadingTargetModules, setLoadingTargetModules] = useState(false);
   const targetKey = targetIds.join(",");
+  const locked = Boolean(lockedContext);
   useEffect(() => {
-    const keys = editing ? [editBatchKey] : targetKey ? targetKey.split(",") : [];
-    if (!canReadModules || !activeCourseId || lockedContext || keys.length === 0) {
+    const keys = targetKey ? targetKey.split(",") : [];
+    if (editing || locked || !canReadModules || !activeCourseId || keys.length === 0) {
       setModulesByBatch({});
-      setLoadingModules(false);
+      setLoadingTargetModules(false);
       return;
     }
     let cancelled = false;
-    setLoadingModules(true);
+    setLoadingTargetModules(true);
     Promise.all(
-      keys.map(async (key) => {
-        const list = await listAll(`/courses/${encodeURIComponent(activeCourseId)}/modules`, key ? { batchId: key } : {});
-        return [key, list] as const;
-      })
+      keys.map(async (key) => [key, (await fetchLookups(["modules"], { courseId: activeCourseId, batchId: key })).modules] as const)
     )
       .then((entries) => {
         if (!cancelled) setModulesByBatch(Object.fromEntries(entries));
@@ -330,30 +312,30 @@ export default function MaterialForm({
         if (!cancelled) setModulesByBatch({});
       })
       .finally(() => {
-        if (!cancelled) setLoadingModules(false);
+        if (!cancelled) setLoadingTargetModules(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [canReadModules, activeCourseId, lockedContext, editing, editBatchKey, targetKey]);
+  }, [editing, locked, canReadModules, activeCourseId, targetKey]);
 
-  const modules = modulesByBatch[editBatchKey] ?? [];
-  const moduleLabel = (m: Row) => `${String(m.sequence)}. ${String(m.title)}`;
-  const specificModules = (batchId: string) =>
-    (modulesByBatch[batchId] ?? []).filter((m) => String(m.batchId ?? "") === batchId);
+  const modules = withEditModules ? lookups.modules : [];
+  const loadingModules = editing ? lookups.loading : loadingTargetModules;
+  const moduleLabel = (m: ModuleOption) => `${m.sequence}. ${m.title}`;
+  const specificModules = (batchId: string) => (modulesByBatch[batchId] ?? []).filter((m) => m.batchId === batchId);
 
   const sharedModules = useMemo(() => {
-    const lists = targetIds.map((id) => modulesByBatch[id]).filter((l): l is Row[] => Array.isArray(l));
+    const lists = targetIds.map((id) => modulesByBatch[id]).filter((l): l is ModuleOption[] => Array.isArray(l));
     if (lists.length === 0) return [];
-    return lists[0].filter((m) => !m.batchId && lists.every((l) => l.some((x) => String(x.id) === String(m.id))));
+    return lists[0].filter((m) => !m.batchId && lists.every((l) => l.some((x) => x.id === m.id)));
   }, [targetIds, modulesByBatch]);
-  const sharedChoice = sharedModules.some((m) => String(m.id) === sharedModuleId) ? sharedModuleId : "";
+  const sharedChoice = sharedModules.some((m) => m.id === sharedModuleId) ? sharedModuleId : "";
 
   const moduleFor = (batchId: string): string => {
     if (lockedContext) return lockedContext.courseModuleId;
     if (!canReadModules) return "";
     const own = batchModuleIds[batchId];
-    if (own && specificModules(batchId).some((m) => String(m.id) === own)) return own;
+    if (own && specificModules(batchId).some((m) => m.id === own)) return own;
     return sharedChoice;
   };
 
@@ -646,7 +628,7 @@ export default function MaterialForm({
 
       setFailures({});
       const targets = targetIds.map((id) => ({ batchId: id, courseModuleId: moduleFor(id) }));
-      const institutionOf = (id: string) => String(batches.find((b) => String(b.id) === id)?.institutionId ?? "");
+      const institutionOf = (id: string) => batches.find((b) => b.id === id)?.institutionId ?? "";
 
       if (targets.length > 1) {
         const formData = new FormData();
@@ -970,11 +952,11 @@ export default function MaterialForm({
       {(p) => {
         const sharedEdit = modules
           .filter((m) => !m.batchId)
-          .map((m): DropdownOption => ({ value: String(m.id), label: moduleLabel(m), group: "Shared curriculum" }));
+          .map((m): DropdownOption => ({ value: m.id, label: moduleLabel(m), group: "Shared curriculum" }));
         const batchEdit = modules
           .filter((m) => Boolean(m.batchId))
           .map((m): DropdownOption => ({
-            value: String(m.id),
+            value: m.id,
             label: moduleLabel(m),
             group: row?.batchName ? `${String(row.batchName)} modules` : "Batch-specific modules",
           }));
@@ -996,7 +978,7 @@ export default function MaterialForm({
   ) : null;
 
   const selectedModuleIsBatchOnly = Boolean(
-    values.courseModuleId && modules.some((m) => String(m.id) === values.courseModuleId && m.batchId)
+    values.courseModuleId && modules.some((m) => m.id === values.courseModuleId && m.batchId)
   );
 
   const scopePanels =
@@ -1162,12 +1144,12 @@ export default function MaterialForm({
             const onlyBatchName =
               courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === onlyBatchId)?.name ?? "Batch";
             const singleShared: DropdownOption[] = sharedModules.map((m) => ({
-              value: String(m.id),
+              value: m.id,
               label: moduleLabel(m),
               group: "Shared curriculum",
             }));
             const singleOwn: DropdownOption[] = specificModules(onlyBatchId).map((m) => ({
-              value: String(m.id),
+              value: m.id,
               label: moduleLabel(m),
               group: `${onlyBatchName} modules`,
             }));
@@ -1182,7 +1164,7 @@ export default function MaterialForm({
                     if (!val) {
                       setSharedModuleId("");
                       setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: "" }));
-                    } else if (specificModules(onlyBatchId).some((m) => String(m.id) === val)) {
+                    } else if (specificModules(onlyBatchId).some((m) => m.id === val)) {
                       setSharedModuleId("");
                       setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: val }));
                     } else {
@@ -1203,11 +1185,11 @@ export default function MaterialForm({
           <ModuleChoice
             loading={loadingModules}
             disabled={saving}
-            sharedOptions={sharedModules.map((m) => ({ value: String(m.id), label: moduleLabel(m) }))}
+            sharedOptions={sharedModules.map((m) => ({ value: m.id, label: moduleLabel(m) }))}
             sharedValue={sharedChoice}
             onShared={(v) => setSharedModuleId(v)}
             batchRows={targetIds.flatMap((id) => {
-              const options = specificModules(id).map((m) => ({ value: String(m.id), label: moduleLabel(m) }));
+              const options = specificModules(id).map((m) => ({ value: m.id, label: moduleLabel(m) }));
               if (options.length === 0) return [];
               const batchName = courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === id)?.name ?? "Batch";
               return [{ batchId: id, batchName, options, value: batchModuleIds[id] ?? "" }];
@@ -1243,7 +1225,7 @@ export default function MaterialForm({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{optionsError}</span>
             </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOptionsTick((n) => n + 1)} className="shrink-0 gap-1">
+            <Button type="button" variant="outline" size="sm" onClick={lookups.reload} className="shrink-0 gap-1">
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Try again
             </Button>

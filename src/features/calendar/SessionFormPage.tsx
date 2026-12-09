@@ -12,25 +12,15 @@ import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
-import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { parseApiError } from "@/lib/apiErrors";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { useElementWidth } from "@/hooks/useElementWidth";
-import { emitDataChanged } from "@/lib/dataEvents";
+import { useLookups } from "@/hooks/useLookups";
+import { usePageView } from "@/hooks/usePageQuery";
 import { cn } from "@/lib/utils";
-import {
-  createCalendarSessionsApi,
-  errorDetails,
-  getCalendarSessionApi,
-  updateCalendarSessionApi,
-} from "@/services/api/trainerCalendarApi";
-import { getTrainerFiltersApi } from "@/services/api/trainerCoursesApi";
-import type {
-  CalendarSessionDetail,
-  EditScope,
-  SessionFormPayload,
-  SessionType,
-} from "@/services/types/trainerCalendar.types";
-import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
+import { createCalendarSessionsApi, updateCalendarSessionApi } from "@/services/api/trainerCalendarApi";
+import { CALENDAR_PAGE, type SessionView } from "@/services/pages/calendar";
+import type { EditScope, SessionFormPayload, SessionType } from "@/services/types/trainerCalendar.types";
 import { useSessionConflict } from "./useSessionConflict";
 import { CALENDAR_PATH, batchEligibility, sourceLabel, timeRange, todayYmd, toMinutes } from "./calendarUi";
 import { SessionScopePicker, defaultScope, type ScopeValue } from "./SessionScopePicker";
@@ -445,33 +435,21 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
   const [scope, setScope] = useState<ScopeValue>({ institutionIds: [], courseId: "", batchIds: [] });
   const [errors, setErrors] = useState<Errors>({});
   const [serverDetails, setServerDetails] = useState<string[]>([]);
-  const [courses, setCourses] = useState<CourseFilterItem[]>([]);
-  const [batches, setBatches] = useState<BatchFilterItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const lookups = useLookups(["batches"]);
+  const { batches, loading } = lookups;
+  const loadError = lookups.error || null;
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false);
   const baseline = useRef(JSON.stringify({ values: seed, scope: { institutionIds: [], courseId: "", batchIds: [] } }));
+  const scopeSeeded = useRef(false);
 
   useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    getTrainerFiltersApi()
-      .then((res) => {
-        if (!alive) return;
-        setCourses(res.courses);
-        setBatches(res.batches);
-        const initial = defaultScope(res.batches);
-        setScope(initial);
-        baseline.current = JSON.stringify({ values: seedRef.current, scope: { institutionIds: initial.institutionIds, courseId: initial.courseId, batchIds: [] } });
-        setLoadError(null);
-      })
-      .catch((cause) => alive && setLoadError(apiErrorMessage(cause, "Unable to load your courses and batches.")))
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, []);
+    if (loading || loadError || scopeSeeded.current) return;
+    scopeSeeded.current = true;
+    const initial = defaultScope(batches);
+    setScope(initial);
+    baseline.current = JSON.stringify({ values: seedRef.current, scope: { institutionIds: initial.institutionIds, courseId: initial.courseId, batchIds: [] } });
+  }, [loading, loadError, batches]);
 
   useEffect(() => {
     setDirty(
@@ -504,7 +482,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     date: values.sessionDate,
     start: values.startTime,
     end: values.endTime,
-    batchIds: scope.batchIds,
   });
   const scheduleErrors: Errors = { ...errors, startTime: errors.startTime ?? conflict ?? undefined };
 
@@ -531,7 +508,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
         .map((b) => ({ b, e: batchEligibility(b, values.sessionDate, today) }))
         .filter((x) => !x.e.ok);
       if (blocked.length) {
-        found.batchIds = `${blocked.map((x) => x.b.batchName || x.b.name).join(", ")}: ${blocked[0].e.reason}`;
+        found.batchIds = `${blocked.map((x) => x.b.name).join(", ")}: ${blocked[0].e.reason}`;
       }
     }
     setErrors(found);
@@ -542,7 +519,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
     setServerDetails([]);
     try {
       const institutionIds = [
-        ...new Set(batches.filter((b) => scope.batchIds.includes(b.id)).map((b) => b.institutionId).filter(Boolean) as string[]),
+        ...new Set(batches.filter((b) => scope.batchIds.includes(b.id)).map((b) => b.institutionId).filter(Boolean)),
       ];
       const result = await createCalendarSessionsApi({
         ...toPayload(values),
@@ -550,7 +527,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
         courseId: scope.courseId,
         institutionIds,
       });
-      emitDataChanged("/attendance/calendar");
       const n = result.sessions.length;
       if (result.replayed) toast.info("These sessions were already scheduled.");
       else toast.success(n === 1 ? "Session scheduled." : `Session scheduled for ${n} batches.`);
@@ -562,7 +538,7 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
         if (parsed.fieldErrors[key]) mapped[key] = parsed.fieldErrors[key];
       }
       setErrors({ ...mapped, form: parsed.message });
-      setServerDetails(errorDetails(cause));
+      setServerDetails(parsed.details);
     } finally {
       submittingRef.current = false;
       setSaving(false);
@@ -571,13 +547,8 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
 
   const twoColumn = layoutWidth >= 960;
   const wideSchedule = (twoColumn ? layoutWidth * 0.62 : layoutWidth) - 56 >= 440;
-  const previewCourse = (() => {
-    const c = courses.find((item) => item.id === scope.courseId);
-    return c ? String(c.courseName || c.name || "") : "";
-  })();
-  const previewBatches = batches
-    .filter((b) => scope.batchIds.includes(b.id))
-    .map((b) => String(b.batchName || b.name || "Batch"));
+  const previewCourse = batches.find((b) => b.courseId === scope.courseId)?.courseName ?? "";
+  const previewBatches = batches.filter((b) => scope.batchIds.includes(b.id)).map((b) => b.name || "Batch");
 
   return (
     <Shell
@@ -629,7 +600,6 @@ export function SessionCreatePage({ defaultDate, defaultTime }: { defaultDate?: 
               </div>
             ) : (
               <SessionScopePicker
-                courses={courses}
                 batches={batches}
                 value={scope}
                 sessionDate={values.sessionDate}
@@ -650,13 +620,8 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const { setDirty, leave, finish } = useFormNavigation(CALENDAR_PATH);
   const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
   const today = todayYmd();
-  const [detail, setDetail] = useState<CalendarSessionDetail | null>(null);
-  const [loadState, setLoadState] = useState<{ loading: boolean; error: string | null; notFound: boolean }>({
-    loading: true,
-    error: null,
-    notFound: false,
-  });
-  const [tick, setTick] = useState(0);
+  const view = usePageView<SessionView>(CALENDAR_PAGE, { view: "session", id: sessionId });
+  const [detail, setDetail] = useState<SessionView | null>(null);
   const [values, setValues] = useState<Values>(EMPTY);
   const [editScope, setEditScope] = useState<EditScope>("SINGLE");
   const [errors, setErrors] = useState<Errors>({});
@@ -666,38 +631,23 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
   const baseline = useRef("");
 
   useEffect(() => {
-    const controller = new AbortController();
-    setLoadState({ loading: true, error: null, notFound: false });
-    getCalendarSessionApi(sessionId, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        const s = res.session;
-        const next: Values = {
-          title: s.title,
-          sessionType: (s.sessionType as SessionType) || "CLASS",
-          description: s.description ?? "",
-          sessionDate: s.sessionDate,
-          startTime: s.startTime,
-          endTime: s.endTime ?? "",
-          venue: s.venue ?? "",
-          meetingLink: s.meetingLink ?? "",
-        };
-        baseline.current = JSON.stringify({ next, scope: "SINGLE" });
-        setDetail(res);
-        setValues(next);
-        setLoadState({ loading: false, error: null, notFound: false });
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setLoadState({
-          loading: false,
-          notFound: status === 404 || status === 400,
-          error: apiErrorMessage(cause, "The session could not be loaded."),
-        });
-      });
-    return () => controller.abort();
-  }, [sessionId, tick]);
+    const loaded = view.data;
+    if (!loaded || loaded.session.id !== sessionId || detail?.session.id === sessionId) return;
+    const s = loaded.session;
+    const next: Values = {
+      title: s.title,
+      sessionType: (s.sessionType as SessionType) || "CLASS",
+      description: s.description ?? "",
+      sessionDate: s.sessionDate,
+      startTime: s.startTime,
+      endTime: s.endTime ?? "",
+      venue: s.venue ?? "",
+      meetingLink: s.meetingLink ?? "",
+    };
+    baseline.current = JSON.stringify({ next, scope: "SINGLE" });
+    setDetail(loaded);
+    setValues(next);
+  }, [view.data, sessionId, detail]);
 
   useEffect(() => {
     if (baseline.current) setDirty(JSON.stringify({ next: values, scope: editScope }) !== baseline.current);
@@ -734,7 +684,6 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     date: values.sessionDate,
     start: values.startTime,
     end: values.endTime,
-    batchIds: session ? (editScope === "GROUP" ? [session.batchId, ...group.map((g) => g.batchId)] : [session.batchId]) : [],
     excludeIds: session ? (editScope === "GROUP" ? [session.id, ...group.map((g) => g.id)] : [session.id]) : [],
     enabled: Boolean(session) && scheduleChanged && !scheduleLocked,
   });
@@ -754,7 +703,6 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     setServerDetails([]);
     try {
       const result = await updateCalendarSessionApi(session.id, { ...toPayload(values), scope: editScope });
-      emitDataChanged("/attendance/calendar");
       toast.success(result.affected === 1 ? "Session updated." : `${result.affected} sessions updated.`);
       finish(values.sessionDate);
     } catch (cause) {
@@ -764,14 +712,14 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
         if (parsed.fieldErrors[key]) mapped[key] = parsed.fieldErrors[key];
       }
       setErrors({ ...mapped, form: parsed.message });
-      setServerDetails(errorDetails(cause));
+      setServerDetails(parsed.details);
     } finally {
       submittingRef.current = false;
       setSaving(false);
     }
   };
 
-  if (loadState.loading) {
+  if (!session && !view.error) {
     return (
       <Shell title="Edit session" onBack={() => void leave()}>
         <div role="status" aria-label="Loading session" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -782,20 +730,21 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
     );
   }
 
-  if (loadState.error || !session) {
+  if (!session) {
+    const notFound = view.errorStatus === 404 || view.errorStatus === 400;
     return (
       <Shell title="Edit session" onBack={() => void leave()}>
         <div role="alert" className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
           <p className="text-[15px] font-semibold text-[#142B49]">
-            {loadState.notFound ? "Session not found" : "The session could not be loaded"}
+            {notFound ? "Session not found" : "The session could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {loadState.notFound
+            {notFound
               ? "This session does not exist, or it belongs to a batch you are no longer assigned to."
-              : loadState.error}
+              : view.error}
           </p>
-          {!loadState.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -811,7 +760,7 @@ export function SessionEditPage({ sessionId }: { sessionId: string }) {
           <Lock className="h-5 w-5 text-[#64748B]" aria-hidden="true" />
           <p className="text-[15px] font-semibold text-[#142B49]">You can’t edit this session</p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {session.status === "CANCELLED"
+            {session.phase === "CANCELLED"
               ? "Cancelled sessions can’t be edited."
               : `${sourceLabel(session)}. You can view it on the calendar, but only whoever scheduled it can change it.`}
           </p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { History, RefreshCw, SearchX } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/Badge";
@@ -14,11 +14,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
-import { useListQuery } from "@/hooks/useListQuery";
-import { listAll, mutate } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { usePageQuery, usePageView } from "@/hooks/usePageQuery";
+import { mutate } from "@/features/workspace/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { onDataChanged } from "@/lib/dataEvents";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import {
@@ -27,13 +25,21 @@ import {
   MUTED_TILE,
   type AttendanceStatusKey,
 } from "./statusStyles";
-import { apiClient } from "@/services/api/apiClient";
+import {
+  ATTENDANCE_PAGE,
+  type AttendanceCorrection,
+  type AttendanceHistoryOptions,
+  type AttendanceRecordRow,
+  type AttendanceRecordsView,
+  type AttendanceSessionRow,
+} from "@/services/pages/attendance";
 import { useAppSelector } from "@/store/hooks";
 
 const hm = (value: unknown): string => String(value ?? "").slice(0, 5);
 const num = (value: unknown): number => Number(value ?? 0) || 0;
-const fullName = (row: Row): string =>
-  [row.firstName, row.lastName].filter(Boolean).join(" ") || String(row.traineeName ?? "—");
+const fullName = (row: AttendanceRecordRow): string => [row.firstName, row.lastName].filter(Boolean).join(" ") || "—";
+const NO_COUNTS = { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
+const FILTER_KEYS = ["institutionId", "batchId", "date"] as const;
 
 const STATUS_CHOICES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
 
@@ -45,64 +51,28 @@ export default function AttendanceHistory({
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canCorrect = permissions.includes("attendance:correct");
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    listAll("/batches")
-      .then((rows) => {
-        if (!cancelled) setBatches(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setBatches([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const [initialFilters] = useState(() => {
+    const out: Record<string, string> = {};
+    for (const key of FILTER_KEYS) if (initialFilter?.[key]) out[key] = initialFilter[key] as string;
+    return out;
+  });
+  const sessions = usePageQuery<AttendanceSessionRow, never, AttendanceHistoryOptions>(ATTENDANCE_PAGE, {
+    params: { view: "sessions" },
+    filterKeys: FILTER_KEYS,
+    defaultFilters: initialFilters,
+    syncUrl: false,
+  });
 
-  const institutions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const b of batches) {
-      const id = String(b.institutionId ?? "");
-      if (id) map.set(id, String(b.institutionName ?? "Institution"));
-    }
-    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [batches]);
+  const institutionId = sessions.filters.institutionId ?? "";
+  const batchId = sessions.filters.batchId ?? "";
+  const date = sessions.filters.date ?? "";
+  const institutions = sessions.options?.institutions ?? [];
+  const visibleBatches = (sessions.options?.batches ?? []).filter((b) => !institutionId || b.institutionId === institutionId);
 
-  const [institutionId, setInstitutionId] = useState(initialFilter?.institutionId ?? "");
-  const [batchId, setBatchId] = useState(initialFilter?.batchId ?? "");
-  const [date, setDate] = useState(initialFilter?.date ?? "");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-
-  const visibleBatches = useMemo(
-    () => (institutionId ? batches.filter((b) => String(b.institutionId) === institutionId) : batches),
-    [batches, institutionId]
-  );
-
-  const sessions = useListQuery(
-    "/attendance/sessions",
-    {
-      institutionId: institutionId || undefined,
-      batchId: batchId || undefined,
-      date: date || undefined,
-      sortBy: "sessionDate",
-      sortOrder: "DESC",
-    },
-    page,
-    pageSize,
-    true
-  );
-
-  const [viewing, setViewing] = useState<Row | null>(null);
+  const [viewing, setViewing] = useState<AttendanceSessionRow | null>(null);
   const hasFilters = Boolean(institutionId || batchId || date);
 
-  const clearFilters = () => {
-    setInstitutionId("");
-    setBatchId("");
-    setDate("");
-    setPage(1);
-  };
+  const clearFilters = () => sessions.setFilterValues({ institutionId: "", batchId: "", date: "" });
 
   const columns: Column[] = [
     {
@@ -214,11 +184,7 @@ export default function AttendanceHistory({
             className="h-11 text-[13px]"
             aria-label="Filter by institution"
             value={institutionId}
-            onValueChange={(v) => {
-              setInstitutionId(v);
-              setBatchId("");
-              setPage(1);
-            }}
+            onValueChange={(v) => sessions.setFilterValues({ institutionId: v, batchId: "" })}
             placeholder="All institutions"
             options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
           />
@@ -228,12 +194,9 @@ export default function AttendanceHistory({
             className="h-11 text-[13px]"
             aria-label="Filter by batch"
             value={batchId}
-            onValueChange={(v) => {
-              setBatchId(v);
-              setPage(1);
-            }}
+            onValueChange={(v) => sessions.setFilter("batchId", v)}
             placeholder="All batches"
-            options={[{ value: "", label: "All batches" }, ...visibleBatches.map((b) => ({ value: String(b.id), label: String(b.name) }))]}
+            options={[{ value: "", label: "All batches" }, ...visibleBatches.map((b) => ({ value: b.id, label: b.name }))]}
           />
         </div>
         <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
@@ -243,10 +206,7 @@ export default function AttendanceHistory({
             value={date}
             clearable
             placeholder="Any date"
-            onChange={(v) => {
-              setDate(v);
-              setPage(1);
-            }}
+            onChange={(v) => sessions.setFilter("date", v)}
           />
         </div>
       </ResponsiveFilters>
@@ -261,7 +221,7 @@ export default function AttendanceHistory({
         rows={sessions.rows}
         rowKey={(row) => String(row.id)}
         onRowClick={(row) => {
-          if (String(row.status ?? "").toUpperCase() !== "CANCELLED") setViewing(row);
+          if (String(row.status ?? "").toUpperCase() !== "CANCELLED") setViewing(row as AttendanceSessionRow);
         }}
         rowHeight={48}
         toolbar={toolbar}
@@ -282,15 +242,12 @@ export default function AttendanceHistory({
             </Button>
           ) : undefined
         }
-        page={page}
-        totalPages={sessions.totalPages}
-        totalRecords={sessions.totalRecords}
-        onPage={setPage}
-        pageSize={pageSize}
-        onPageSize={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
+        page={sessions.page}
+        totalPages={sessions.meta.totalPages}
+        totalRecords={sessions.meta.totalRecords}
+        onPage={sessions.setPage}
+        pageSize={sessions.limit}
+        onPageSize={sessions.setLimit}
         footerClassName="min-h-[44px] px-3 py-2"
         actionsWidth={140}
         actionsMinWidth={132}
@@ -300,7 +257,7 @@ export default function AttendanceHistory({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setViewing(row)}
+              onClick={() => setViewing(row as AttendanceSessionRow)}
               className="h-[30px] rounded-[6px] px-2.5 text-[12px] font-medium"
             >
               View attendance
@@ -309,12 +266,7 @@ export default function AttendanceHistory({
         }
       />
 
-      <SessionRegisterDialog
-        session={viewing}
-        canCorrect={canCorrect}
-        onClose={() => setViewing(null)}
-        onChanged={() => sessions.reload()}
-      />
+      <SessionRegisterDialog session={viewing} canCorrect={canCorrect} onClose={() => setViewing(null)} />
     </>
   );
 }
@@ -323,50 +275,17 @@ function SessionRegisterDialog({
   session,
   canCorrect,
   onClose,
-  onChanged,
 }: {
-  session: Row | null;
+  session: AttendanceSessionRow | null;
   canCorrect: boolean;
   onClose: () => void;
-  onChanged: () => void;
 }) {
-  const sessionId = session ? String(session.id) : "";
-  const [records, setRecords] = useState<Row[] | null>(null);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-  const [correcting, setCorrecting] = useState<Row | null>(null);
-  const [historyFor, setHistoryFor] = useState<Row | null>(null);
-
-  const load = useCallback(() => setTick((n) => n + 1), []);
-
-  useEffect(() => {
-    if (!sessionId) return;
-    let cancelled = false;
-    setRecords(null);
-    setError("");
-    listAll("/attendance/records", { sessionId, sortBy: "name", sortOrder: "ASC" })
-      .then((rows) => {
-        if (!cancelled) setRecords(rows);
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(apiErrorMessage(cause, "The register could not be loaded."));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, tick]);
-
-  useEffect(() => (sessionId ? onDataChanged(load, "/attendance/records") : undefined), [sessionId, load]);
-
-  const counts = useMemo(() => {
-    const c = { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
-    for (const r of records ?? []) {
-      c.total += 1;
-      const key = String(r.status ?? "").toLowerCase() as "present" | "absent" | "late" | "excused";
-      if (key in c) c[key] += 1;
-    }
-    return c;
-  }, [records]);
+  const register = usePageView<AttendanceRecordsView>(ATTENDANCE_PAGE, { view: "records", id: session?.id }, Boolean(session));
+  const [correcting, setCorrecting] = useState<AttendanceRecordRow | null>(null);
+  const [historyFor, setHistoryFor] = useState<AttendanceRecordRow | null>(null);
+  const loaded = register.loading ? null : register.data;
+  const records = loaded?.records ?? null;
+  const counts = loaded?.counts ?? NO_COUNTS;
 
   return (
     <>
@@ -419,10 +338,10 @@ function SessionRegisterDialog({
               })}
             </div>
 
-            {error ? (
+            {register.error ? (
               <div role="alert" className="flex items-center gap-3 px-5 py-6 text-[13px] text-destructive">
-                {error}
-                <Button variant="outline" size="sm" onClick={load}>
+                {register.error}
+                <Button variant="outline" size="sm" onClick={() => register.reload()}>
                   Retry
                 </Button>
               </div>
@@ -458,7 +377,7 @@ function SessionRegisterDialog({
                   {records.map((record, index) => {
                     const corrections = num(record.correctionCount);
                     return (
-                      <tr key={String(record.id)} className="min-h-[48px] border-t border-[#F1F5F9] align-middle">
+                      <tr key={record.id} className="min-h-[48px] border-t border-[#F1F5F9] align-middle">
                         <td className="py-2 pl-5 pr-3 tabular-nums text-[#64748B]">{index + 1}</td>
                         <td className="px-3 py-2">
                           <span className="line-clamp-2 break-words font-medium text-[#142B49]">{fullName(record)}</span>
@@ -507,21 +426,21 @@ function SessionRegisterDialog({
         </DialogContent>
       </Dialog>
 
-      <CorrectionDialog
-        record={correcting}
-        onClose={() => setCorrecting(null)}
-        onSaved={() => {
-          setCorrecting(null);
-          load();
-          onChanged();
-        }}
-      />
+      <CorrectionDialog record={correcting} onClose={() => setCorrecting(null)} onSaved={() => setCorrecting(null)} />
       <CorrectionHistoryDialog record={historyFor} onClose={() => setHistoryFor(null)} />
     </>
   );
 }
 
-function CorrectionDialog({ record, onClose, onSaved }: { record: Row | null; onClose: () => void; onSaved: () => void }) {
+function CorrectionDialog({
+  record,
+  onClose,
+  onSaved,
+}: {
+  record: AttendanceRecordRow | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [status, setStatus] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -541,7 +460,7 @@ function CorrectionDialog({ record, onClose, onSaved }: { record: Row | null; on
     setSaving(true);
     setError("");
     try {
-      await mutate("patch", `/attendance/records/${encodeURIComponent(String(record.id))}`, {
+      await mutate("patch", `/attendance/records/${encodeURIComponent(record.id)}`, {
         status,
         reason: reason.trim(),
       });
@@ -612,29 +531,10 @@ function CorrectionDialog({ record, onClose, onSaved }: { record: Row | null; on
   );
 }
 
-function CorrectionHistoryDialog({ record, onClose }: { record: Row | null; onClose: () => void }) {
-  const [items, setItems] = useState<Row[] | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!record) return;
-    let cancelled = false;
-    setItems(null);
-    setError("");
-    apiClient
-      .get<{ data?: Row[] }>(`/attendance/records/${encodeURIComponent(String(record.id))}/corrections`, {
-        params: { t: Date.now() },
-      })
-      .then((res) => {
-        if (!cancelled) setItems(res.data?.data ?? []);
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(apiErrorMessage(cause, "Correction history could not be loaded."));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [record]);
+function CorrectionHistoryDialog({ record, onClose }: { record: AttendanceRecordRow | null; onClose: () => void }) {
+  const history = usePageView<AttendanceCorrection[]>(ATTENDANCE_PAGE, { view: "corrections", id: record?.id }, Boolean(record));
+  const items = history.loading ? null : history.data;
+  const error = history.error;
 
   const label = (v: unknown) => {
     const s = String(v ?? "");
@@ -660,7 +560,7 @@ function CorrectionHistoryDialog({ record, onClose }: { record: Row | null; onCl
           ) : (
             <ul className="space-y-2.5">
               {items.map((item) => (
-                <li key={String(item.id)} className="rounded-[6px] border border-[#E5E7EB] p-3 text-[12.5px]">
+                <li key={item.id} className="rounded-[6px] border border-[#E5E7EB] p-3 text-[12.5px]">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Badge tone="neutral" className="h-5 rounded-[5px] px-1.5 text-[11px]">
                       {label(item.previousStatus)}

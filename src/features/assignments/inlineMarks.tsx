@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Loader2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -12,6 +12,8 @@ export const marksProblem = (value: string, max: number): string | null => {
   if (!/^\d+(\.\d{1,2})?$/.test(text)) return /^\d+\.\d{3,}$/.test(text) ? "At most 2 decimals" : "Enter a number";
   return Number(text) > max ? `Max ${max}` : null;
 };
+
+const optionalMarksProblem = (value: string, max: number): string | null => (value.trim() ? marksProblem(value, max) : null);
 
 export const REMARKS_LIMIT = 500;
 
@@ -285,4 +287,72 @@ export async function saveDraftGroups(
   }
   store.setErrors(errors);
   return { saved, failedRows };
+}
+
+export interface RegisterEntry {
+  enrollmentId: string;
+  obtainedMarks: number | null;
+  remarks: string | null;
+  version: number;
+}
+
+interface RegisterDraft<R> {
+  row: R;
+  marks: string;
+  remarks: string;
+}
+
+const savedText = (row: RegisterEntry) => ({ marks: row.obtainedMarks === null ? "" : String(row.obtainedMarks), remarks: row.remarks ?? "" });
+
+export function useRegisterDrafts<R extends RegisterEntry>(maxOf: (row: R) => number | null, markable: (row: R) => boolean = () => true) {
+  const [drafts, setDrafts] = useState<Record<string, RegisterDraft<R>>>({});
+  const isChanged = (draft: RegisterDraft<R> | undefined): draft is RegisterDraft<R> => {
+    if (!draft || !markable(draft.row) || draft.marks.trim() === "") return false;
+    const saved = savedText(draft.row);
+    return draft.marks.trim() !== saved.marks || draft.remarks.trim() !== saved.remarks.trim();
+  };
+  const problemOf = (draft: RegisterDraft<R>): string | null => {
+    const max = maxOf(draft.row);
+    return max === null ? "Not graded" : optionalMarksProblem(draft.marks, max);
+  };
+  const dirty = Object.values(drafts).filter(isChanged);
+  const invalidCount = dirty.filter((draft) => problemOf(draft)).length;
+  const valueOf = (row: R) => drafts[row.enrollmentId] ?? { row, ...savedText(row) };
+  const changed = (row: R) => isChanged(drafts[row.enrollmentId]);
+  const problem = (row: R) => {
+    const draft = drafts[row.enrollmentId];
+    return isChanged(draft) ? problemOf(draft) : null;
+  };
+  const edit = (row: R, patch: { marks?: string; remarks?: string }) =>
+    setDrafts((prev) => ({ ...prev, [row.enrollmentId]: { ...(prev[row.enrollmentId] ?? { row, ...savedText(row) }), ...patch } }));
+  const entries = () =>
+    dirty.map((draft) => ({
+      enrollmentId: draft.row.enrollmentId,
+      obtainedMarks: Number(draft.marks),
+      remarks: draft.remarks.trim() || null,
+      expectedVersion: draft.row.version,
+    }));
+  return { dirtyCount: dirty.length, invalidCount, valueOf, changed, problem, edit, entries, clear: () => setDrafts({}) };
+}
+
+export function useRegisterHighlight(rows: readonly { enrollmentId: string }[], ready: boolean): string | null {
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    if (window.location.hash === "#marks") document.getElementById("marks")?.scrollIntoView({ block: "start" });
+    const id = new URLSearchParams(window.location.search).get("enrollmentId");
+    if (id && rows.some((row) => row.enrollmentId === id)) setHighlightId(id);
+  }, [rows, ready]);
+  useEffect(() => {
+    if (!highlightId) return;
+    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${highlightId}"]`)?.scrollIntoView({ block: "center" }), 120);
+    const clear = window.setTimeout(() => setHighlightId(null), 3200);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
+  }, [highlightId]);
+  return highlightId;
 }

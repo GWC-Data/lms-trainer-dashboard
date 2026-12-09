@@ -1,128 +1,241 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
-import { Download, Info } from "lucide-react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Download, Info, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { Row } from "@/features/workspace/resources";
-import { resolveBatchStatus } from "@/lib/batchStatus";
+import { downloadAuthenticatedFile } from "@/features/workspace/api";
+import { usePageQuery } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
+import {
+  REPORTS_PAGE,
+  REPORT_BATCH_STATUSES,
+  type ReportBatch,
+  type ReportOptions,
+  type ReportSummaryBase,
+  type ReportView,
+} from "@/services/pages/reports";
 
-export interface AcademicBatch {
-  id: string;
-  name: string;
-  code: string;
-  status: string;
-  startDate: string;
-  endDate: string;
-  institutionId: string;
-  institutionName: string;
-  courseId: string;
-  courseName: string;
+const SCOPE_KEYS = ["institutionId", "courseId", "batchId"];
+const NO_BATCHES: ReportBatch[] = [];
+
+interface ScopePicks {
+  institutionId?: string;
+  courseId?: string;
+  batchId?: string;
 }
 
-export const toAcademicBatch = (row: Row): AcademicBatch => ({
-  id: String(row.id ?? ""),
-  name: String(row.name ?? "Batch"),
-  code: String(row.code ?? ""),
-  status: resolveBatchStatus(row),
-  startDate: String(row.startDate ?? ""),
-  endDate: String(row.endDate ?? ""),
-  institutionId: String(row.institutionId ?? ""),
-  institutionName: String(row.institutionName ?? "Institution"),
-  courseId: String(row.courseId ?? ""),
-  courseName: String(row.courseName ?? "Course"),
-});
-
-const STATUS_RANK: Record<string, number> = {
-  ACTIVE: 0,
-  ENDED: 1,
-  COMPLETED: 2,
-  PLANNED: 3,
+const pickBatch = (eligible: ReportBatch[], picks: ScopePicks): ReportBatch | undefined => {
+  let best: ReportBatch | undefined;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const batch of eligible) {
+    const score =
+      (batch.id === picks.batchId ? 0 : 4) +
+      (batch.institutionId === picks.institutionId && batch.courseId === picks.courseId ? 0 : 2) +
+      (batch.institutionId === picks.institutionId ? 0 : 1);
+    if (score < bestScore) {
+      best = batch;
+      bestScore = score;
+    }
+  }
+  return best;
 };
 
-export function useAcademicBatchScope({
-  batches,
-  filterBatch,
-  institutionId,
-  courseId,
-  batchId,
-}: {
-  batches: Row[];
-  filterBatch: (batch: AcademicBatch) => boolean;
-  institutionId: string;
-  courseId: string;
-  batchId: string;
-}) {
-  const allBatches = useMemo(
-    () => batches.map(toAcademicBatch).filter((b) => Boolean(b.id)),
-    [batches]
-  );
+const distinct = (pairs: [string, string][]) => Array.from(new Map(pairs), ([id, name]) => ({ id, name }));
 
-  const eligible = useMemo(
-    () => allBatches.filter(filterBatch),
-    [allBatches, filterBatch]
-  );
-
+export function useReportPage<Row, Summary extends ReportSummaryBase>(
+  view: ReportView,
+  config: { prefix: string; filterKeys?: readonly string[]; resetKeys?: readonly string[]; defaultLimit?: number }
+) {
+  const query = usePageQuery<Row, Summary, ReportOptions>(REPORTS_PAGE, {
+    params: { view, include: "summary" },
+    filterKeys: [...SCOPE_KEYS, ...(config.filterKeys ?? [])],
+    urlPrefix: config.prefix,
+    defaultLimit: config.defaultLimit,
+  });
+  const batches = query.options?.batches ?? NO_BATCHES;
+  const statuses = REPORT_BATCH_STATUSES[view];
+  const eligible = useMemo(() => batches.filter((batch) => statuses.includes(batch.status)), [batches, statuses]);
+  const batch = pickBatch(eligible, query.filters);
+  const institutionEff = batch?.institutionId ?? "";
+  const courseEff = batch?.courseId ?? "";
   const institutions = useMemo(
-    () =>
-      Array.from(new Map(eligible.map((b) => [b.institutionId, b.institutionName])))
-        .map(([id, name]) => ({ id, name }))
-        .filter((i) => Boolean(i.id))
-        .sort((x, y) => x.name.localeCompare(y.name)),
+    () => distinct(eligible.map((item) => [item.institutionId, item.institutionName])),
     [eligible]
   );
-
-  const institutionEff = institutions.some((i) => i.id === institutionId)
-    ? institutionId
-    : institutions[0]?.id ?? "";
-
   const courses = useMemo(
     () =>
-      Array.from(
-        new Map(
-          eligible
-            .filter((b) => b.institutionId === institutionEff)
-            .map((b) => [b.courseId, b.courseName])
-        )
-      )
-        .map(([id, name]) => ({ id, name }))
-        .filter((c) => Boolean(c.id))
-        .sort((x, y) => x.name.localeCompare(y.name)),
+      distinct(eligible.filter((item) => item.institutionId === institutionEff).map((item) => [item.courseId, item.courseName])),
     [eligible, institutionEff]
   );
-
-  const courseEff = courses.some((c) => c.id === courseId)
-    ? courseId
-    : courses[0]?.id ?? "";
-
   const scopedBatches = useMemo(
-    () =>
-      eligible
-        .filter((b) => b.institutionId === institutionEff && b.courseId === courseEff)
-        .sort((x, y) => {
-          const rx = STATUS_RANK[x.status] ?? 9;
-          const ry = STATUS_RANK[y.status] ?? 9;
-          return rx - ry || x.name.localeCompare(y.name);
-        }),
+    () => eligible.filter((item) => item.institutionId === institutionEff && item.courseId === courseEff),
     [eligible, institutionEff, courseEff]
   );
-
-  const batch = scopedBatches.find((b) => b.id === batchId) ?? scopedBatches[0];
   const batchEff = batch?.id ?? "";
+  const reset = Object.fromEntries((config.resetKeys ?? []).map((key) => [key, ""]));
+  const summary = query.summary && (query.summary.batchId ?? "") === batchEff ? query.summary : null;
 
   return {
-    allBatches,
+    query,
+    summary,
+    rows: summary ? query.rows : [],
+    loading: query.loading,
+    error: query.options ? query.error : "",
+    batchesLoaded: query.options !== null,
+    batchesError: query.options ? "" : query.error,
+    allBatches: batches,
     eligible,
     institutions,
-    institutionEff,
     courses,
-    courseEff,
     scopedBatches,
     batch,
+    institutionEff,
+    courseEff,
     batchEff,
+    setInstitution: (id: string) => query.setFilterValues({ ...reset, institutionId: id, courseId: "", batchId: "" }),
+    setCourse: (id: string) => query.setFilterValues({ ...reset, institutionId: institutionEff, courseId: id, batchId: "" }),
+    setBatch: (id: string) => query.setFilterValues({ ...reset, batchId: id }),
+    status: query.filters.status ?? "",
+    setStatus: (value: string) => query.setFilter("status", value),
+    hasFilters: Boolean(query.search || query.filters.status),
+    clearFilters: () => {
+      query.setFilter("status", "");
+      query.clearSearch();
+    },
+    retry: () => query.reload(),
   };
+}
+
+type ReportScope = Pick<
+  ReturnType<typeof useReportPage>,
+  | "institutions"
+  | "courses"
+  | "scopedBatches"
+  | "institutionEff"
+  | "courseEff"
+  | "batchEff"
+  | "setInstitution"
+  | "setCourse"
+  | "setBatch"
+  | "batchesLoaded"
+  | "batchesError"
+  | "retry"
+>;
+
+export function useReportDownload(label: string) {
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const run = useCallback(
+    async (path: string, fallbackName: string) => {
+      if (lock.current) return;
+      lock.current = true;
+      setBusy(true);
+      try {
+        await downloadAuthenticatedFile(path, fallbackName);
+        toast.success(`${label} downloaded`);
+      } catch (cause) {
+        toast.error(`The ${label.toLowerCase()} could not be generated`, {
+          description: apiErrorMessage(cause),
+        });
+      } finally {
+        lock.current = false;
+        setBusy(false);
+      }
+    },
+    [label]
+  );
+  return { busy, run };
+}
+
+export function ReportTableToolbar({
+  id,
+  placeholder,
+  search,
+  onSearch,
+  disabled,
+  loading,
+  onRefresh,
+  caption,
+  filters,
+  onClear,
+}: {
+  id: string;
+  placeholder: string;
+  search: string;
+  onSearch: (value: string) => void;
+  disabled: boolean;
+  loading: boolean;
+  onRefresh: () => void;
+  caption: string;
+  filters?: ReactNode;
+  onClear?: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 flex-1 sm:max-w-[320px]">
+        <label htmlFor={id} className="sr-only">
+          {placeholder}
+        </label>
+        <Input
+          id={id}
+          type="search"
+          placeholder={placeholder}
+          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
+          disabled={disabled}
+          value={search}
+          onChange={(event) => onSearch(event.target.value)}
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        {filters}
+        {onClear && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
+            onClick={onClear}
+          >
+            Clear filters
+          </Button>
+        )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
+              onClick={onRefresh}
+              disabled={disabled || loading}
+              aria-label={`Refresh ${caption}`}
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${
+                  loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]"
+                }`}
+                aria-hidden="true"
+              />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Refresh {caption}</TooltipContent>
+        </Tooltip>
+      </div>
+    </div>
+  );
+}
+
+export function RetryBatchesNote({ report }: { report: ReportScope }) {
+  return report.batchesError ? (
+    <button type="button" className="font-medium text-[#8C4438] underline" onClick={report.retry}>
+      Retry loading batches
+    </button>
+  ) : null;
 }
 
 export function ReportFilterField({
@@ -197,42 +310,36 @@ export function ReportFilterCard({
 }
 
 export function AcademicScopeFields({
+  report,
   idPrefix,
-  batchesLoaded,
   emptyInstitutionPlaceholder = "No batches assigned",
   emptyBatchPlaceholder = "No eligible batches",
-  institutionValue,
-  institutions,
-  onInstitutionChange,
-  courseValue,
-  courses,
-  onCourseChange,
-  batchValue,
-  batches,
-  onBatchChange,
   batchLabel = "Batch",
   institutionWidthClass = "w-full sm:w-[calc(50%-6px)] lg:min-w-[220px] lg:max-w-[280px] lg:flex-[1.3]",
   courseWidthClass = "w-full sm:w-[calc(50%-6px)] lg:min-w-[155px] lg:flex-1",
   batchWidthClass = "w-full sm:w-[calc(50%-6px)] lg:min-w-[170px] lg:flex-1",
 }: {
+  report: ReportScope;
   idPrefix: string;
-  batchesLoaded: boolean;
   emptyInstitutionPlaceholder?: string;
   emptyBatchPlaceholder?: string;
-  institutionValue: string;
-  institutions: Array<{ id: string; name: string }>;
-  onInstitutionChange: (id: string) => void;
-  courseValue: string;
-  courses: Array<{ id: string; name: string }>;
-  onCourseChange: (id: string) => void;
-  batchValue: string;
-  batches: AcademicBatch[];
-  onBatchChange: (id: string) => void;
   batchLabel?: string;
   institutionWidthClass?: string;
   courseWidthClass?: string;
   batchWidthClass?: string;
 }) {
+  const {
+    batchesLoaded,
+    institutions,
+    institutionEff: institutionValue,
+    setInstitution: onInstitutionChange,
+    courses,
+    courseEff: courseValue,
+    setCourse: onCourseChange,
+    scopedBatches: batches,
+    batchEff: batchValue,
+    setBatch: onBatchChange,
+  } = report;
   const activeInstitutionName = institutions.find((i) => i.id === institutionValue)?.name;
 
   return (

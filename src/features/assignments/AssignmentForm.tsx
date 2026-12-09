@@ -17,9 +17,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
 import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
 import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { useLookups } from "@/hooks/useLookups";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
 import { cn } from "@/lib/utils";
@@ -28,8 +27,8 @@ import {
   distributeAssignments,
   updateAssignment,
   type AssignmentFormValues,
-  type AssignmentRecord,
 } from "@/services/api/assignmentsApi";
+import type { AssignmentDetail } from "@/services/pages/assignments";
 
 const ATTACHMENT_EXTENSIONS = [".pdf", ".doc", ".docx", ".txt"];
 const ATTACHMENT_FORMATS = "PDF, Word (.doc, .docx) or Text (.txt)";
@@ -68,7 +67,7 @@ interface Initial {
   endTime: string;
 }
 
-const initialOf = (a?: AssignmentRecord | null): Initial => {
+const initialOf = (a?: AssignmentDetail | null): Initial => {
   const from = splitLocal(toLocalInput(a?.scheduledStart));
   const to = splitLocal(toLocalInput(a?.scheduledEnd));
   return {
@@ -83,10 +82,10 @@ const initialOf = (a?: AssignmentRecord | null): Initial => {
 };
 
 export interface AssignmentFormProps {
-  assignment?: AssignmentRecord | null;
+  assignment?: AssignmentDetail | null;
   defaultBatchId?: string;
   onCancel: () => void;
-  onSaved: (result: { single?: AssignmentRecord; distributed?: boolean }) => void;
+  onSaved: (result: { single?: { id: string }; distributed?: boolean }) => void;
   onDirtyChange?: (dirty: boolean) => void;
   actionsContainer?: HTMLElement | null;
 }
@@ -105,41 +104,23 @@ export function AssignmentForm({
   const presetAppliedRef = useRef(false);
   const clientRequestIdRef = useRef<string>(makeClientRequestId());
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingBatches, setLoadingBatches] = useState(!assignment);
-  const [batchesError, setBatchesError] = useState("");
-  const [batchesTick, setBatchesTick] = useState(0);
-
-  useEffect(() => {
-    if (editing) return;
-    let cancelled = false;
-    setLoadingBatches(true);
-    setBatchesError("");
-    listAll("/batches")
-      .then((rows) => !cancelled && setBatches(rows))
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setBatchesError(apiErrorMessage(cause, "Unable to load your assigned batches."));
-      })
-      .finally(() => !cancelled && setLoadingBatches(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [editing, batchesTick]);
+  const lookups = useLookups(["batches"], {}, !editing);
+  const batches = lookups.batches;
+  const loadingBatches = lookups.loading;
+  const batchesError = lookups.error;
 
   const eligible = useMemo(
     () =>
       batches
         .map((b) => ({
-          id: String(b.id ?? ""),
-          name: String(b.name ?? "Batch"),
-          code: b.code ? String(b.code) : undefined,
+          id: b.id,
+          name: b.name || "Batch",
+          code: b.code ?? undefined,
           status: resolveBatchStatus(b),
-          institutionId: String(b.institutionId ?? ""),
-          institutionName: String(b.institutionName ?? "Institution"),
-          courseId: String(b.courseId ?? ""),
-          courseName: String(b.courseName ?? "Course"),
+          institutionId: b.institutionId ?? "",
+          institutionName: b.institutionName || "Institution",
+          courseId: b.courseId ?? "",
+          courseName: b.courseName || "Course",
         }))
         .filter((b) => b.id && isBatchEligibleForNewContent({ effectiveStatus: b.status })),
     [batches]
@@ -201,10 +182,9 @@ export function AssignmentForm({
   }, [eligible]);
 
   const activeCourseId = useMemo(() => {
-    if (editing) return assignment!.courseId;
     if (courseOptions.length === 1) return courseOptions[0].id;
     return courseOptions.some((c) => c.id === courseId) ? courseId : "";
-  }, [editing, assignment, courseOptions, courseId]);
+  }, [courseOptions, courseId]);
 
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
@@ -829,7 +809,7 @@ export function AssignmentForm({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setBatchesTick((n) => n + 1)}
+              onClick={lookups.reload}
               className="shrink-0 gap-1 px-2.5"
             >
               <RefreshCw className="h-3 w-3" aria-hidden="true" />

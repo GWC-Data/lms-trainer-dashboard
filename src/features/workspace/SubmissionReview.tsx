@@ -14,9 +14,10 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { deduplicatedGet } from "@/services/api/apiClient";
-import { getApiErrorMessage } from "./errors";
-import { mutate, type Envelope } from "./api";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
+import { QUIZZES_PAGE, type QuizReview } from "@/services/pages/quizzes";
+import { mutate } from "./api";
 import type { Row } from "./resources";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -69,84 +70,36 @@ export default function SubmissionReview({
   embedded?: boolean;
   layout?: "modal" | "page";
 }) {
-  const [detail, setDetail] = useState<Row | null>(null);
-  const [questions, setQuestions] = useState<QuestionItem[] | null>(null);
-  const [questionsFailed, setQuestionsFailed] = useState(false);
+  const view = usePageView<QuizReview>(QUIZZES_PAGE, { view: "review", id });
+  const detail: Row | null = view.data?.submission ?? null;
+  const questions = (view.data?.questions ?? null) as QuestionItem[] | null;
 
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [reevaluating, setReevaluating] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
+  const [loadedFrom, setLoadedFrom] = useState<QuizReview | null>(null);
+  const error = actionError || view.error;
+  const setError = setActionError;
+
+  if (view.data && view.data !== loadedFrom) {
+    const answers = view.data.submission.answers;
+    setLoadedFrom(view.data);
+    setActionError("");
+    setSaved(false);
+    setReevaluating(false);
+    setActiveIndex(0);
+    setMarks(Object.fromEntries(answers.map((a) => [a.questionId, a.awardedMarks == null ? "" : String(Number(a.awardedMarks))])));
+    setRemarks(Object.fromEntries(answers.map((a) => [a.questionId, a.evaluatorRemarks ?? ""])));
+  }
 
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const errorBannerRef = useRef<HTMLParagraphElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError("");
-    setSaved(false);
-    setReevaluating(false);
-    setActiveIndex(0);
-
-    deduplicatedGet<Envelope<Row>>(`/assessment-submissions/${encodeURIComponent(id)}`)
-      .then(async (envelope) => {
-        if (cancelled) return;
-        const data = envelope.data;
-        setDetail(data);
-
-        const rawAnswers = Array.isArray(data.answers) ? (data.answers as Row[]) : [];
-        setMarks(
-          Object.fromEntries(
-            rawAnswers.map((a) => [
-              String(a.questionId),
-              a.awardedMarks == null ? "" : String(Number(a.awardedMarks)),
-            ])
-          )
-        );
-        setRemarks(
-          Object.fromEntries(
-            rawAnswers.map((a) => [
-              String(a.questionId),
-              a.evaluatorRemarks == null ? "" : String(a.evaluatorRemarks),
-            ])
-          )
-        );
-
-        const assessmentId = data.assessmentId ? String(data.assessmentId) : "";
-        if (!assessmentId) {
-          setQuestions([]);
-          return;
-        }
-
-        try {
-          const qRes = await deduplicatedGet<Envelope<QuestionItem[]>>(
-            `/assessments/${encodeURIComponent(assessmentId)}/questions`
-          );
-          if (!cancelled) {
-            setQuestions(Array.isArray(qRes.data) ? qRes.data : []);
-            setQuestionsFailed(false);
-          }
-        } catch {
-          if (!cancelled) {
-            setQuestions([]);
-            setQuestionsFailed(true);
-          }
-        }
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(getApiErrorMessage(cause));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id, reloadNonce]);
 
   usePublishCrumbTitle(
     layout === "page" ? id : undefined,
@@ -164,10 +117,14 @@ export default function SubmissionReview({
         ]
       : undefined
   );
+  const loadedTitle = String(detail?.assessmentTitle ?? "");
+  const onLoadedRef = useRef(onLoaded);
   useEffect(() => {
-    if (quizIdForTrail) onLoaded?.({ assessmentId: quizIdForTrail, title: String(detail?.assessmentTitle ?? "") });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quizIdForTrail]);
+    onLoadedRef.current = onLoaded;
+  });
+  useEffect(() => {
+    if (quizIdForTrail) onLoadedRef.current?.({ assessmentId: quizIdForTrail, title: loadedTitle });
+  }, [quizIdForTrail, loadedTitle]);
 
   const items = useMemo<ResolvedItem[]>(() => {
     if (!detail) return [];
@@ -324,10 +281,9 @@ export default function SubmissionReview({
       });
       setSaved(true);
       setReevaluating(false);
-      setReloadNonce((n) => n + 1);
       onSaved();
     } catch (cause) {
-      revealError(getApiErrorMessage(cause));
+      revealError(apiErrorMessage(cause, "Unable to complete this request."));
     } finally {
       setSaving(false);
     }
@@ -434,7 +390,6 @@ export default function SubmissionReview({
 
   const hasReliableCorrectCount =
     items.length > 0 &&
-    !questionsFailed &&
     items.every((item) => item.isAutoGraded) &&
     items.some((item) => item.hasAnswerRow && typeof item.isCorrect === "boolean");
   const correctCount = hasReliableCorrectCount
@@ -514,7 +469,6 @@ export default function SubmissionReview({
       <QuizPageReview
         detail={detail}
         items={items}
-        questionsFailed={questionsFailed}
         activeIndex={activeIndex}
         onSelectQuestion={goToQuestion}
         obtainedMarks={obtainedMarks}
@@ -687,13 +641,6 @@ export default function SubmissionReview({
             "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-white px-4 py-4 sm:px-6 sm:py-5 [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]"
         )}
       >
-        {questionsFailed && (
-          <p className="rounded-[8px] border border-amber-200 bg-amber-50 px-3.5 py-2 text-[12.5px] text-amber-800">
-            Question option definitions could not be loaded cleanly. Choice labels may be
-            unavailable.
-          </p>
-        )}
-
         <div className="space-y-8">
           {items.map((item, idx) => {
             if (singleMode && idx !== activeIndex) return null;

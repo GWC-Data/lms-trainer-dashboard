@@ -1,8 +1,28 @@
 import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from "axios";
+import { emitDataChanged } from "@/lib/dataEvents";
 import { noteApiActivity } from "@/lib/idleSession";
 import { ApiErrorInfo, ApiStateStatus } from "../types/common.types";
 
 export const API_BASE_URL = "/api/v1";
+
+declare module "axios" {
+  interface AxiosRequestConfig {
+    silentErrors?: boolean;
+  }
+}
+
+export const API_ERROR_EVENT = "teqcertify:api-error";
+
+const announceFailure = (error: AxiosError): void => {
+  if (typeof window === "undefined" || error.code === "ERR_CANCELED" || error.config?.silentErrors) return;
+  const status = error.response?.status;
+  const message = !error.response
+    ? "Could not reach the server. Check your connection and try again."
+    : status !== undefined && status >= 500
+      ? "Something went wrong on our side. Please try again in a moment."
+      : null;
+  if (message) window.dispatchEvent(new CustomEvent(API_ERROR_EVENT, { detail: { message } }));
+};
 
 const XHR_HEADER = { "X-Requested-With": "XMLHttpRequest" } as const;
 
@@ -24,10 +44,8 @@ const processQueue = (error: unknown) => {
 
 export const setApiClientSession = (userId: string | null): void => {
   sessionKey = userId;
-  if (userId === null) inFlightGetRequests.clear();
+  if (userId === null) clearGetCache();
 };
-
-export const getApiClientSession = (): string | null => sessionKey;
 
 export const setOnTokenExpiredCallback = (callback: () => void): void => {
   onTokenExpiredCallback = callback;
@@ -44,10 +62,36 @@ export const apiClient: AxiosInstance = axios.create({
 });
 
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
+const resolvedGets = new Map<string, { at: number; data: unknown }>();
+let lastWriteAt = 0;
+
+const canonicalKey = (url: string, params?: unknown): string => {
+  const entries = Object.entries((params ?? {}) as Record<string, unknown>)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([key, value]): [string, string] => [key, String(value)])
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${sessionKey ?? ""}|${url}?${new URLSearchParams(entries).toString()}`;
+};
+
+export const clearGetCache = (): void => {
+  lastWriteAt = Date.now();
+  resolvedGets.clear();
+  inFlightGetRequests.clear();
+};
+
+export function peekResolvedGet<T = unknown>(url: string, maxAgeMs: number, params?: unknown): T | undefined {
+  const entry = resolvedGets.get(canonicalKey(url, params));
+  return entry && Date.now() - entry.at < maxAgeMs ? (entry.data as T) : undefined;
+}
+
+export function seedResolvedGet(url: string, data: unknown, startedAt: number, params?: unknown): void {
+  if (startedAt < lastWriteAt) return;
+  if (resolvedGets.size > 200) resolvedGets.clear();
+  resolvedGets.set(canonicalKey(url, params), { at: Date.now(), data });
+}
 
 export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestConfig): Promise<T> {
-  const paramsKey = config?.params ? JSON.stringify(config.params) : "";
-  const key = `${sessionKey ?? ""}|${url}?${paramsKey}`;
+  const key = canonicalKey(url, config?.params);
 
   if (inFlightGetRequests.has(key)) {
     return inFlightGetRequests.get(key) as Promise<T>;
@@ -57,7 +101,7 @@ export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestC
     .get<T>(url, config)
     .then((response) => response.data)
     .finally(() => {
-      inFlightGetRequests.delete(key);
+      if (inFlightGetRequests.get(key) === promise) inFlightGetRequests.delete(key);
     });
 
   inFlightGetRequests.set(key, promise);
@@ -89,11 +133,23 @@ const BACKGROUND_PATH = /^\/(auth\/(me|refresh|session|sessions)|notifications\/
 const countsAsActivity = (url?: string): boolean =>
   Boolean(url) && !BACKGROUND_PATH.test((url ?? "").split("?", 1)[0]);
 
+const WRITE_METHODS = new Set(["post", "put", "patch", "delete"]);
+const NOT_A_DATA_WRITE = /^\/(auth|notifications)(\/|$|\?)|\/preview(\/|$|\?)/;
+
+const isDataWrite = (config?: InternalAxiosRequestConfig): boolean => {
+  const url = (config?.url ?? "").split("?", 1)[0];
+  return WRITE_METHODS.has((config?.method ?? "get").toLowerCase()) && !NOT_A_DATA_WRITE.test(url);
+};
+
 const PUBLIC_AUTH_PATHS = ["/auth/reset-password", "/auth/forgot-password", "/auth/accept-invite"];
 apiClient.interceptors.response.use(
   (response) => {
     if (response.status < 300 && countsAsActivity(response.config?.url)) {
       noteApiActivity();
+    }
+    if (response.status < 300 && isDataWrite(response.config)) {
+      clearGetCache();
+      emitDataChanged(response.config?.url ?? "");
     }
     return response;
   },
@@ -143,6 +199,7 @@ apiClient.interceptors.response.use(
       }
     }
 
+    announceFailure(error);
     return Promise.reject(error);
   }
 );

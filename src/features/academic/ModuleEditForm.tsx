@@ -12,9 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { emitDataChanged } from "@/lib/dataEvents";
-import { getModule } from "@/services/api/moduleViewerApi";
+import { MODULES_PAGE, type ModuleRecord } from "@/services/pages/modules";
 import { useAppSelector } from "@/store/hooks";
 
 interface EditValues {
@@ -45,58 +45,34 @@ export default function ModuleEditForm({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
   const permissions = authUser?.permissions ?? [];
   const canUpdate = permissions.includes("module:update");
 
-  const [mod, setMod] = useState<Row | null>(null);
+  const view = usePageView<ModuleRecord>(MODULES_PAGE, { view: "record", id: moduleId });
+  const mod: Row | null = view.data;
+  const [loadedFor, setLoadedFor] = useState("");
   const [initial, setInitial] = useState<EditValues>({ title: "", description: "", sequence: "1" });
   const [values, setValues] = useState<EditValues>({ title: "", description: "", sequence: "1" });
   const [errors, setErrors] = useState<EditErrors>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
   const [saving, setSaving] = useState(false);
+
+  if (view.data && loadedFor !== moduleId) {
+    const init = toEditValues(view.data);
+    setLoadedFor(moduleId);
+    setInitial(init);
+    setValues(init);
+    setErrors({});
+  }
+
+  const notFound = view.errorStatus === 400 || view.errorStatus === 404;
+  const loadError = view.error
+    ? { message: notFound ? "This module was not found, or you are not assigned to it." : view.error, notFound }
+    : null;
 
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-
-    getModule(moduleId)
-      .then((row) => {
-        if (cancelled) return;
-        const init = toEditValues(row);
-        setMod(row);
-        setInitial(init);
-        setValues(init);
-        setErrors({});
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        const parsed = parseApiError(cause, "The module could not be loaded.");
-        setMod(null);
-        setLoadError({
-          message:
-            parsed.status === 400 || parsed.status === 404
-              ? "This module was not found, or you are not assigned to it."
-              : parsed.message,
-          notFound: parsed.status === 400 || parsed.status === 404,
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [moduleId, tick]);
-
   const canEditModule = Boolean(
-    mod && canUpdate && mod.batchId && String(mod.createdBy ?? "") === currentUserId
+    mod && canUpdate && mod.batchId && mod.isMine
   );
 
   const dirty = Boolean(
@@ -112,7 +88,7 @@ export default function ModuleEditForm({
 
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  if (loading) {
+  if (!mod && !loadError) {
     return (
       <div className="space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-5" role="status" aria-label="Loading module">
         <Skeleton className="h-5 w-40" />
@@ -136,7 +112,7 @@ export default function ModuleEditForm({
             Back to module
           </Button>
           {!loadError?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -204,7 +180,6 @@ export default function ModuleEditForm({
         sequence: Number(values.sequence.trim()),
       };
       await mutate("put", `/modules/${encodeURIComponent(moduleId)}`, payload);
-      emitDataChanged("/modules");
       onDirtyChange?.(false);
       toast.success("Module updated");
       onSaved();

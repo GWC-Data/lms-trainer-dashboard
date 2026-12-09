@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeFromPath } from "@/features/detail/rowLinks";
@@ -18,11 +18,12 @@ import {
   kindLabel,
   kindOf,
 } from "@/features/materials/MaterialViewer";
-import { listAll, mutate } from "@/features/workspace/api";
+import { mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { getModule, listModuleMaterials } from "@/services/api/moduleViewerApi";
+import { MODULES_PAGE, type ModuleDetailView } from "@/services/pages/modules";
 import { useAppSelector } from "@/store/hooks";
 import { CustomizeModuleDialog, HideModuleDialog, ResetModuleDialog, useCourseBatches } from "./ModuleOverrideDialogs";
 import ModuleMaterialUploadDialog from "./ModuleMaterialUploadDialog";
@@ -60,21 +61,18 @@ function BackLink() {
 export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const router = useRouter();
   const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
   const permissions = authUser?.permissions ?? [];
   const canUpdate = permissions.includes("module:update");
   const canDelete = permissions.includes("module:delete");
 
-  const [mod, setModule] = useState<Row | null>(null);
-  const [materials, setMaterials] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [materialsError, setMaterialsError] = useState("");
-  const [selected, setSelected] = useState(OVERVIEW);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<ModuleDetailView>(MODULES_PAGE, { view: "detail", id: moduleId });
+  const mod: Row | null = view.data?.module ?? null;
+  const materials = useMemo<Row[]>(() => view.data?.materials ?? [], [view.data]);
+  const hiddenMaterials = useMemo<Row[]>(() => view.data?.hiddenMaterials ?? [], [view.data]);
+  const [selection, setSelection] = useState({ moduleId, id: OVERVIEW });
+  const selected = selection.moduleId === moduleId ? selection.id : OVERVIEW;
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [hiddenMaterials, setHiddenMaterials] = useState<Row[]>([]);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [overrideDialog, setOverrideDialog] = useState<"edit" | "hide" | "reset" | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -88,57 +86,13 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
 
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setMaterialsError("");
-    setSelected(OVERVIEW);
-
-    getModule(moduleId)
-      .then(async (row) => {
-        if (cancelled) return;
-        setModule(row);
-        try {
-          const list = await listModuleMaterials(moduleId);
-          const hidden = row.isCustom
-            ? await listAll("/materials", { moduleId, status: "ACTIVE", includeHidden: "true" }).catch(() => [])
-            : [];
-          if (!cancelled) {
-            setMaterials(list);
-            setHiddenMaterials(hidden);
-          }
-        } catch (cause) {
-          if (!cancelled) {
-            setMaterials([]);
-            setHiddenMaterials([]);
-            setMaterialsError(apiErrorMessage(cause, "The learning materials could not be loaded."));
-          }
-        }
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        const parsed = parseApiError(cause, "The module could not be loaded.");
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setModule(null);
-        setError({ message: parsed.message, notFound: status === 404 || status === 400 });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [moduleId, tick]);
-
   const active = useMemo(() => materials.find((m) => String(m.id) === selected) ?? null, [materials, selected]);
 
   const choose = useCallback((next: string) => {
-    setSelected(next);
-  }, []);
+    setSelection({ moduleId, id: next });
+  }, [moduleId]);
 
-  if (loading) {
+  if (!mod && !view.error) {
     return (
       <div className="space-y-4" role="status" aria-label="Loading module">
         <BackLink />
@@ -151,7 +105,8 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
     );
   }
 
-  if (error || !mod) {
+  if (!mod) {
+    const notFound = view.errorStatus === 404 || view.errorStatus === 400;
     return (
       <div className="space-y-4">
         <BackLink />
@@ -160,15 +115,13 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
           <p className="text-[16px] font-semibold text-[#142B49]">
-            {error?.notFound ? "Module not found" : "The module could not be loaded"}
+            {notFound ? "Module not found" : "The module could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound
-              ? "This module does not exist, or it is not part of a course you are assigned to."
-              : error?.message}
+            {notFound ? "This module does not exist, or it is not part of a course you are assigned to." : view.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -180,7 +133,7 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const description = mod.description ? String(mod.description).trim() : "";
   const hours = mod.durationHours == null || mod.durationHours === "" ? null : Number(mod.durationHours);
   const duration = hours == null ? "Not set" : `${hours} ${hours === 1 ? "hour" : "hours"}`;
-  const isOwnBatchModule = Boolean(mod.batchId && String(mod.createdBy ?? "") === currentUserId);
+  const isOwnBatchModule = Boolean(mod.batchId && mod.isMine);
   const canEditModule = Boolean(canUpdate && isOwnBatchModule);
   const shared = isSharedModule(mod);
   const copy = isCustomisedCopy(mod);
@@ -193,7 +146,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
   const afterOverride = () => {
     setOverrideDialog(null);
     if (copy) router.replace(LIST_PATH);
-    else setTick((n) => n + 1);
   };
 
   const stats: Array<{ label: string; value: string; note?: string; icon: typeof User }> = [
@@ -390,15 +342,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
               </p>
             )}
 
-            {materialsError && (
-              <p role="alert" className="mt-3 text-[13px] text-destructive">
-                {materialsError}{" "}
-                <button type="button" className="font-medium underline" onClick={() => setTick((n) => n + 1)}>
-                  Retry
-                </button>
-              </p>
-            )}
-
             {materials.length > 0 ? (
               <ul className="mt-2 divide-y divide-[#F1F5F9]">
                 {materials.map((m) => {
@@ -437,13 +380,13 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                         Open
                         {kind === "link" && <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
                       </Button>
-                      {copy && Boolean(m.canHide) && canUpdateMaterial && (
+                      {copy && !m.batchId && canUpdateMaterial && (
                         <Button type="button" variant="outline" onClick={() => setMaterialAction({ kind: "hide", material: m })} className="shrink-0 gap-1.5 rounded-[6px] max-sm:min-h-11">
                           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                           Remove from this batch
                         </Button>
                       )}
-                      {Boolean(m.batchId) && Boolean(m.canDelete ?? true) && canDeleteMaterial && Boolean(mod.batchId) && (
+                      {Boolean(m.batchId) && canDeleteMaterial && Boolean(mod.batchId) && (
                         <Button type="button" variant="outline" onClick={() => setMaterialAction({ kind: "delete", material: m })} className="shrink-0 gap-1.5 rounded-[6px] border-red-200 text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 max-sm:min-h-11">
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           Delete
@@ -454,15 +397,13 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                 })}
               </ul>
             ) : (
-              !materialsError && (
-                <div className="mt-3 flex flex-col items-center rounded-[6px] border border-dashed border-[#CBD5E1] px-6 py-8 text-center">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
-                    <FileText className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <p className="mt-2 text-[14px] font-medium text-[#142B49]">No learning materials yet</p>
-                  <p className="mt-0.5 max-w-sm text-[13px] text-[#64748B]">No materials have been attached to this module yet.</p>
-                </div>
-              )
+              <div className="mt-3 flex flex-col items-center rounded-[6px] border border-dashed border-[#CBD5E1] px-6 py-8 text-center">
+                <span className="flex h-9 w-9 items-center justify-center rounded-[6px] bg-[#FDF3F0] text-[#DE896A]">
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <p className="mt-2 text-[14px] font-medium text-[#142B49]">No learning materials yet</p>
+                <p className="mt-0.5 max-w-sm text-[13px] text-[#64748B]">No materials have been attached to this module yet.</p>
+              </div>
             )}
 
             {copy && hiddenMaterials.length > 0 && (
@@ -493,7 +434,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
                               try {
                                 await unhideMaterial(String(m.id), [String(mod.batchId)]);
                                 toast.success("Material restored for this batch.");
-                                setTick((n) => n + 1);
                               } catch (cause) {
                                 toast.error(apiErrorMessage(cause, "Could not restore this material."));
                               } finally {
@@ -533,7 +473,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
           onClose={() => setUploadOpen(false)}
           onCreated={() => {
             toast.success("Material added to this batch.");
-            setTick((n) => n + 1);
           }}
           moduleId={moduleId}
           moduleTitle={String(mod.title ?? "Module")}
@@ -571,7 +510,6 @@ export default function ModuleDetailPage({ moduleId }: { moduleId: string }) {
               toast.success("Material deleted.");
             }
             setMaterialAction(null);
-            setTick((n) => n + 1);
           } catch (cause) {
             toast.error(apiErrorMessage(cause, "Could not update this material."));
           } finally {

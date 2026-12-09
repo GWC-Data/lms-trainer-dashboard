@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Download, ExternalLink, Maximize2, Minimize2, Trash2 } from "lucide-react";
@@ -17,80 +17,35 @@ import {
   kindOf,
   useMaterialAsset,
 } from "@/features/materials/MaterialViewer";
-import { mutate, type Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { mutate } from "@/features/workspace/api";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
-import { deduplicatedGet } from "@/services/api/apiClient";
-import { getModule } from "@/services/api/moduleViewerApi";
+import { MATERIALS_PAGE, type MaterialDetail } from "@/services/pages/materials";
 import { useAppSelector } from "@/store/hooks";
+import { MATERIALS_PATH, materialsListHref } from "./materialsList";
 import styles from "./MaterialViewer.module.css";
 
 export default function MaterialDetailPage({ materialId }: { materialId: string }) {
   const router = useRouter();
-  const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
-  const canDelete = (authUser?.permissions ?? []).includes("material:delete");
+  const canDelete = useAppSelector((state) => state.auth.user?.permissions ?? []).includes("material:delete");
 
-  const [material, setMaterial] = useState<Row | null>(null);
-  const [moduleTitle, setModuleTitle] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const detail = usePageView<MaterialDetail>(MATERIALS_PAGE, { view: "detail", id: materialId });
+  const material = detail.data;
+  const notFound = detail.errorStatus === 404 || detail.errorStatus === 400;
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const asset = useMaterialAsset(material);
-  usePublishCrumbTitle(materialId, material?.title ? String(material.title) : undefined);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setModuleTitle("");
-    deduplicatedGet<Envelope<Row>>(`/materials/${encodeURIComponent(materialId)}`)
-      .then(async (response) => {
-        if (cancelled) return;
-        const row = response.data;
-        setMaterial(row);
-        if (row.courseModuleId) {
-          try {
-            const mod = await getModule(String(row.courseModuleId));
-            if (!cancelled && mod.title) setModuleTitle(String(mod.title));
-          } catch {
-            /* module title is optional context */
-          }
-        }
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setMaterial(null);
-        setError({
-          message: parseApiError(cause, "The material could not be loaded.").message,
-          notFound: status === 404 || status === 400,
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [materialId, tick]);
+  usePublishCrumbTitle(materialId, material?.title || undefined);
 
   const back = (
     <Link
-      href="/trainer/content/documents"
+      href={MATERIALS_PATH}
       onClick={(event) => {
         event.preventDefault();
-        try {
-          sessionStorage.setItem("trainer.materials.restore", "1");
-        } catch {
-          /* ignore */
-        }
-        router.push("/trainer/content/documents");
+        router.push(materialsListHref());
       }}
       className="group inline-flex w-fit items-center gap-1.5 rounded-[6px] text-[13px] font-medium text-[#8C4438] transition-colors duration-150 hover:text-[#3F1C16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
     >
@@ -102,7 +57,7 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
     </Link>
   );
 
-  if (loading) {
+  if (!material && !detail.error) {
     return (
       <div
         className={cn(styles.workspaceShell, "flex min-w-0 flex-col gap-4")}
@@ -127,7 +82,7 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
     );
   }
 
-  if (error || !material) {
+  if (!material) {
     return (
       <div className={cn(styles.pageEnter, "space-y-4")}>
         {back}
@@ -136,15 +91,15 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
           <p className="text-[15px] font-semibold text-[#142B49]">
-            {error?.notFound ? "Material not found" : "The material could not be loaded"}
+            {notFound ? "Material not found" : "The material could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound
+            {notFound
               ? "This material does not exist, or it is not part of a course or batch you are assigned to."
-              : error?.message}
+              : detail.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => detail.reload()}>
               Try again
             </Button>
           )}
@@ -156,30 +111,26 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
   const kind = kindOf(material);
   const TypeIcon = iconFor(material, kind);
   const size = formatSize(material.sizeBytes);
-  const scope = material.batchId
-    ? String(material.batchName ?? "One batch")
-    : "All batches of the course";
+  const scope = material.batchId ? material.batchName ?? "One batch" : "All batches of the course";
   const fileType =
     material.hasFile === true
       ? kindLabel(material, kind)
       : material.type
-        ? humanize(String(material.type))
+        ? humanize(material.type)
         : "";
 
   const info: Array<{ label: string; value: string; wide?: boolean }> = [
-    { label: "Course", value: String(material.courseName ?? ""), wide: true },
-    { label: "Module", value: moduleTitle, wide: true },
+    { label: "Course", value: material.courseName ?? "", wide: true },
+    { label: "Module", value: material.moduleTitle ?? "", wide: true },
     { label: "Batch scope", value: scope, wide: true },
     { label: "File type", value: fileType },
     { label: "File size", value: material.hasFile === true ? size : "" },
   ].filter((item) => item.value);
 
   const canPreviewOpen = asset.previewable;
-  const rawTitle = String(material.title ?? "Material");
-  const description = material.description ? String(material.description).trim() : "";
-  const canDeleteMaterial = Boolean(
-    canDelete && material.batchId && String(material.uploadedBy ?? "") === currentUserId
-  );
+  const rawTitle = material.title || "Material";
+  const description = material.description ? material.description.trim() : "";
+  const canDeleteMaterial = canDelete && material.canManage;
 
   return (
     <div className={cn(styles.pageEnter, styles.workspaceShell, "flex min-w-0 flex-col gap-2.5 pb-2 lg:pb-0")}>
@@ -331,7 +282,7 @@ export default function MaterialDetailPage({ materialId }: { materialId: string 
             await mutate("delete", `/materials/${encodeURIComponent(materialId)}`);
             toast.success("Material deleted.");
             setDeleteOpen(false);
-            router.replace("/trainer/content/documents");
+            router.replace(MATERIALS_PATH);
           } catch (cause) {
             toast.error(apiErrorMessage(cause, "Could not delete material."));
           } finally {

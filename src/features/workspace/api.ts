@@ -1,45 +1,18 @@
-import { apiClient as api, getApiClientSession } from '@/services/api/apiClient';
+import { apiClient as api } from '@/services/api/apiClient';
 import { repairUtf8Mojibake } from '@/services/api/projectsApi';
 import { triggerDownload } from '@/lib/utils';
-const LIST_TTL_MS = 60000;
-const listCache = new Map<string, { at: number; promise: Promise<Row[]> }>();
-const clearApiCache = (path = '') => {
-  if (!path) listCache.clear();
-  else for (const key of [...listCache.keys()]) { const cached = key.slice(key.indexOf('|') + 1); if (affects(resourceRoot(path), resourceRoot(cached))) listCache.delete(key); }
-  emitDataChanged(path);
-};
 import type { Row } from './resources';
-import { dateOnly, formatDateOnly } from '@/lib/dateOnly';
-import { affects, emitDataChanged, resourceRoot } from '@/lib/dataEvents';
-export interface Envelope<T> { success: boolean; message: string; data: T; pagination?: {page:number;totalRecords:number;totalPages:number}; meta?: Record<string, unknown> }
-export function listAll(path: string, params: Record<string,string|number> = {}, force = false): Promise<Row[]> {
-  const who = getApiClientSession();
-  if (!who) { listCache.clear(); return fetchAll(path, params); }
-  if (listCache.size > 200) listCache.clear();
-  const cacheKey = who + "|" + path + "?" + JSON.stringify(params);
-  if (!force) {
-    const hit = listCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.promise;
-  }
-  const promise = fetchAll(path, params);
-  listCache.set(cacheKey, { at: Date.now(), promise });
-  promise.catch(() => { if (listCache.get(cacheKey)?.promise === promise) listCache.delete(cacheKey); });
-  return promise;
+
+interface Envelope<T> {
+  success: boolean;
+  message: string;
+  data: T;
+  meta?: Record<string, unknown>;
 }
-async function fetchAll(path: string, params: Record<string,string|number>): Promise<Row[]> {
-  const rows: Row[] = [];
-  let page=1; let pages=1;
-  do {
-    const response = await api.get<Envelope<Row[]>>(path,{params:{...params,page,limit:100}});
-    if (!Array.isArray(response.data.data)) throw new Error('The server returned an unexpected record list.');
-    rows.push(...response.data.data); pages=response.data.pagination?.totalPages??1; page++;
-  } while(page<=pages);
-  return rows;
-}
-export const display = (value: unknown): string => value == null ? '—' : Array.isArray(value) ? value.map(display).join(', ') : typeof value === 'object' ? Object.entries(value as Row).map(([key,item])=>`${key}: ${display(item)}`).join('; ') : String(value);
-export const rowLabel = (row: Row) => String(row.name ?? row.title ?? ([row.firstName,row.lastName].filter(Boolean).join(' ') || row.email || row.code || row.id));
-export async function mutate(method: 'post'|'put'|'patch'|'delete',path: string,body?: Row) {
-  const response=await api.request<Envelope<Row>>({method,url:path,...(body?{data:body}:{})}); clearApiCache(path); return response.data;
+
+export async function mutate(method: 'post' | 'put' | 'patch' | 'delete', path: string, body?: Row) {
+  const response = await api.request<Envelope<Row>>({ method, url: path, ...(body ? { data: body } : {}) });
+  return response.data;
 }
 
 export async function uploadMultipart(
@@ -59,7 +32,6 @@ export async function uploadMultipart(
         }
       : undefined,
   });
-  clearApiCache(path);
   return response.data;
 }
 
@@ -105,23 +77,3 @@ export async function downloadAuthenticatedFile(path: string, fallbackFilename: 
     throw cause;
   }
 }
-
-const DATE_ONLY_KEYS = new Set(['sessionDate','startDate','endDate','dateOfBirth','date']);
-const isTimestampKey = (key: string) => /(At|Start|End|Deadline)$/.test(key) && !DATE_ONLY_KEYS.has(key);
-export const displayCell = (key: string, value: unknown): string => {
-  if (typeof value === 'string' && value) {
-    if (DATE_ONLY_KEYS.has(key)) return formatDateOnly(value) || value;
-    if (isTimestampKey(key) && /^d{4}-d{2}-d{2}T/.test(value)) {
-      const d = new Date(value);
-      if (!Number.isNaN(d.getTime())) return d.toLocaleString();
-    }
-  }
-  return display(value);
-};
-export const toLocalInput = (value: string): string => {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-export { dateOnly };

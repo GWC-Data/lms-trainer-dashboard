@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
@@ -11,9 +11,9 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { mutate, type Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { apiClient } from "@/services/api/apiClient";
+import { mutate } from "@/features/workspace/api";
+import { usePageView } from "@/hooks/usePageQuery";
+import { QUIZZES_PAGE, type QuizPaper } from "@/services/pages/quizzes";
 import { useAppSelector } from "@/store/hooks";
 import { CreateQuizWizard } from "./CreateQuizWizard";
 
@@ -114,60 +114,17 @@ export function QuizCreatePage() {
 
 export function QuizEditPage({ quizId }: { quizId: string }) {
   const { dirtyRef, setDirty, leave, leaveSaved, leaveDeleted } = useGuardedLeave();
-  const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
-  const permissions = authUser?.permissions ?? [];
+  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canUpdate = permissions.includes("assessment:update");
   const canDelete = permissions.includes("assessment:delete");
-  const [quiz, setQuiz] = useState<Row | null>(null);
-  const [questions, setQuestions] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<QuizPaper>(QUIZZES_PAGE, { view: "paper", id: quizId });
+  const quiz = view.data?.quiz ?? null;
+  const questions = view.data?.questions ?? [];
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  usePublishCrumbTitle(quizId, quiz?.title ? String(quiz.title) : undefined);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    const id = encodeURIComponent(quizId);
-
-    Promise.all([
-      apiClient.get<Envelope<Row>>(`/assessments/${id}`, { signal: controller.signal }),
-      apiClient.get<Envelope<Row[]>>(`/assessments/${id}/questions`, { signal: controller.signal }),
-    ])
-      .then(([quizRes, questionsRes]) => {
-        if (controller.signal.aborted) return;
-        const record = quizRes.data?.data ?? null;
-        if (!record || (record.kind && String(record.kind) !== "QUIZ")) {
-          setQuiz(null);
-          setQuestions([]);
-          setError({ message: "This quiz does not exist.", notFound: true });
-          return;
-        }
-        setQuiz(record);
-        const list = questionsRes.data?.data;
-        setQuestions(Array.isArray(list) ? list : []);
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setQuiz(null);
-        setQuestions([]);
-        setError({
-          message: apiErrorMessage(cause, "The quiz could not be loaded."),
-          notFound: status === 404 || status === 400,
-        });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [quizId, tick]);
+  usePublishCrumbTitle(quizId, quiz?.title);
 
   const status = String(quiz?.status ?? "DRAFT");
   const isDraft = status === "DRAFT";
@@ -176,7 +133,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
     ? "Update configuration, questions, schedule, and publish status for this draft quiz."
     : "Published and closed quizzes are read-only to protect trainee attempts and grading integrity.";
 
-  if (loading) {
+  if (!quiz && !view.error) {
     return (
       <Shell title="Edit quiz" subtitle="Loading quiz configuration and question paper..." onBack={leave}>
         <div role="status" aria-label="Loading quiz" className="flex flex-col gap-4">
@@ -190,7 +147,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
     );
   }
 
-  if (error || !quiz) {
+  if (!quiz) {
     return (
       <Shell title="Edit quiz" subtitle="Manage an existing quiz." onBack={leave}>
         <div
@@ -198,16 +155,14 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
           <p className="text-[15px] font-semibold text-[#142B49]">
-            {error?.notFound ? "Quiz not found" : "The quiz could not be loaded"}
+            {notFound ? "Quiz not found" : "The quiz could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound
-              ? "This quiz does not exist, or it is not part of a batch you are assigned to."
-              : error?.message}
+            {notFound ? "This quiz does not exist, or it is not part of a batch you are assigned to." : view.error}
           </p>
           <div className="flex items-center gap-2.5">
-            {!error?.notFound && (
-              <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+            {!notFound && (
+              <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
                 Try again
               </Button>
             )}
@@ -220,16 +175,10 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
     );
   }
 
-  const canDeleteQuiz = Boolean(
-    quiz &&
-      canDelete &&
-      quiz.batchId &&
-      String(quiz.createdBy ?? "") === currentUserId &&
-      quiz.hasActivity === false
-  );
+  const canDeleteQuiz = canDelete && quiz.deletable;
 
   const confirmDeleteQuiz = async () => {
-    if (!quiz || deleting) return;
+    if (deleting) return;
     setDeleting(true);
     try {
       await mutate("delete", `/assessments/${encodeURIComponent(quizId)}`);
@@ -265,7 +214,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
       }
     >
       <CreateQuizWizard
-        key={String(quiz.id ?? quizId)}
+        key={quiz.id}
         quiz={quiz}
         initialQuestions={questions}
         dirtyRef={dirtyRef}
@@ -279,7 +228,7 @@ export function QuizEditPage({ quizId }: { quizId: string }) {
           if (!next) setDeleteOpen(false);
         }}
         title="Delete quiz"
-        description={`Delete ${String(quiz.title ?? "quiz")}? This cannot be undone.`}
+        description={`Delete ${quiz.title || "quiz"}? This cannot be undone.`}
         confirmLabel="Delete"
         variant="destructive"
         busy={deleting}

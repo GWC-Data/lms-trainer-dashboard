@@ -1,39 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo } from "react";
 import Link from "next/link";
-import { CheckCircle2, Clock, FolderOpen, RefreshCw, SearchX, Timer, Users } from "lucide-react";
-import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Clock, FolderOpen, SearchX, Timer, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { formatPercent } from "@/features/detail/columns";
-import { downloadAuthenticatedFile } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import {
-  getProjectReport,
-  projectReportExportPath,
+  projectExportPath,
   type ProjectCellStatus,
-  type ProjectReport,
   type ProjectReportCell,
   type ProjectReportRow,
-} from "@/services/api/projectsApi";
+  type ProjectReportSummary,
+} from "@/services/pages/reports";
 import {
   AcademicScopeFields,
   DownloadReportButton,
   ReportFilterCard,
   ReportFilterField,
-  useAcademicBatchScope,
+  ReportTableToolbar,
+  RetryBatchesNote,
+  useReportDownload,
+  useReportPage,
 } from "./ReportFilterLayout";
 import { ReportKpiStrip, type ReportKpiItem } from "./ReportKpiStrip";
-import { readJson, shouldRestoreReports, writeJson } from "./reportsState";
-
-const PANEL_STATE_KEY = "trainer.reports.projectPanel";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All" },
@@ -90,134 +83,40 @@ function Cell({ cell, onOpen }: { cell: ProjectReportCell; onOpen: (submissionId
   );
 }
 
-export function ProjectReportPanel({
-  batches,
-  batchesLoaded,
-  batchesError = "",
-  onRetryBatches,
-  refreshKey,
-  onOpenSubmission,
-}: {
-  batches: Row[];
-  batchesLoaded: boolean;
-  batchesError?: string;
-  onRetryBatches?: () => void;
-  refreshKey: number;
-  onOpenSubmission: (submissionId: string) => void;
-}) {
-  const [institutionId, setInstitutionId] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [assignmentId, setAssignmentId] = useState("");
-  const [status, setStatus] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [term, setTerm] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  const [tick, setTick] = useState(0);
-  const [restored, setRestored] = useState(false);
+export function ProjectReportPanel() {
+  const router = useRouter();
+  const report = useReportPage<ProjectReportRow, ProjectReportSummary>("projects", {
+    prefix: "prj.",
+    filterKeys: ["projectId", "status"],
+    resetKeys: ["projectId"],
+  });
+  const { query, summary: data, batchEff, institutionEff, courseEff } = report;
+  const projects = useMemo(() => data?.projects ?? [], [data]);
+  const projectPick = query.filters.projectId ?? "";
+  const projectEff = projects.some((p) => p.id === projectPick) ? projectPick : "";
+  const selectedProject = projects.find((p) => p.id === data?.selectedProjectId);
+  const loading = Boolean(batchEff) && report.loading;
+  const hasGraded = (data?.gradedProjects ?? 0) > 0;
+  const download = useReportDownload("Project report");
+  const canDownload = Boolean(institutionEff && courseEff && batchEff && data && projects.length > 0);
+  const onOpenSubmission = useCallback(
+    (submissionId: string) => router.push(`/trainer/projects/${encodeURIComponent(submissionId)}`),
+    [router]
+  );
 
-  useEffect(() => {
-    if (shouldRestoreReports()) {
-      const saved = readJson<{ institutionId?: string; courseId?: string; batchId?: string; assignmentId?: string; status?: string; search?: string }>(PANEL_STATE_KEY);
-      if (saved) {
-        setInstitutionId(saved.institutionId ?? "");
-        setCourseId(saved.courseId ?? "");
-        setBatchId(saved.batchId ?? "");
-        setAssignmentId(saved.assignmentId ?? "");
-        setStatus(saved.status ?? "");
-        setSearchInput(saved.search ?? "");
-        setTerm((saved.search ?? "").trim());
-      }
-    }
-    setRestored(true);
-  }, []);
-
-  useEffect(() => {
-    if (!restored) return;
-    writeJson(PANEL_STATE_KEY, { institutionId, courseId, batchId, assignmentId, status, search: searchInput });
-  }, [restored, institutionId, courseId, batchId, assignmentId, status, searchInput]);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => setTerm(searchInput.trim()), 400);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  const filterNonCancelled = useCallback((b: { status: string }) => !isBatchCancelled(b), []);
-  const scope = useAcademicBatchScope({ batches, filterBatch: filterNonCancelled, institutionId, courseId, batchId });
-  const { eligible, institutions, institutionEff, courses, courseEff, scopedBatches, batchEff } = scope;
-
-  const [state, setState] = useState<{
-    batchId: string;
-    data: ProjectReport | null;
-    projects: ProjectReport["projects"];
-    error: string;
-    loading: boolean;
-  }>({ batchId: "", data: null, projects: [], error: "", loading: false });
-
-  const projectsKnown = state.batchId === batchEff;
-  const projectEff = projectsKnown && state.projects.some((p) => p.id === assignmentId) ? assignmentId : "";
-
-  useEffect(() => setPage(1), [batchEff, projectEff, status, term, size]);
-
-  useEffect(() => {
-    if (!batchEff) return;
-    const controller = new AbortController();
-    setState((s) => ({
-      ...s,
-      loading: true,
-      error: "",
-      ...(s.batchId === batchEff ? {} : { data: null, projects: [], batchId: batchEff }),
-    }));
-    getProjectReport(batchEff, { assignmentId: projectEff, status, search: term, page, limit: size }, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setState({ batchId: batchEff, data, projects: data.projects, error: "", loading: false });
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) {
-          setState((s) => ({ ...s, data: null, error: apiErrorMessage(cause, "The project report could not be loaded."), loading: false }));
-        }
-      });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchEff, projectEff, status, term, page, size, tick, refreshKey]);
-
-  const data = projectsKnown ? state.data : null;
-  const loading = Boolean(batchEff) && state.loading;
-  const hasGraded = (data?.summary.gradedProjects ?? 0) > 0;
-
-  const [downloading, setDownloading] = useState(false);
-  const lock = useRef(false);
-  const canDownload = Boolean(institutionEff && courseEff && batchEff && data && state.projects.length > 0);
-  const download = useCallback(async () => {
-    if (!canDownload || lock.current) return;
-    lock.current = true;
-    setDownloading(true);
-    try {
-      await downloadAuthenticatedFile(projectReportExportPath(batchEff, projectEff || undefined), "Project_Report.xlsx");
-      toast.success("Project report downloaded");
-    } catch (cause) {
-      toast.error("The project report could not be generated", { description: apiErrorMessage(cause) });
-    } finally {
-      lock.current = false;
-      setDownloading(false);
-    }
-  }, [canDownload, batchEff, projectEff]);
-
-  const summary = data?.summary;
-  const kpis: ReportKpiItem[] = summary
+  const kpis: ReportKpiItem[] = data
     ? [
-        { label: "Trainee-project assignments", value: summary.traineeProjectPairs, icon: Users, iconClass: "text-[#DE896A]" },
-        { label: "Submitted", value: summary.submitted, icon: CheckCircle2, iconClass: "text-[#10B981]" },
-        { label: "Late", value: summary.late, icon: Timer, iconClass: "text-[#F59E0B]" },
-        { label: "Pending", value: summary.pending, icon: Clock, iconClass: "text-[#64748B]" },
-        ...(summary.gradedProjects > 0 ? [{ label: "Graded", value: summary.evaluated, icon: FolderOpen, iconClass: "text-[#6366F1]" }] : []),
+        { label: "Trainee-project assignments", value: data.traineeProjectPairs, icon: Users, iconClass: "text-[#DE896A]" },
+        { label: "Submitted", value: data.submitted, icon: CheckCircle2, iconClass: "text-[#10B981]" },
+        { label: "Late", value: data.late, icon: Timer, iconClass: "text-[#F59E0B]" },
+        { label: "Pending", value: data.pending, icon: Clock, iconClass: "text-[#64748B]" },
+        ...(data.gradedProjects > 0 ? [{ label: "Graded", value: data.evaluated, icon: FolderOpen, iconClass: "text-[#6366F1]" }] : []),
       ]
     : [];
 
   const columns: Column<ProjectReportRow>[] = useMemo(() => {
-    const projects = data?.projects ? (data.selectedProject ? [data.selectedProject] : state.projects) : state.projects;
-    const fill = projects.length === 0;
+    const shown = selectedProject ? [selectedProject] : projects;
+    const fill = shown.length === 0;
     return [
       {
         key: "registrationNumber",
@@ -233,7 +132,7 @@ export function ProjectReportPanel({
         tooltipValue: (r) => r.name,
         cell: (r) => <span className="truncate text-[13px] font-medium text-[#142B49]">{r.name}</span>,
       },
-      ...projects.map(
+      ...shown.map(
         (p, i): Column<ProjectReportRow> => ({
           key: `prj-${p.id}`,
           header: p.maxMarks ? `${p.title} (max ${p.maxMarks})` : p.title,
@@ -291,15 +190,15 @@ export function ProjectReportPanel({
         cell: (r) => <span className="text-[13px] tabular-nums">{r.completionPct === null ? "—" : formatPercent(r.completionPct) || "—"}</span>,
       },
     ];
-  }, [data, state.projects, hasGraded, onOpenSubmission]);
+  }, [projects, selectedProject, hasGraded, onOpenSubmission]);
 
-  const hasFilters = Boolean(term || status);
-  const noProjects = Boolean(data) && state.projects.length === 0;
-  const empty = batchesError
-    ? { title: "Batches could not be loaded", hint: batchesError }
-    : !batchesLoaded
+  const hasFilters = report.hasFilters;
+  const noProjects = Boolean(data) && projects.length === 0;
+  const empty = report.batchesError
+    ? { title: "Batches could not be loaded", hint: report.batchesError }
+    : !report.batchesLoaded
     ? { title: "Loading batches...", hint: "Fetching your assigned batches." }
-    : eligible.length === 0
+    : report.eligible.length === 0
     ? { title: "No eligible batches", hint: "Project reports appear once you are assigned to an active, planned, or completed batch." }
     : noProjects
     ? { title: "No projects assigned to this batch yet.", hint: "" }
@@ -308,55 +207,17 @@ export function ProjectReportPanel({
     : { title: "No trainees found", hint: "Trainees appear here once enrolled in this batch." };
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 flex-1 sm:max-w-[320px]">
-        <label htmlFor="prj-report-search" className="sr-only">
-          Search trainee or registration no.
-        </label>
-        <Input
-          id="prj-report-search"
-          type="search"
-          placeholder="Search trainee or registration no."
-          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-          disabled={!batchEff}
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-        />
-      </div>
-      <div className="flex items-center gap-2">
-        {hasFilters && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-            onClick={() => {
-              setSearchInput("");
-              setTerm("");
-              setStatus("");
-            }}
-          >
-            Clear filters
-          </Button>
-        )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
-              onClick={() => setTick((n) => n + 1)}
-              disabled={!batchEff || loading}
-              aria-label="Refresh project report"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]"}`} aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh project report</TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
+    <ReportTableToolbar
+      id="prj-report-search"
+      placeholder="Search trainee or registration no."
+      search={query.searchInput}
+      onSearch={query.setSearchInput}
+      disabled={!batchEff}
+      loading={loading}
+      onRefresh={report.retry}
+      caption="project report"
+      onClear={hasFilters ? report.clearFilters : undefined}
+    />
   );
 
   return (
@@ -365,53 +226,26 @@ export function ProjectReportPanel({
         ariaLabel="Project report selection"
         hint="Counts reflect trainee-project pairs across the batch."
         tooltip="Projects are the ones you assigned to the batch. Search and status narrow the table only; the Excel export always contains the full batch roster."
-        actionNote={
-          batchesError && onRetryBatches ? (
-            <button type="button" className="font-medium text-[#8C4438] underline" onClick={onRetryBatches}>
-              Retry loading batches
-            </button>
-          ) : undefined
-        }
+        actionNote={<RetryBatchesNote report={report} />}
       >
         <div className="flex flex-1 flex-wrap items-end gap-3">
           <AcademicScopeFields
+            report={report}
             idPrefix="prj-rep"
-            batchesLoaded={batchesLoaded}
-            emptyInstitutionPlaceholder={scope.allBatches.length === 0 ? "No batches assigned" : "No eligible batches"}
-            institutionValue={institutionEff}
-            institutions={institutions}
-            onInstitutionChange={(val) => {
-              setInstitutionId(val);
-              setCourseId("");
-              setBatchId("");
-              setAssignmentId("");
-            }}
-            courseValue={courseEff}
-            courses={courses}
-            onCourseChange={(val) => {
-              setCourseId(val);
-              setBatchId("");
-              setAssignmentId("");
-            }}
-            batchValue={batchEff}
-            batches={scopedBatches}
-            onBatchChange={(val) => {
-              setBatchId(val);
-              setAssignmentId("");
-            }}
+            emptyInstitutionPlaceholder={report.allBatches.length === 0 ? "No batches assigned" : "No eligible batches"}
           />
 
           <ReportFilterField htmlFor="prj-rep-project" label="Project" className="w-full sm:w-[calc(50%-6px)] lg:min-w-[155px] lg:flex-1">
             <DropdownSelect
               id="prj-rep-project"
               className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-              disabled={!batchEff || state.projects.length === 0}
+              disabled={!batchEff || projects.length === 0}
               value={projectEff}
-              onValueChange={setAssignmentId}
+              onValueChange={(val) => query.setFilter("projectId", val)}
               placeholder="All projects"
               options={[
                 { value: "", label: "All projects" },
-                ...state.projects.map((p) => ({ value: p.id, label: p.title, description: p.maxMarks ? `${p.maxMarks} marks` : undefined })),
+                ...projects.map((p) => ({ value: p.id, label: p.title, description: p.maxMarks ? `${p.maxMarks} marks` : undefined })),
               ]}
             />
           </ReportFilterField>
@@ -421,14 +255,18 @@ export function ProjectReportPanel({
               id="prj-rep-status"
               className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff}
-              value={status}
-              onValueChange={setStatus}
+              value={report.status}
+              onValueChange={report.setStatus}
               placeholder="All"
               options={STATUS_OPTIONS}
             />
           </ReportFilterField>
 
-          <DownloadReportButton busy={downloading} disabled={!canDownload} onClick={download} />
+          <DownloadReportButton
+            busy={download.busy}
+            disabled={!canDownload}
+            onClick={() => download.run(projectExportPath(batchEff, projectEff || undefined), "Project_Report.xlsx")}
+          />
         </div>
       </ReportFilterCard>
 
@@ -437,13 +275,13 @@ export function ProjectReportPanel({
       <DataTable<ProjectReportRow>
         caption="Project report"
         columns={columns}
-        rows={batchEff && data ? data.rows : []}
+        rows={batchEff ? report.rows : []}
         rowKey={(r) => r.traineeId}
         rowHeight={46}
         toolbar={toolbar}
         loading={loading && !data}
-        error={state.error}
-        onRetry={() => setTick((n) => n + 1)}
+        error={report.error}
+        onRetry={report.retry}
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={hasFilters ? SearchX : FolderOpen}
@@ -454,12 +292,12 @@ export function ProjectReportPanel({
             </Button>
           ) : undefined
         }
-        page={data?.pagination.page ?? 1}
-        totalPages={data?.pagination.totalPages ?? 1}
-        totalRecords={data?.pagination.totalRecords ?? 0}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         containerClassName={gridContainerClass}
       />
     </div>

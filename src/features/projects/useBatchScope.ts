@@ -1,102 +1,95 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage } from "@/lib/apiErrors";
+import { useCallback, useMemo, useState } from "react";
+import { useLookups } from "@/hooks/useLookups";
 
 export const ALL = "";
 
-export function useBatchScope(initial?: { institutionId?: string; courseId?: string; batchId?: string }) {
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [state, setState] = useState<"loading" | "error" | "ready">("loading");
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-  const [institutionId, setInstitutionId] = useState(initial?.institutionId ?? ALL);
-  const [courseId, setCourseId] = useState(initial?.courseId ?? ALL);
-  const [batchId, setBatchId] = useState(initial?.batchId ?? ALL);
+export interface ScopeBatch {
+  id: string;
+  name: string;
+  courseId: string;
+  courseName: string;
+  institutionId: string;
+  institutionName: string;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    setState("loading");
-    listAll("/batches")
-      .then((list) => {
-        if (cancelled) return;
-        setBatches(list);
-        setState("ready");
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setError(apiErrorMessage(cause, "Your assigned batches could not be loaded."));
-        setState("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [tick]);
+export interface ScopeSelection {
+  institutionId?: string;
+  courseId?: string;
+  batchId?: string;
+}
 
+export interface ScopeStatus {
+  loading: boolean;
+  error: string;
+  retry: () => void;
+}
+
+const named = (pairs: [string, string][]) =>
+  Array.from(new Map(pairs.filter(([id]) => id)))
+    .map(([id, name]) => ({ id, name }))
+    .sort((x, y) => x.name.localeCompare(y.name));
+
+export function useScopeOptions(
+  batches: readonly ScopeBatch[],
+  selection: ScopeSelection,
+  select: (values: Record<string, string>) => void,
+  status: ScopeStatus
+) {
   const institutions = useMemo(
-    () =>
-      Array.from(new Map(batches.map((b) => [String(b.institutionId ?? ""), String(b.institutionName ?? "Institution")])))
-        .map(([id, name]) => ({ id, name }))
-        .filter((i) => i.id)
-        .sort((x, y) => x.name.localeCompare(y.name)),
+    () => named(batches.map((b) => [b.institutionId, b.institutionName || "Institution"])),
     [batches]
   );
-  const effectiveInstitution = institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === institutionId) ? institutionId : ALL;
+  const pickedInstitution = selection.institutionId ?? ALL;
+  const effectiveInstitution =
+    institutions.length === 1 ? institutions[0].id : institutions.some((i) => i.id === pickedInstitution) ? pickedInstitution : ALL;
 
   const inInstitution = useMemo(
-    () => (effectiveInstitution ? batches.filter((b) => String(b.institutionId) === effectiveInstitution) : batches),
+    () => (effectiveInstitution ? batches.filter((b) => b.institutionId === effectiveInstitution) : batches),
     [batches, effectiveInstitution]
   );
-  const courses = useMemo(
-    () =>
-      Array.from(new Map(inInstitution.map((b) => [String(b.courseId ?? ""), String(b.courseName ?? "Course")])))
-        .map(([id, name]) => ({ id, name }))
-        .filter((c) => c.id)
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [inInstitution]
-  );
-  const effectiveCourse = courses.some((c) => c.id === courseId) ? courseId : ALL;
+  const courses = useMemo(() => named(inInstitution.map((b) => [b.courseId, b.courseName || "Course"])), [inInstitution]);
+  const pickedCourse = selection.courseId ?? ALL;
+  const effectiveCourse = courses.some((c) => c.id === pickedCourse) ? pickedCourse : ALL;
+
   const scopedBatches = useMemo(
     () =>
       inInstitution
-        .filter((b) => !effectiveCourse || String(b.courseId) === effectiveCourse)
-        .map((b) => ({
-          value: String(b.id),
-          label: String(b.name ?? b.batchName ?? "Batch"),
-          inst: String(b.institutionName ?? ""),
-        }))
+        .filter((b) => !effectiveCourse || b.courseId === effectiveCourse)
+        .map((b) => ({ value: b.id, label: b.name || "Batch", inst: b.institutionName ?? "" }))
         .sort((x, y) => x.label.localeCompare(y.label)),
     [inInstitution, effectiveCourse]
   );
-  const effectiveBatch = scopedBatches.some((b) => b.value === batchId) ? batchId : ALL;
+  const pickedBatch = selection.batchId ?? ALL;
+  const effectiveBatch = scopedBatches.some((b) => b.value === pickedBatch) ? pickedBatch : ALL;
 
   return {
-    state,
-    error,
-    retry: () => setTick((n) => n + 1),
+    state: (status.loading ? "loading" : status.error ? "error" : "ready") as "loading" | "error" | "ready",
+    error: status.error,
+    retry: status.retry,
     institutions,
     courses,
     scopedBatches,
     effectiveInstitution,
     effectiveCourse,
     effectiveBatch,
-    setInstitutionId: (v: string) => {
-      setInstitutionId(v);
-      setCourseId(ALL);
-      setBatchId(ALL);
-    },
-    setCourseId: (v: string) => {
-      setCourseId(v);
-      setBatchId(ALL);
-    },
-    setBatchId,
-    clear: () => {
-      setInstitutionId(ALL);
-      setCourseId(ALL);
-      setBatchId(ALL);
-    },
+    setInstitutionId: (value: string) => select({ institutionId: value, courseId: ALL, batchId: ALL }),
+    setCourseId: (value: string) => select({ courseId: value, batchId: ALL }),
+    setBatchId: (value: string) => select({ batchId: value }),
+    clear: () => select({ institutionId: ALL, courseId: ALL, batchId: ALL }),
   };
+}
+
+export type BatchScope = ReturnType<typeof useScopeOptions>;
+
+export function useBatchScope(initial?: ScopeSelection): BatchScope {
+  const lookups = useLookups(["batches"]);
+  const [selection, setSelection] = useState<ScopeSelection>(() => ({ ...initial }));
+  const select = useCallback((values: Record<string, string>) => setSelection((current) => ({ ...current, ...values })), []);
+  return useScopeOptions(lookups.batches, selection, select, {
+    loading: lookups.loading,
+    error: lookups.error,
+    retry: lookups.reload,
+  });
 }

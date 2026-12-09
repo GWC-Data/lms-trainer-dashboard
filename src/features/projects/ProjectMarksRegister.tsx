@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Download, FileSpreadsheet, RefreshCw, Save, Search, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -9,150 +9,56 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useRegisterDrafts, useRegisterHighlight } from "@/features/assignments/inlineMarks";
 import { MarksUploadDialog, type MarksSource } from "@/features/assignments/MarksUploadDialog";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { onDataChanged } from "@/lib/dataEvents";
-import {
-  getProjectMarksRegister,
-  previewProjectMarks,
-  projectFilePath,
-  projectMarksTemplatePath,
-  saveProjectMarks,
-  type ProjectMarksRegister,
-  type ProjectRegisterRow,
-} from "@/services/api/projectsApi";
+import { previewProjectMarks, projectFilePath, projectMarksTemplatePath, saveProjectMarks } from "@/services/api/projectsApi";
+import { PROJECTS_PAGE, type ProjectRegisterRow, type ProjectRegisterSummary } from "@/services/pages/projects";
 import { useAppSelector } from "@/store/hooks";
 import { DateTimeCell } from "./DateTimeCell";
 
-interface Draft {
-  marks: string;
-  remarks: string;
-}
-
-const draftOf = (r: ProjectRegisterRow): Draft => ({ marks: r.obtainedMarks === null ? "" : String(r.obtainedMarks), remarks: r.remarks ?? "" });
-
-const marksProblem = (value: string, max: number): string | null => {
-  const text = value.trim();
-  if (!text) return null;
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return /^\d+\.\d{3,}$/.test(text) ? "At most 2 decimals" : "Enter a number";
-  return Number(text) > max ? `Max ${max}` : null;
-};
-
 const STATUS_LABEL: Record<ProjectRegisterRow["status"], string> = { EVALUATED: "Evaluated", PENDING: "Awaiting evaluation", NOT_SUBMITTED: "Not submitted" };
 
-export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignmentId: string; onChanged?: () => void }) {
+export function ProjectMarksRegisterCard({ assignmentId, maxMarks }: { assignmentId: string; maxMarks: number | null }) {
   const authUser = useAppSelector((state) => state.auth.user);
   const canEvaluate = String(authUser?.role ?? "").toUpperCase() === "TRAINER";
-  const [register, setRegister] = useState<ProjectMarksRegister | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const register = usePageQuery<ProjectRegisterRow, ProjectRegisterSummary>(PROJECTS_PAGE, {
+    params: { view: "register", id: assignmentId },
+    paged: false,
+    syncUrl: false,
+  });
+  const rows = register.rows;
+  const summary = register.summary;
+  const max = maxMarks;
+  const graded = max !== null;
+  const drafts = useRegisterDrafts<ProjectRegisterRow>(() => max, (row) => Boolean(row.submissionId));
+  const highlightId = useRegisterHighlight(rows, Boolean(summary) && !register.loading);
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
-  const [search, setSearch] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
 
-  const load = useCallback(
-    (signal?: AbortSignal) => {
-      setLoading(true);
-      setError("");
-      getProjectMarksRegister(assignmentId, signal)
-        .then((data) => {
-          if (signal?.aborted) return;
-          setRegister(data);
-          setDrafts({});
-        })
-        .catch((cause) => {
-          if (!signal?.aborted) setError(apiErrorMessage(cause, "The marks register could not be loaded."));
-        })
-        .finally(() => {
-          if (!signal?.aborted) setLoading(false);
-        });
-    },
-    [assignmentId]
-  );
+  const refresh = () => {
+    drafts.clear();
+    register.reload();
+  };
 
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
-    return () => controller.abort();
-  }, [load, tick]);
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
-
-  useEffect(() => {
-    if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
-      document.getElementById("marks")?.scrollIntoView({ block: "start" });
-    }
-  }, [register]);
-
-
-  const [highlightId, setHighlightId] = useState<string | null>(null);
-  const highlightDone = useRef(false);
-  useEffect(() => {
-    if (!register || highlightDone.current || typeof window === "undefined") return;
-    const id = new URLSearchParams(window.location.search).get("enrollmentId");
-    highlightDone.current = true;
-    if (!id || !register.rows.some((r) => r.enrollmentId === id)) return;
-    setHighlightId(id);
-    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${id}"]`)?.scrollIntoView({ block: "center" }), 120);
-    const clear = window.setTimeout(() => setHighlightId(null), 3200);
-    return () => {
-      window.clearTimeout(scroll);
-      window.clearTimeout(clear);
-    };
-  }, [register]);
-
-  const max = register?.assignment.maxMarks ?? null;
-  const graded = max !== null;
-  const rows = useMemo(() => register?.rows ?? [], [register]);
-  const term = search.trim().toLowerCase();
-  const visible = useMemo(
-    () => rows.filter((r) => !term || r.name.toLowerCase().includes(term) || (r.registrationNumber ?? "").toLowerCase().includes(term)),
-    [rows, term]
-  );
-
-  const dirty = useMemo(() => {
-    const out: Array<{ row: ProjectRegisterRow; draft: Draft; problem: string | null }> = [];
-    for (const r of rows) {
-      const d = drafts[r.enrollmentId];
-      if (!d || !r.submissionId) continue;
-      const saved = draftOf(r);
-      if (d.marks.trim() === "" || (d.marks.trim() === saved.marks && d.remarks.trim() === saved.remarks.trim())) continue;
-      out.push({ row: r, draft: d, problem: max === null ? "Not graded" : marksProblem(d.marks, max) });
-    }
-    return out;
-  }, [rows, drafts, max]);
-  const invalidCount = dirty.filter((d) => d.problem).length;
-  const canSave = canEvaluate && graded && dirty.length > 0 && invalidCount === 0 && !saving;
-
-  const setDraft = (r: ProjectRegisterRow, patch: Partial<Draft>) =>
-    setDrafts((prev) => ({ ...prev, [r.enrollmentId]: { ...(prev[r.enrollmentId] ?? draftOf(r)), ...patch } }));
+  const canSave = canEvaluate && graded && drafts.dirtyCount > 0 && drafts.invalidCount === 0 && !saving;
 
   const save = async () => {
     if (!canSave || saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
     try {
-      const result = await saveProjectMarks(
-        assignmentId,
-        dirty.map(({ row, draft }) => ({
-          enrollmentId: row.enrollmentId,
-          obtainedMarks: Number(draft.marks),
-          remarks: draft.remarks.trim() || null,
-          expectedVersion: row.version,
-        }))
-      );
+      const result = await saveProjectMarks(assignmentId, drafts.entries());
       toast.success(`Saved marks for ${result.saved} trainee${result.saved === 1 ? "" : "s"}`);
-      setTick((n) => n + 1);
-      onChanged?.();
+      drafts.clear();
     } catch (cause) {
       const status = (cause as { response?: { status?: number } })?.response?.status;
       toast.error(status === 409 ? "Marks were changed by someone else" : "Marks could not be saved", { description: apiErrorMessage(cause, "Nothing was saved.") });
-      if (status === 409 || status === 404) setTick((n) => n + 1);
+      if (status === 409 || status === 404) refresh();
     } finally {
       saveLock.current = false;
       setSaving(false);
@@ -181,23 +87,21 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
     [assignmentId]
   );
 
-  if (loading && !register) {
+  if (!summary && register.loading) {
     return <Skeleton id="marks" className="h-64 w-full rounded-[8px]" />;
   }
-  if (error && !register) {
+  if (!summary) {
     return (
       <section id="marks" className="rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-10 text-center">
-        <p role="alert" className="text-[13px] text-[#64748B]">{error}</p>
-        <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setTick((n) => n + 1)}>
+        <p role="alert" className="text-[13px] text-[#64748B]">{register.error || "The marks register could not be loaded."}</p>
+        <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => register.reload()}>
           Try again
         </Button>
       </section>
     );
   }
-  if (!register) return null;
 
-  const { summary } = register;
-  const hasRoster = rows.length > 0;
+  const hasRoster = summary.eligible > 0;
   const editable = canEvaluate && graded;
 
   return (
@@ -215,8 +119,8 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
               type="search"
               placeholder="Search trainee or reg. no."
               className="h-9 rounded-[6px] pl-9 text-[13px]"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={register.searchInput}
+              onChange={(e) => register.setSearchInput(e.target.value)}
               disabled={!hasRoster}
             />
           </div>
@@ -232,11 +136,11 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
             <span>
               <span className="font-semibold tabular-nums text-[#64748B]">{summary.notSubmitted}</span> not submitted
             </span>
-            {dirty.length > 0 && (
+            {drafts.dirtyCount > 0 && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-medium text-[#8C4438]" role="status">
-                  {dirty.length} unsaved{invalidCount > 0 ? ` (${invalidCount} invalid)` : ""}
+                  {drafts.dirtyCount} unsaved{drafts.invalidCount > 0 ? ` (${drafts.invalidCount} invalid)` : ""}
                 </span>
               </>
             )}
@@ -246,8 +150,8 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
         <div className="flex flex-wrap items-center gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="outline" size="icon" className="h-9 w-9 rounded-[6px]" aria-label="Refresh register" onClick={() => setTick((n) => n + 1)} disabled={loading || saving}>
-                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
+              <Button variant="outline" size="icon" className="h-9 w-9 rounded-[6px]" aria-label="Refresh register" onClick={refresh} disabled={register.loading || saving}>
+                <RefreshCw className={`h-4 w-4 ${register.loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>Refresh register</TooltipContent>
@@ -306,11 +210,10 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
-                {visible.map((r) => {
-                  const d = drafts[r.enrollmentId] ?? draftOf(r);
-                  const saved = draftOf(r);
-                  const changed = Boolean(drafts[r.enrollmentId]) && Boolean(r.submissionId) && d.marks.trim() !== "" && (d.marks.trim() !== saved.marks || d.remarks.trim() !== saved.remarks.trim());
-                  const problem = changed && max !== null ? marksProblem(d.marks, max) : null;
+                {rows.map((r) => {
+                  const d = drafts.valueOf(r);
+                  const changed = drafts.changed(r);
+                  const problem = drafts.problem(r);
                   const canMark = editable && Boolean(r.submissionId);
                   return (
                     <tr
@@ -343,7 +246,7 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
                           disabled={!canMark}
                           value={d.marks}
                           placeholder="—"
-                          onChange={(e) => setDraft(r, { marks: e.target.value })}
+                          onChange={(e) => drafts.edit(r, { marks: e.target.value })}
                           aria-invalid={Boolean(problem)}
                           title={!r.submissionId ? "Only trainees who have submitted can be marked" : (problem ?? undefined)}
                           className={`mx-auto h-9 w-[88px] rounded-[6px] text-center text-[13px] tabular-nums ${problem ? "border-red-400" : ""}`}
@@ -356,7 +259,7 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
                           value={d.remarks}
                           maxLength={500}
                           placeholder="Add remarks"
-                          onChange={(e) => setDraft(r, { remarks: e.target.value })}
+                          onChange={(e) => drafts.edit(r, { remarks: e.target.value })}
                           className="h-9 w-full rounded-[6px] text-[13px]"
                         />
                       </td>
@@ -403,7 +306,7 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
                 })}
               </tbody>
             </table>
-            {visible.length === 0 && <p className="px-6 py-10 text-center text-[13px] text-[#64748B]">No trainees match your search.</p>}
+            {rows.length === 0 && !register.loading && <p className="px-6 py-10 text-center text-[13px] text-[#64748B]">No trainees match your search.</p>}
           </div>
           {editable && (
             <p className="border-t border-[#E5E7EB] bg-[#F8FAFC]/50 px-5 py-2 text-[12px] text-[#64748B]">
@@ -427,11 +330,8 @@ export function ProjectMarksRegisterCard({ assignmentId, onChanged }: { assignme
         assignmentId={assignmentId}
         source={source}
         hasEligibleTrainees={summary.submitted > 0}
-        onSaved={() => {
-          setTick((n) => n + 1);
-          onChanged?.();
-        }}
-        onMissing={() => setTick((n) => n + 1)}
+        onSaved={() => drafts.clear()}
+        onMissing={refresh}
       />
     </section>
   );

@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { apiErrorMessage } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { getAssignment, type AssignmentRecord } from "@/services/api/assignmentsApi";
+import { ASSIGNMENTS_PAGE, type AssignmentDetail } from "@/services/pages/assignments";
 import { AssignmentForm } from "./AssignmentForm";
 
 const LIST_PATH = "/trainer/assignments";
@@ -54,7 +54,7 @@ function useFormNavigation() {
   const leave = useCallback(() => guardedLeave(LIST_PATH), [guardedLeave]);
 
   const done = useCallback(
-    (result: { single?: AssignmentRecord; distributed?: boolean }) => {
+    (result: { single?: { id: string }; distributed?: boolean }) => {
       if (!result.distributed && result.single?.id) leaveClean(detailPath(result.single.id));
       else leaveClean(LIST_PATH);
     },
@@ -88,36 +88,16 @@ export function AssignmentCreatePage({ defaultBatchId }: { defaultBatchId?: stri
 
 export function AssignmentEditPage({ assignmentId }: { assignmentId: string }) {
   const { onDirtyChange, leave, done } = useFormNavigation();
-  const [assignment, setAssignment] = useState<AssignmentRecord | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<AssignmentDetail>(ASSIGNMENTS_PAGE, { view: "detail", id: assignmentId });
+  const assignment = view.data;
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
   usePublishCrumbTitle(assignmentId, assignment?.title);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    getAssignment(assignmentId, controller.signal)
-      .then((record) => !controller.signal.aborted && setAssignment(record))
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setAssignment(null);
-        setError({
-          message: apiErrorMessage(cause, "The assignment could not be loaded."),
-          notFound: status === 404 || status === 400,
-        });
-      })
-      .finally(() => !controller.signal.aborted && setLoading(false));
-    return () => controller.abort();
-  }, [assignmentId, tick]);
-
   const subtitle = "Update details, maximum marks, schedule or attachment.";
 
-  if (loading) {
+  if (!assignment && view.loading) {
     return (
       <Shell title="Edit assignment" subtitle={subtitle} backLabel="Back to assignments" onBack={() => void leave()}>
         <div
@@ -132,7 +112,7 @@ export function AssignmentEditPage({ assignmentId }: { assignmentId: string }) {
     );
   }
 
-  if (error || !assignment) {
+  if (!assignment) {
     return (
       <Shell title="Edit assignment" subtitle={subtitle} backLabel="Back to assignments" onBack={() => void leave()}>
         <div
@@ -140,15 +120,15 @@ export function AssignmentEditPage({ assignmentId }: { assignmentId: string }) {
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
           <p className="text-[15px] font-semibold text-[#142B49]">
-            {error?.notFound ? "Assignment not found" : "The assignment could not be loaded"}
+            {notFound ? "Assignment not found" : "The assignment could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound
+            {notFound
               ? "This assignment does not exist, or it is not part of a batch you are assigned to."
-              : error?.message}
+              : view.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}

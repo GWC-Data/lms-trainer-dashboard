@@ -25,29 +25,21 @@ import {
 } from "@/features/assignments/inlineMarks";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
 import { downloadAuthenticatedFile } from "@/features/workspace/api";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { confirmDiscardChanges, useLeaveGuard, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
-import { onDataChanged } from "@/lib/dataEvents";
-import { useUrlParams } from "@/lib/useUrlParams";
+import { previewProjectMarks, projectFileKindLabel, projectFilePath, projectMarksTemplatePath, saveProjectMarks } from "@/services/api/projectsApi";
 import {
-  listProjectAssignments,
-  listProjectMarks,
-  listProjects,
-  previewProjectMarks,
-  projectFileKindLabel,
-  projectFilePath,
-  projectMarksTemplatePath,
-  saveProjectMarks,
-  type ProjectAssignment,
-  type ProjectMarkRow,
-  type ProjectMarksSummary,
-  type ProjectRecord,
-} from "@/services/api/projectsApi";
+  PROJECTS_PAGE,
+  type ProjectSubmissionRow,
+  type ProjectSubmissionsOptions,
+  type ProjectSubmissionsSummary,
+} from "@/services/pages/projects";
 import { useAppSelector } from "@/store/hooks";
 import { DateTimeCell } from "./DateTimeCell";
 import { formatSubmittedAt } from "./format";
 import { ScopeFilters } from "./ScopeFilters";
-import { ALL, useBatchScope } from "./useBatchScope";
+import { ALL, useScopeOptions } from "./useBatchScope";
 
 const UNLINKED = "UNLINKED";
 const STATUS_OPTIONS = [
@@ -57,85 +49,27 @@ const STATUS_OPTIONS = [
   { value: "EVALUATED", label: "Evaluated" },
   { value: UNLINKED, label: "Unlinked uploads" },
 ];
+const SUBMISSIONS_PARAMS = { view: "submissions", include: "summary" };
+const FILTER_KEYS = ["institutionId", "courseId", "batchId", "projectAssignmentId", "status"] as const;
+const NO_BATCHES: ProjectSubmissionsOptions["batches"] = [];
+const NO_PROJECTS: ProjectSubmissionsOptions["projects"] = [];
 
-interface Row {
-  key: string;
-  projectAssignmentId: string | null;
-  enrollmentId: string | null;
-  version: number;
-  remarks: string | null;
-  projectTitle: string | null;
-  traineeName: string | null;
-  registrationNumber: string | null;
-  courseName: string;
-  batchName: string;
-  submissionId: string | null;
-  fileName: string | null;
-  mimeType: string;
-  sizeBytes: number | null;
-  submittedAt: string | null;
-  isLate: boolean;
-  marks: number | null;
-  maxMarks: number | null;
-  status: "NOT_SUBMITTED" | "PENDING" | "EVALUATED" | typeof UNLINKED;
-}
+type Row = ProjectSubmissionRow;
 
-const fromMark = (r: ProjectMarkRow): Row => ({
-  key: `${r.projectAssignmentId}:${r.enrollmentId}`,
-  projectAssignmentId: r.projectAssignmentId,
-  enrollmentId: r.enrollmentId,
-  version: Number(r.version ?? 0),
-  remarks: r.remarks ?? null,
-  projectTitle: r.projectTitle,
-  traineeName: r.traineeName,
-  registrationNumber: r.registrationNumber,
-  courseName: r.courseName,
-  batchName: r.batchName,
-  submissionId: r.submissionId,
-  fileName: r.fileName,
-  mimeType: "",
-  sizeBytes: null,
-  submittedAt: r.submittedAt,
-  isLate: r.isLate,
-  marks: r.marks,
-  maxMarks: r.maxMarks,
-  status: r.status,
-});
-
-const fromUpload = (p: ProjectRecord): Row => ({
-  key: `upload:${p.id}`,
-  projectAssignmentId: null,
-  enrollmentId: null,
-  version: 0,
-  remarks: null,
-  projectTitle: null,
-  traineeName: p.traineeName,
-  registrationNumber: p.registrationNumber,
-  courseName: p.courseName,
-  batchName: p.batchName,
-  submissionId: p.id,
-  fileName: p.fileName,
-  mimeType: p.mimeType,
-  sizeBytes: Number.isFinite(Number(p.sizeBytes)) && Number(p.sizeBytes) > 0 ? Number(p.sizeBytes) : null,
-  submittedAt: p.createdAt,
-  isLate: false,
-  marks: null,
-  maxMarks: null,
-  status: UNLINKED,
-});
+const keyOf = (r: Row) => (r.status === UNLINKED ? `upload:${r.submissionId}` : `${r.projectAssignmentId}:${r.enrollmentId}`);
 
 const toBase = (r: Row): MarkBase => ({
-  key: r.key,
+  key: keyOf(r),
   groupId: r.projectAssignmentId ?? "",
   enrollmentId: r.enrollmentId ?? "",
   traineeName: r.traineeName ?? "",
   maxMarks: r.maxMarks ?? 0,
-  savedMarks: r.marks,
-  savedRemarks: r.remarks,
-  version: r.version,
+  savedMarks: r.marks ?? null,
+  savedRemarks: r.remarks ?? null,
+  version: Number(r.version ?? 0),
 });
-const isEditable = (r: Row) => Boolean(r.projectAssignmentId && r.enrollmentId && r.submissionId && r.maxMarks !== null && r.status !== "NOT_SUBMITTED" && r.status !== UNLINKED);
-const readOnlyReason = (r: Row) => (r.status === "NOT_SUBMITTED" ? "Not submitted" : r.maxMarks === null ? "Not graded" : undefined);
+const isEditable = (r: Row) => Boolean(r.projectAssignmentId && r.enrollmentId && r.submissionId && r.maxMarks != null && r.status !== "NOT_SUBMITTED" && r.status !== UNLINKED);
+const readOnlyReason = (r: Row) => (r.status === "NOT_SUBMITTED" ? "Not submitted" : r.maxMarks == null ? "Not graded" : undefined);
 
 const currentBack = () => (typeof window === "undefined" ? "" : `${window.location.pathname}${window.location.search}`);
 
@@ -149,80 +83,55 @@ const rowHref = (r: Row) => {
 };
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-const UNLINKED_PAGES = 5;
-
 export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
-  const url = useUrlParams();
-  const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
-  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+  const query = usePageQuery<Row, ProjectSubmissionsSummary, ProjectSubmissionsOptions>(PROJECTS_PAGE, {
+    params: SUBMISSIONS_PARAMS,
+    filterKeys: FILTER_KEYS,
+  });
+  const { filters, setFilterValues, reload } = query;
+  const optionsLoading = query.options === null;
+  const allProjects = query.options?.projects ?? NO_PROJECTS;
+  const scope = useScopeOptions(query.options?.batches ?? NO_BATCHES, filters, setFilterValues, {
+    loading: optionsLoading && !query.error,
+    error: "",
+    retry: () => reload(),
+  });
+  const { institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
 
   const authUser = useAppSelector((state) => state.auth.user);
   const canEvaluate = String(authUser?.role ?? "").toUpperCase() === "TRAINER";
 
-  const [projectId, setProjectId] = useState(url.get("projectAssignmentId"));
-  const [status, setStatus] = useState(url.get("status"));
-  const [searchInput, setSearchInput] = useState(url.get("q"));
-  const [term, setTerm] = useState(url.get("q"));
-  const [projects, setProjects] = useState<ProjectAssignment[]>([]);
-  const [optionsLoading, setOptionsLoading] = useState(true);
+  const projectId = filters.projectAssignmentId ?? ALL;
+  const status = filters.status ?? ALL;
+  const unlinkedMode = status === UNLINKED;
+  const rows = query.rows;
+  const summary = query.summary;
+  const loading = query.loading;
 
   const [picker, setPicker] = useState<null | "upload" | "template">(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
-  const [size, setSize] = useState(10);
-  const [pageState, setPageState] = useState({ key: "", page: 1 });
-  const [tick, setTick] = useState(0);
 
   const store = useMarkDraftStore();
   const draftCount = useDraftCount(store);
   const { setDirty, leave } = useLeaveGuard();
   const [saving, setSaving] = useState(false);
   useEffect(() => setDirty(draftCount > 0), [draftCount, setDirty]);
+  useEffect(() => store.rebase(rows.filter(isEditable).map(toBase)), [rows, store]);
 
-  const [rows, setRows] = useState<Row[]>([]);
-  const [summary, setSummary] = useState<ProjectMarksSummary | null>(null);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const unlinkedMode = status === UNLINKED;
-
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    const resolved = trimmed.length >= 2 ? trimmed : "";
-    const id = window.setTimeout(() => setTerm(resolved), 350);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    let cancelled = false;
-    setOptionsLoading(true);
-    listProjectAssignments({
-      institutionId: effectiveInstitution || undefined,
-      courseId: effectiveCourse || undefined,
-      batchId: effectiveBatch || undefined,
-      page: 1,
-      limit: 100,
-    })
-      .then((result) => {
-        if (!cancelled) setProjects(result.rows);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setOptionsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
-
-  const effectiveProject = projects.length === 0 || projects.some((p) => p.id === projectId) ? projectId : ALL;
-  const gradedProjects = useMemo(() => projects.filter((p) => p.maxMarks !== null && p.maxMarks !== undefined), [projects]);
+  const projects = useMemo(
+    () =>
+      allProjects.filter(
+        (p) =>
+          (!effectiveInstitution || p.batches.some((b) => b.institutionId === effectiveInstitution)) &&
+          (!effectiveCourse || p.courseId === effectiveCourse) &&
+          (!effectiveBatch || p.batches.some((b) => b.id === effectiveBatch))
+      ),
+    [allProjects, effectiveInstitution, effectiveCourse, effectiveBatch]
+  );
+  const effectiveProject = projects.some((p) => p.id === projectId) ? projectId : ALL;
+  const gradedProjects = useMemo(() => projects.filter((p) => p.maxMarks != null), [projects]);
 
   const pickerItems = useMemo(
     () =>
@@ -230,102 +139,19 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
         id: p.id,
         title: p.title,
         batchName: p.batches.map((b) => b.name).join(", ") || "Assigned batches",
-        ...(p.maxMarks === null || p.maxMarks === undefined
+        ...(p.maxMarks == null
           ? { blocked: { note: "Max marks not set", linkLabel: "Edit project to set max marks", href: `/trainer/projects/assignments/${encodeURIComponent(p.id)}?edit=1` } }
           : {}),
       })),
     [projects]
   );
 
-  const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, term].join("|");
-  const filterKey = `${scopeKey}|${size}`;
-  const page = pageState.key === filterKey ? pageState.page : 1;
-  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    url.set({
-      tab: "submissions",
-      institutionId: institutions.length > 1 ? effectiveInstitution : undefined,
-      courseId: effectiveCourse,
-      batchId: effectiveBatch,
-      projectAssignmentId: effectiveProject,
-      status,
-      q: term,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, term]);
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    if (batchesState === "error") {
-      setRows([]);
-      setLoading(false);
-      setError(batchesError);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-
-    const load = async () => {
-      if (unlinkedMode) {
-        const found: Row[] = [];
-        for (let p = 1; p <= UNLINKED_PAGES; p += 1) {
-          const result = await listProjects(
-            { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, search: term, page: p, limit: 100 },
-            controller.signal
-          );
-          found.push(...result.rows.filter((r) => !r.assignmentId).map(fromUpload));
-          if (p >= result.pagination.totalPages) break;
-        }
-        if (controller.signal.aborted) return;
-        const totalPages = Math.max(1, Math.ceil(found.length / size));
-        const current = Math.min(page, totalPages);
-        setRows(found.slice((current - 1) * size, current * size));
-        setPagination({ page: current, totalPages, totalRecords: found.length });
-        return;
-      }
-      const result = await listProjectMarks(
-        {
-          institutionId: effectiveInstitution,
-          courseId: effectiveCourse,
-          batchId: effectiveBatch,
-          projectAssignmentId: effectiveProject,
-          markStatus: status,
-          search: term,
-          page,
-          limit: size,
-        },
-        controller.signal
-      );
-      if (controller.signal.aborted) return;
-      const mapped = result.rows.map(fromMark);
-      setRows(mapped);
-      store.rebase(mapped.filter(isEditable).map(toBase));
-      setPagination(result.pagination);
-      if (result.summary) setSummary(result.summary);
-    };
-
-    load()
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Project submissions could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveProject, status, unlinkedMode, term, page, size, tick, store]);
-
-  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveProject || status || term || (institutions.length > 1 && effectiveInstitution));
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveProject || status || query.search || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
-    scope.clear();
-    setProjectId(ALL);
-    setStatus(ALL);
-    setSearchInput("");
-    setTerm("");
+    setFilterValues({ institutionId: ALL, courseId: ALL, batchId: ALL, projectAssignmentId: ALL, status: ALL });
+    query.clearSearch();
   };
-  const scopeReady = batchesState === "ready";
+  const scopeReady = !optionsLoading;
   const selectedProject = effectiveProject ? gradedProjects.find((p) => p.id === effectiveProject) : undefined;
 
   const downloadTemplate = async (id: string) => {
@@ -382,7 +208,6 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
       const result = await saveDraftGroups(store, (id, entries) => saveProjectMarks(id, entries, "MANUAL"));
       if (result.saved > 0) toast.success(`Marks saved for ${result.saved} trainee${result.saved === 1 ? "" : "s"}`);
       if (result.failedRows > 0) toast.error(`${result.failedRows} row${result.failedRows === 1 ? "" : "s"} could not be saved`, { description: "See the message on each row." });
-      setTick((n) => n + 1);
     } finally {
       setSaving(false);
     }
@@ -413,7 +238,7 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
       tooltipValue: (r) => [r.traineeName, r.registrationNumber].filter(Boolean).join(" · "),
       cell: (r) => (
         <div className="flex min-w-0 items-center">
-          <EditedMarker store={store} rowKey={r.key} />
+          <EditedMarker store={store} rowKey={keyOf(r)} />
           <div className="min-w-0 leading-tight">
             <p className="truncate text-[13px] font-medium text-[#142B49]">{r.traineeName || "—"}</p>
             {r.registrationNumber && <p className="mt-[3px] truncate text-[12px] tabular-nums text-[#64748B]">{r.registrationNumber}</p>}
@@ -499,7 +324,7 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
       minWidth: 150,
       maxWidth: 200,
       cell: (r) =>
-        r.maxMarks === null ? (
+        r.maxMarks == null ? (
           r.projectAssignmentId ? (
             <span className="min-w-0 text-[12px] leading-tight text-[#94A3B8]">
               <span className="block">Max marks not set</span>
@@ -543,8 +368,8 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
           type="search"
           placeholder="Search trainee, reg. no. or project"
           className="h-11 rounded-[6px] text-[13px]"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
+          value={query.searchInput}
+          onChange={(e) => query.setSearchInput(e.target.value)}
         />
       </div>
 
@@ -555,7 +380,7 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
             aria-label="Project filter"
             className="h-11 rounded-[6px] text-[13px]"
             value={unlinkedMode ? ALL : effectiveProject}
-            onValueChange={setProjectId}
+            onValueChange={(v) => query.setFilter("projectAssignmentId", v)}
             placeholder="All projects"
             disabled={unlinkedMode}
             options={[{ value: ALL, label: "All projects" }, ...projects.map((p) => ({ value: p.id, label: p.title }))]}
@@ -564,7 +389,7 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
 
       <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0 lg:gap-3">
         <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
-          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => query.setFilter("status", v)} placeholder="All statuses" options={STATUS_OPTIONS} />
         </div>
 
         <div className="shrink-0">
@@ -575,7 +400,7 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
               variant="outline"
               size="icon"
               className="h-11 w-11 shrink-0 rounded-[6px]"
-              onClick={() => setTick((n) => n + 1)}
+              onClick={() => reload()}
               disabled={loading}
               aria-label="Refresh submissions"
             >
@@ -620,11 +445,8 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
         assignmentId={uploadFor ?? ""}
         source={uploadSource}
         hasEligibleTrainees
-        onSaved={(saved) => {
-          setTick((n) => n + 1);
-          toast.success(`Marks saved for ${saved} trainee${saved === 1 ? "" : "s"}`);
-        }}
-        onMissing={() => setTick((n) => n + 1)}
+        onSaved={(saved) => toast.success(`Marks saved for ${saved} trainee${saved === 1 ? "" : "s"}`)}
+        onMissing={() => reload()}
       />
 
       {canEvaluate && actionsSlot
@@ -658,13 +480,13 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
         caption="Project submissions"
         columns={columns}
         rows={rows}
-        rowKey={(r) => r.key}
+        rowKey={keyOf}
         rowHeight={56}
         toolbar={toolbar}
         onRowClick={(r, event) => open(r, event)}
-        loading={(loading || batchesState === "loading") && rows.length === 0}
-        error={error}
-        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
+        loading={loading && rows.length === 0}
+        error={query.error}
+        onRetry={() => reload()}
         emptyTitle={hasFilters ? "No matching submissions" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No project submissions yet"}
         emptyHint={
           hasFilters
@@ -722,12 +544,12 @@ export function ProjectSubmissionsPanel({ actionsSlot }: { actionsSlot?: HTMLEle
             </Button>
           </div>
         )}
-        page={pagination.page}
-        totalPages={pagination.totalPages}
-        totalRecords={pagination.totalRecords}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.meta.page}
+        totalPages={query.meta.totalPages}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
       />
 
       <UnsavedMarksBar store={store} saving={saving} onSave={() => void saveAll()} onDiscard={() => void discardAll()} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -24,30 +24,16 @@ import { Avatar, getInitials } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AcademicTab, useAcademicCounts } from "./AcademicTabs";
+import { AcademicTab } from "./AcademicTabs";
 import { formatPercent } from "@/features/detail/columns";
 import RelatedList from "@/features/detail/RelatedList";
-import type { Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
-import { parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import { deduplicatedGet } from "@/services/api/apiClient";
+import { TRAINEES_PAGE, traineeName, type TraineeDetail } from "@/services/pages/trainees";
 import { useAppSelector } from "@/store/hooks";
-import { traineeName } from "./TraineesPage";
-
-interface TraineeBatchEnrolment {
-  batchId: string;
-  batchName: string;
-  courseId?: string;
-  courseName?: string;
-  institutionId?: string;
-  institutionName?: string;
-  enrollmentStatus?: string;
-  status?: string;
-}
 
 type IconType = ComponentType<{ className?: string }>;
 
@@ -57,20 +43,6 @@ const INFO_THREE_COLUMNS_FROM = 820;
 const METRICS_STACK_BELOW = 420;
 
 const CARD = "min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white";
-
-const formatMarkValue = (value: unknown): string | null => {
-  if (value == null || value === "") return null;
-  const n = Number(value);
-  if (!Number.isFinite(n)) return null;
-  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1)));
-};
-
-const formatMarksDisplay = (obtainedRaw: unknown, totalRaw: unknown): string => {
-  const obtained = formatMarkValue(obtainedRaw);
-  if (obtained == null) return "—";
-  const total = formatMarkValue(totalRaw);
-  return total != null ? `${obtained} / ${total}` : obtained;
-};
 
 function ActivityEmptyState({ icon: Icon, title, hint }: { icon: IconType; title: string; hint: string }) {
   return (
@@ -125,9 +97,12 @@ export default function TraineeProfile({ id }: { id: string }) {
 
 function TraineeProfileBody({ id, width }: { id: string; width: number }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
-  const [row, setRow] = useState<Row | null>(null);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
+  const detail = usePageView<TraineeDetail>(TRAINEES_PAGE, { view: "detail", id });
+  const row = detail.data;
+  const error =
+    detail.errorStatus === 400 || detail.errorStatus === 404
+      ? "This trainee was not found, or is not enrolled in your batches."
+      : detail.error;
   const [profileOpen, setProfileOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -136,7 +111,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
   const canReadCertificates = permissions.includes("certificate:read");
   const tabDefault = canReadAttendance ? "attendance" : canReadAssessments ? "quizzes" : "certificates";
   const hasTabs = canReadAttendance || canReadAssessments || canReadCertificates;
-  const academicCounts = useAcademicCounts(id, canReadAssessments);
+  const academicCounts = row?.academicCounts;
   const [tab, setTab] = useState(tabDefault);
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -146,22 +121,6 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
   const stackMetrics = width > 0 && width < METRICS_STACK_BELOW;
 
   useEffect(() => {
-    let cancelled = false;
-    setRow(null);
-    setError("");
-    deduplicatedGet<Envelope<Row>>(`/trainees/${encodeURIComponent(id)}`)
-      .then((envelope) => {
-        if (!cancelled) setRow(envelope.data);
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(parseApiError(cause, "Unable to load this trainee.").message);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [id, tick]);
-
-  useEffect(() => {
     tabsRef.current
       ?.querySelector<HTMLElement>('[data-state="active"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -169,10 +128,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
 
   usePublishCrumbTitle(id, row ? traineeName(row) : undefined);
 
-  const batches = useMemo(
-    () => (Array.isArray(row?.assignedBatches) ? (row.assignedBatches as TraineeBatchEnrolment[]) : []),
-    [row?.assignedBatches]
-  );
+  const batches = row?.enrolments ?? [];
 
   const backLink = (
     <Link
@@ -193,7 +149,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
         {backLink}
         <div role="alert" className="form-reveal flex flex-col items-start gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:p-5">
           <p className="text-[14px] text-destructive">{error}</p>
-          <Button variant="outline" onClick={() => setTick((v) => v + 1)} className="max-sm:min-h-11">
+          <Button variant="outline" onClick={() => detail.reload()} className="max-sm:min-h-11">
             Try again
           </Button>
         </div>
@@ -233,29 +189,20 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
 
   const fullName = traineeName(row);
   const isEmployee = row.traineeType === "EMPLOYEE";
-  const photoSrc =
-    typeof row.profilePhotoPath === "string" && row.profilePhotoPath.trim()
-      ? row.profilePhotoPath.trim()
-      : undefined;
+  const photoSrc = row.profilePhotoPath?.trim() || undefined;
 
-  const recordedCount = row.attendanceRecordedCount != null ? Number(row.attendanceRecordedCount) : null;
-  const formattedAttendance = formatPercent(row.attendancePct);
-  const hasAttendanceData =
-    recordedCount === null ? Boolean(formattedAttendance) : recordedCount > 0 && Boolean(formattedAttendance);
+  const formattedAttendance = row.attendancePct == null ? "" : formatPercent(row.attendancePct);
+  const hasAttendanceData = Boolean(formattedAttendance);
   const attendanceDisplay = hasAttendanceData ? formattedAttendance : "—";
 
   const progressDisplay = formatPercent(row.overallProgressPct) || "0%";
-  const activeEnrolmentsDisplay =
-    row.activeEnrollmentCount != null && row.activeEnrollmentCount !== ""
-      ? String(Number(row.activeEnrollmentCount))
-      : String(batches.filter((b) => (b.enrollmentStatus ?? b.status) === "ACTIVE").length);
+  const activeEnrolmentsDisplay = String(row.activeEnrollmentCount ?? 0);
 
   const resolvedInstitution =
-    (row.institutionName ? String(row.institutionName) : "") ||
-    Array.from(new Set(batches.map((b) => String(b.institutionName ?? "")).filter(Boolean))).join(", ");
+    row.institutionName || Array.from(new Set(batches.map((b) => b.institutionName).filter(Boolean))).join(", ");
 
-  const regNo = row.registrationNumber ? String(row.registrationNumber) : "";
-  const rollNo = row.rollNumber ? String(row.rollNumber) : "";
+  const regNo = row.registrationNumber ?? "";
+  const rollNo = row.rollNumber ?? "";
   const departmentOrDesignation = isEmployee ? row.designation : row.department;
   const deptLabel = isEmployee ? "Designation" : "Department";
 
@@ -264,14 +211,14 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
     const formattedDob = formatDateOnly(row.dateOfBirth);
     if (formattedDob) additionalFields.push({ label: "Date of birth", value: formattedDob });
   }
-  if (row.gender) additionalFields.push({ label: "Gender", value: humanize(String(row.gender)) });
+  if (row.gender) additionalFields.push({ label: "Gender", value: humanize(row.gender) });
   if (isEmployee) {
-    if (row.employerName) additionalFields.push({ label: "Employer", value: String(row.employerName) });
-    if (row.employeeCode) additionalFields.push({ label: "Employee code", value: String(row.employeeCode) });
-  } else if (row.yearOfStudy != null && row.yearOfStudy !== "") {
+    if (row.employerName) additionalFields.push({ label: "Employer", value: row.employerName });
+    if (row.employeeCode) additionalFields.push({ label: "Employee code", value: row.employeeCode });
+  } else if (row.yearOfStudy != null) {
     additionalFields.push({ label: "Year of study", value: String(row.yearOfStudy) });
   }
-  if (row.qualification) additionalFields.push({ label: "Qualification", value: String(row.qualification) });
+  if (row.qualification) additionalFields.push({ label: "Qualification", value: row.qualification });
 
   const tabTriggerClass =
     "h-11 gap-2 px-3 py-0 text-[13px] font-medium text-[#64748B] no-underline outline-none ring-0 hover:text-[#0F172A] hover:no-underline focus:outline-none focus:ring-0 focus-visible:bg-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:border-[#FF6E40]/60 focus-visible:text-[#8C4438] focus-visible:no-underline data-[state=active]:border-[#FF6E40] data-[state=active]:text-[#8C4438] data-[state=active]:no-underline sm:h-10 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-current";
@@ -291,9 +238,9 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
     <dl className={cn("grid gap-x-8 gap-y-4", infoGrid)}>
       <InfoField label="Registration number">{regNo || "—"}</InfoField>
       {!isEmployee && <InfoField label="Roll number">{rollNo || "—"}</InfoField>}
-      <InfoField label="Email address">{row.email ? String(row.email) : "—"}</InfoField>
-      <InfoField label="Phone number">{row.phone ? String(row.phone) : "—"}</InfoField>
-      <InfoField label={deptLabel}>{departmentOrDesignation ? String(departmentOrDesignation) : "—"}</InfoField>
+      <InfoField label="Email address">{row.email || "—"}</InfoField>
+      <InfoField label="Phone number">{row.phone || "—"}</InfoField>
+      <InfoField label={deptLabel}>{departmentOrDesignation || "—"}</InfoField>
       <InfoField label="Institution">{resolvedInstitution || "—"}</InfoField>
     </dl>
   );
@@ -316,7 +263,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
               <h1 className="min-w-0 break-words text-[22px] font-semibold leading-7 text-[#0F172A] [overflow-wrap:anywhere] sm:text-[24px] sm:leading-8">
                 {fullName}
               </h1>
-              {row.status != null && <StatusBadge status={row.status} showDot />}
+              {row.status && <StatusBadge status={row.status} showDot />}
             </div>
             <p className="mt-0.5 break-words text-[13px] leading-5 text-[#64748B]">
               {regNo ? (
@@ -341,7 +288,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                     ) : (
                       <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B]" aria-hidden="true" />
                     )}
-                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">{String(departmentOrDesignation)}</span>
+                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">{departmentOrDesignation}</span>
                   </span>
                 )}
                 {resolvedInstitution && (
@@ -466,7 +413,7 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                         b.institutionId ? `?institutionId=${encodeURIComponent(b.institutionId)}` : ""
                       }`
                     : `/trainer/batches/${encodeURIComponent(b.batchId)}`;
-                  const enrolStatus = b.enrollmentStatus ?? b.status;
+                  const enrolStatus = b.enrollmentStatus;
                   return (
                     <li key={`${b.batchId}-${b.courseId ?? ""}`}>
                       <Link
@@ -537,15 +484,15 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
                     <>
                       <TabsTrigger value="quizzes" className={tabTriggerClass}>
                         <ClipboardList aria-hidden="true" />
-                        <span>Quizzes{academicCounts.quizzes != null ? ` ${academicCounts.quizzes}` : ""}</span>
+                        <span>Quizzes{academicCounts ? ` ${academicCounts.quizzes}` : ""}</span>
                       </TabsTrigger>
                       <TabsTrigger value="assignments" className={tabTriggerClass}>
                         <ClipboardCheck aria-hidden="true" />
-                        <span>Assignments{academicCounts.assignments != null ? ` ${academicCounts.assignments}` : ""}</span>
+                        <span>Assignments{academicCounts ? ` ${academicCounts.assignments}` : ""}</span>
                       </TabsTrigger>
                       <TabsTrigger value="projects" className={tabTriggerClass}>
                         <FolderOpen aria-hidden="true" />
-                        <span>Projects{academicCounts.projects != null ? ` ${academicCounts.projects}` : ""}</span>
+                        <span>Projects{academicCounts ? ` ${academicCounts.projects}` : ""}</span>
                       </TabsTrigger>
                     </>
                   )}
@@ -561,8 +508,8 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
               <TabsContent value="attendance" className="tab-fade mt-0">
                 <RelatedList
                   label="Attendance"
-                  path="/attendance/records"
-                  params={{ traineeId: id }}
+                  path={TRAINEES_PAGE}
+                  params={{ view: "attendance", id }}
                   rowHeight={48}
                   compactBelow={COMPACT_BELOW}
                   containerClassName="rounded-none border-0"
@@ -652,8 +599,8 @@ function TraineeProfileBody({ id, width }: { id: string; width: number }) {
               <TabsContent value="certificates" className="tab-fade mt-0">
                 <RelatedList
                   label="Certificates"
-                  path="/certificates"
-                  params={{ traineeId: id }}
+                  path={TRAINEES_PAGE}
+                  params={{ view: "certificates", id }}
                   rowHeight={48}
                   compactBelow={COMPACT_BELOW}
                   containerClassName="rounded-none border-0"

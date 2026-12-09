@@ -11,6 +11,19 @@ import { useUrlParams } from "@/lib/useUrlParams";
 import { AssignmentMarksPanel } from "./AssignmentMarksPanel";
 import { AssignmentsListPanel } from "./AssignmentsPage";
 
+const RESET = {
+  institutionId: undefined,
+  courseId: undefined,
+  batchId: undefined,
+  assignmentId: undefined,
+  status: undefined,
+  search: undefined,
+  page: undefined,
+  limit: undefined,
+  sortBy: undefined,
+  sortOrder: undefined,
+};
+
 export default function AssignmentsHome() {
   return (
     <Suspense fallback={null}>
@@ -47,13 +60,7 @@ function AssignmentsTabs() {
       />
       <Tabs
         value={tab}
-        onValueChange={(next) =>
-          url.set(
-            next === "marks"
-              ? { tab: "marks" }
-              : { tab: undefined, institutionId: undefined, courseId: undefined, batchId: undefined, assignmentId: undefined, status: undefined, q: undefined }
-          )
-        }
+        onValueChange={(next) => url.set({ ...RESET, tab: next === "marks" ? "marks" : undefined })}
         className="space-y-4"
       >
         <TabsList aria-label="Assignments views">

@@ -6,13 +6,10 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { usePageView } from "@/hooks/usePageQuery";
 import { cn } from "@/lib/utils";
-import {
-  REGISTER_STATUSES,
-  getAttendanceRoster,
-  type InAppRoster,
-  type RegisterStatus,
-} from "@/services/api/attendanceRegisterApi";
+import { REGISTER_STATUSES, type RegisterStatus } from "@/services/api/attendanceRegisterApi";
+import { ATTENDANCE_PAGE, type AttendanceRosterView, type RosterTrainee } from "@/services/pages/attendance";
 import { AttendanceTiles } from "./AttendanceTiles";
 import { ATTENDANCE_STATUS_STYLES, attendanceStatusStyle, type AttendanceStatusKey } from "./statusStyles";
 
@@ -30,6 +27,9 @@ interface Entry {
   remarks: string;
 }
 
+const NO_TRAINEES: RosterTrainee[] = [];
+const NO_ENTRIES: Record<string, Entry> = {};
+
 export function InAppRegister({
   batchId,
   sessionDate,
@@ -38,7 +38,7 @@ export function InAppRegister({
   onValidate,
   submitting,
   submitError,
-  errorMessage,
+  emptyMessage,
   onTaken,
   onSubmit,
 }: {
@@ -49,47 +49,31 @@ export function InAppRegister({
   onValidate: () => boolean;
   submitting: boolean;
   submitError: string;
-  errorMessage: (cause: unknown, fallback?: string) => string;
-  onTaken: (cause: unknown) => boolean;
+  emptyMessage: string;
+  onTaken: () => void;
   onSubmit: (entries: Array<{ enrollmentId: string; status: RegisterStatus; remarks?: string }>) => void;
 }) {
-  const [roster, setRoster] = useState<InAppRoster | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [tick, setTick] = useState(0);
-  const [entries, setEntries] = useState<Record<string, Entry>>({});
-  const [search, setSearch] = useState("");
+  const [entryState, setEntryState] = useState<{ key: string; map: Record<string, Entry> }>({ key: "", map: NO_ENTRIES });
+  const [searchState, setSearchState] = useState({ key: "", term: "" });
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const disabled = Boolean(missing) || taken;
   const key = `${batchId}|${sessionDate}`;
-  useEffect(() => {
-    setRoster(null);
-    setEntries({});
-    setSearch("");
-    if (disabled) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError("");
-    getAttendanceRoster(batchId, sessionDate, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setRoster(data);
-        setEntries(Object.fromEntries(data.trainees.map((t) => [t.enrollmentId, { status: "PRESENT" as RegisterStatus, remarks: "" }])));
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        if (onTaken(cause)) return;
-        setLoadError(errorMessage(cause, "The trainee roster could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, disabled, tick]);
+  const roster = usePageView<AttendanceRosterView>(ATTENDANCE_PAGE, { view: "roster", batchId, date: sessionDate }, !disabled);
+  const loaded = roster.loading || roster.error ? null : roster.data;
+  const rosterTaken = Boolean(loaded?.taken);
+  const loading = roster.loading;
+  const loadError = roster.error || (loaded && !loaded.taken && loaded.trainees.length === 0 ? emptyMessage : "");
 
-  const trainees = useMemo(() => roster?.trainees ?? [], [roster]);
+  useEffect(() => {
+    if (rosterTaken) onTaken();
+  }, [rosterTaken, onTaken]);
+
+  const entries = entryState.key === key ? entryState.map : NO_ENTRIES;
+  const search = searchState.key === key ? searchState.term : "";
+  const setSearch = (term: string) => setSearchState({ key, term });
+
+  const trainees = loaded?.trainees ?? NO_TRAINEES;
   const term = search.trim().toLowerCase();
   const visible = useMemo(
     () => trainees.filter((t) => !term || t.name.toLowerCase().includes(term) || t.registrationNumber.toLowerCase().includes(term)),
@@ -105,8 +89,16 @@ export function InAppRegister({
   const remarksTooLong = trainees.some((t) => (entries[t.enrollmentId]?.remarks.length ?? 0) > REMARKS_MAX);
   const canSubmit = !disabled && !submitting && trainees.length > 0 && !remarksTooLong;
 
-  const setEntry = (id: string, patch: Partial<Entry>) => setEntries((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
-  const markAllPresent = () => setEntries((prev) => Object.fromEntries(Object.entries(prev).map(([id, e]) => [id, { ...e, status: "PRESENT" as RegisterStatus }])));
+  const setEntry = (id: string, patch: Partial<Entry>) =>
+    setEntryState((prev) => {
+      const map = prev.key === key ? prev.map : NO_ENTRIES;
+      return { key, map: { ...map, [id]: { ...(map[id] ?? { status: "PRESENT", remarks: "" }), ...patch } } };
+    });
+  const markAllPresent = () =>
+    setEntryState((prev) => {
+      const map = prev.key === key ? prev.map : NO_ENTRIES;
+      return { key, map: Object.fromEntries(Object.entries(map).map(([id, e]) => [id, { ...e, status: "PRESENT" as RegisterStatus }])) };
+    });
 
   const summaryText = REGISTER_STATUSES.map((s) => `${counts[s]} ${ATTENDANCE_STATUS_STYLES[s as AttendanceStatusKey].label}`).join(" · ");
 
@@ -170,7 +162,7 @@ export function InAppRegister({
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{loadError}</span>
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => setTick((n) => n + 1)} className="h-8 bg-white px-3 text-[12.5px]">
+          <Button type="button" size="sm" variant="outline" onClick={() => roster.reload()} className="h-8 bg-white px-3 text-[12.5px]">
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> Try again
           </Button>
         </div>

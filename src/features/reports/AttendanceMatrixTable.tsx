@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AgGridReact } from "ag-grid-react";
 import type {
   ColDef,
@@ -18,9 +18,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { trainerGridTheme } from "@/components/data/SharedDataGrid";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import type { AttendanceMatrix, MatrixCode } from "@/services/api/attendanceMatrixApi";
+import type { AttendanceReportRow, AttendanceReportSummary, MatrixCode } from "@/services/pages/reports";
 
-export const MATRIX_STATUS: Record<
+const MATRIX_STATUS: Record<
   MatrixCode,
   { label: string; short: string; className: string }
 > = {
@@ -36,9 +36,6 @@ export const MATRIX_STATUS: Record<
 
 const LEGEND_ORDER: MatrixCode[] = ["P", "A", "L", "E", "—", "NM", "NE", "UK"];
 const PAGE_SIZES = [10, 20, 50];
-
-export const PREVIEW_FULL_MAX_DAYS = 10;
-export const PREVIEW_LATEST_DAYS = 5;
 
 const ROW_H = 46;
 const HEADER_H = 44;
@@ -59,14 +56,7 @@ const hm = (v: string | null) => (v ? v.slice(0, 5) : "");
 const pctText = (p: number | null) =>
   p === null ? "N/A" : `${Number.isInteger(p) ? p : p.toFixed(2)}%`;
 
-interface GridRow {
-  id: string;
-  registrationNumber: string;
-  name: string;
-  percentage: number | null;
-  totals: AttendanceMatrix["rows"][number]["totals"];
-  cells: MatrixCode[];
-}
+type GridRow = AttendanceReportRow;
 
 const CELL_BASE = { display: "flex", alignItems: "center", overflow: "hidden" } as const;
 
@@ -117,7 +107,7 @@ const IdentityCell = (p: ICellRendererParams<GridRow>) => (
 );
 
 const PercentCell = (p: ICellRendererParams<GridRow>) => {
-  const t = p.data?.totals;
+  const t = p.data;
   return (
     <span
       className={cn(
@@ -156,7 +146,17 @@ const PercentHeader = () => (
 );
 
 export function AttendanceMatrixTable({
-  matrix,
+  batchName,
+  rows,
+  summary,
+  search,
+  onSearch,
+  page,
+  totalPages,
+  totalRecords,
+  pageSize,
+  onPage,
+  onPageSize,
   loading,
   error,
   onRetry,
@@ -167,7 +167,17 @@ export function AttendanceMatrixTable({
   isErrorState = false,
   isNotStartedState = false,
 }: {
-  matrix: AttendanceMatrix | null;
+  batchName: string;
+  rows: AttendanceReportRow[];
+  summary: AttendanceReportSummary | null;
+  search: string;
+  onSearch: (value: string) => void;
+  page: number;
+  totalPages: number;
+  totalRecords: number;
+  pageSize: number;
+  onPage: (page: number) => void;
+  onPageSize: (size: number) => void;
   loading: boolean;
   error: string;
   onRetry: () => void;
@@ -178,9 +188,6 @@ export function AttendanceMatrixTable({
   isErrorState?: boolean;
   isNotStartedState?: boolean;
 }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
   const [width, setWidth] = useState(0);
 
   const measure = useCallback((node: HTMLDivElement | null) => {
@@ -192,55 +199,20 @@ export function AttendanceMatrixTable({
     (node as HTMLDivElement & { __ro?: ResizeObserver }).__ro = observer;
   }, []);
 
-  const filtered = useMemo(() => {
-    if (!matrix) return [];
-    const needle = search.trim().toLowerCase();
-    if (!needle) return matrix.rows;
-    return matrix.rows.filter(
-      (r) =>
-        r.name.toLowerCase().includes(needle) ||
-        r.registrationNumber.toLowerCase().includes(needle)
-    );
-  }, [matrix, search]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [search, pageSize, matrix]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pageRows = useMemo<GridRow[]>(
-    () =>
-      filtered.slice((safePage - 1) * pageSize, safePage * pageSize).map((r) => ({
-        id: r.registrationNumber,
-        registrationNumber: r.registrationNumber,
-        name: r.name,
-        percentage: r.totals.percentage,
-        totals: r.totals,
-        cells: r.cells,
-      })),
-    [filtered, safePage, pageSize]
-  );
-
-  const totalDates = matrix?.dates.length ?? 0;
-  const previewLimited = totalDates > PREVIEW_FULL_MAX_DAYS;
-  const visibleDates = useMemo(() => {
-    if (!matrix) return new Set<string>();
-    return new Set(previewLimited ? matrix.dates.slice(-PREVIEW_LATEST_DAYS) : matrix.dates);
-  }, [matrix, previewLimited]);
+  const columns = useMemo(() => summary?.columns ?? [], [summary]);
+  const totalDates = summary?.totalDates ?? 0;
+  const visibleDateCount = new Set(columns.map((c) => c.date)).size;
+  const previewLimited = totalDates > visibleDateCount;
 
   const compact = width > 0 && width < 640;
   const hasGroups = useMemo(() => {
-    if (!matrix) return false;
     const perDate = new Map<string, number>();
-    matrix.columns.forEach(
-      (c) => visibleDates.has(c.date) && perDate.set(c.date, (perDate.get(c.date) ?? 0) + 1)
-    );
+    columns.forEach((c) => perDate.set(c.date, (perDate.get(c.date) ?? 0) + 1));
     return Array.from(perDate.values()).some((n) => n > 1);
-  }, [matrix, visibleDates]);
+  }, [columns]);
 
   const columnDefs = useMemo<(ColDef<GridRow> | ColGroupDef<GridRow>)[]>(() => {
-    if (!matrix) return [];
+    if (!summary) return [];
     const nameWidth = Math.min(240, Math.max(176, Math.round((width || 1100) * 0.2)));
 
     const left: ColDef<GridRow>[] = compact
@@ -280,15 +252,14 @@ export function AttendanceMatrixTable({
     };
 
     const byDate = new Map<string, number[]>();
-    matrix.columns.forEach((c, i) => {
-      if (!visibleDates.has(c.date)) return;
+    columns.forEach((c, i) => {
       byDate.set(c.date, [...(byDate.get(c.date) ?? []), i]);
     });
 
     const centre: (ColDef<GridRow> | ColGroupDef<GridRow>)[] = [];
     for (const [date, indexes] of byDate) {
       const leaf = (i: number): ColDef<GridRow> => {
-        const c = matrix.columns[i];
+        const c = columns[i];
         const when = `${formatDateOnly(c.date) || c.date}${c.startTime ? ` ${hm(c.startTime)}` : ""}`;
         const base: ColDef<GridRow> = {
           colId: `c${i}`,
@@ -329,7 +300,7 @@ export function AttendanceMatrixTable({
       }
     }
     return [...left, ...centre, right];
-  }, [matrix, visibleDates, hasGroups, compact, width]);
+  }, [summary, columns, hasGroups, compact, width]);
 
   const defaultColDef = useMemo<ColDef<GridRow>>(
     () => ({
@@ -367,8 +338,8 @@ export function AttendanceMatrixTable({
           type="search"
           placeholder="Search trainee or reg. no."
           value={search}
-          disabled={disabled || !matrix}
-          onChange={(e) => setSearch(e.target.value)}
+          disabled={disabled || !summary}
+          onChange={(e) => onSearch(e.target.value)}
           className="h-9 text-[13px]"
         />
       </div>
@@ -442,7 +413,7 @@ export function AttendanceMatrixTable({
     );
   }
 
-  if (!matrix) {
+  if (!summary) {
     return (
       <section className="overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         {toolbar}
@@ -456,8 +427,8 @@ export function AttendanceMatrixTable({
   }
 
   const headerTotal = hasGroups ? GROUP_H + SUB_H : HEADER_H;
-  const naturalHeight = headerTotal + pageRows.length * ROW_H + 2;
-  const hasRoster = matrix.rows.length > 0;
+  const naturalHeight = headerTotal + rows.length * ROW_H + 2;
+  const hasRoster = summary.trainees > 0;
 
   return (
     <section
@@ -488,19 +459,19 @@ export function AttendanceMatrixTable({
         ))}
       </ul>
 
-      {(previewLimited || (hasRoster && matrix.summary.sessions === 0)) && (
+      {(previewLimited || (hasRoster && summary.sessions === 0)) && (
         <div className="space-y-1 border-b border-[#F1F5F9] bg-white px-4 py-2 text-[12px] text-[#64748B]">
           {previewLimited && (
             <p role="status" className="flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
-              Showing the latest {PREVIEW_LATEST_DAYS} of {totalDates} selected dates. Download the report to inspect every date.
+              Showing the latest {visibleDateCount} of {totalDates} selected dates. Download the report to inspect every date.
             </p>
           )}
-          {hasRoster && matrix.summary.sessions === 0 && (
+          {hasRoster && summary.sessions === 0 && (
             <p role="status" className="flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" aria-hidden="true" />
-              No attendance sessions were recorded between {formatDateOnly(matrix.range.startDate)} and{" "}
-              {formatDateOnly(matrix.range.endDate)}. Showing enrolled roster for reference.
+              No attendance sessions were recorded between {formatDateOnly(summary.startDate)} and{" "}
+              {formatDateOnly(summary.endDate)}. Showing enrolled roster for reference.
             </p>
           )}
         </div>
@@ -516,14 +487,14 @@ export function AttendanceMatrixTable({
           </p>
           <p className="mt-1 max-w-md text-[12.5px] text-[#64748B]">
             No trainee was enrolled in this batch on any date between{" "}
-            {formatDateOnly(matrix.range.startDate)} and {formatDateOnly(matrix.range.endDate)}.
+            {formatDateOnly(summary.startDate)} and {formatDateOnly(summary.endDate)}.
           </p>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : totalRecords === 0 ? (
         <div className="flex flex-col items-center px-6 py-10 text-center">
           <SearchX className="mb-2 h-6 w-6 text-[#DE896A]" aria-hidden="true" />
           <p className="text-[14px] font-semibold text-[#142B49]">Nothing matches your search</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => setSearch("")}>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => onSearch("")}>
             Clear search
           </Button>
         </div>
@@ -531,13 +502,13 @@ export function AttendanceMatrixTable({
         <div
           ref={measure}
           role="region"
-          aria-label={`Trainee-wise attendance for ${matrix.batch.name} from ${matrix.range.startDate} to ${matrix.range.endDate}`}
+          aria-label={`Trainee-wise attendance for ${batchName} from ${summary.startDate} to ${summary.endDate}`}
           className="w-full min-w-0"
           style={{ height: `min(${naturalHeight}px, 68vh)` }}
         >
           <AgGridReact<GridRow>
             theme={theme}
-            rowData={pageRows}
+            rowData={rows}
             columnDefs={columnDefs}
             defaultColDef={defaultColDef}
             getRowId={(p) => p.data.id}
@@ -551,10 +522,10 @@ export function AttendanceMatrixTable({
         </div>
       )}
 
-      {filtered.length > 0 && (
+      {totalRecords > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] bg-white px-4 py-2.5 text-[12px] text-[#64748B]">
           <span className="tabular-nums">
-            {filtered.length} {filtered.length === 1 ? "trainee" : "trainees"} · Page {safePage} of {totalPages}
+            {totalRecords} {totalRecords === 1 ? "trainee" : "trainees"} · Page {page} of {totalPages}
           </span>
           <div className="flex items-center gap-3">
             <label className="flex items-center gap-2">
@@ -562,7 +533,7 @@ export function AttendanceMatrixTable({
               <DropdownSelect
                 aria-label="Trainees per page"
                 value={String(pageSize)}
-                onValueChange={(v) => setPageSize(Number(v))}
+                onValueChange={(v) => onPageSize(Number(v))}
                 options={PAGE_SIZES.map((n) => ({ value: String(n), label: String(n) }))}
                 className="h-8 w-[72px] rounded-[6px] border-[#E5E7EB] px-2.5 text-xs"
               />
@@ -571,8 +542,8 @@ export function AttendanceMatrixTable({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setPage(safePage - 1)}
-                disabled={safePage <= 1}
+                onClick={() => onPage(page - 1)}
+                disabled={page <= 1 || loading}
                 aria-label="Previous page"
               >
                 Previous
@@ -580,8 +551,8 @@ export function AttendanceMatrixTable({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setPage(safePage + 1)}
-                disabled={safePage >= totalPages}
+                onClick={() => onPage(page + 1)}
+                disabled={page >= totalPages || loading}
                 aria-label="Next page"
               >
                 Next

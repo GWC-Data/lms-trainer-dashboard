@@ -1,28 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { FormPageHeader } from "@/components/layouts/FormPageHeader";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
-import type { Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { deduplicatedGet } from "@/services/api/apiClient";
+import { MATERIALS_PAGE, type MaterialEditValues } from "@/services/pages/materials";
 import MaterialForm from "./MaterialForm";
-
-const LIST_PATH = "/trainer/content/documents";
-const RESTORE_FLAG = "trainer.materials.restore";
-
-const flagListRestore = () => {
-  try {
-    sessionStorage.setItem(RESTORE_FLAG, "1");
-  } catch {
-    /* storage unavailable: list opens with defaults */
-  }
-};
+import { MATERIALS_PATH, materialsListHref } from "./materialsList";
 
 function MaterialFormShell({
   title,
@@ -42,7 +30,7 @@ function MaterialFormShell({
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
       <FormPageHeader
-        backHref={LIST_PATH}
+        backHref={MATERIALS_PATH}
         backLabel="Back to Learning Materials"
         title={title}
         subtitle={subtitle}
@@ -60,11 +48,8 @@ function useMaterialFormNavigation() {
   const { setDirty, leave, leaveClean } = useLeaveGuard();
   return {
     onDirtyChange: setDirty,
-    leave: () => leave(LIST_PATH, flagListRestore),
-    done: () => {
-      flagListRestore();
-      leaveClean(LIST_PATH);
-    },
+    leave: () => leave(materialsListHref()),
+    done: () => leaveClean(materialsListHref()),
   };
 }
 
@@ -91,42 +76,16 @@ export function MaterialCreatePage({ institutionId }: { institutionId?: string }
 
 export function MaterialEditPage({ materialId }: { materialId: string }) {
   const { onDirtyChange, leave, done } = useMaterialFormNavigation();
-  const [material, setMaterial] = useState<Row | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<MaterialEditValues>(MATERIALS_PAGE, { view: "edit", id: materialId });
+  const material = view.data;
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
-  usePublishCrumbTitle(materialId, material?.title ? String(material.title) : undefined);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    deduplicatedGet<Envelope<Row>>(`/materials/${encodeURIComponent(materialId)}`)
-      .then((response) => {
-        if (!cancelled) setMaterial(response.data);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setMaterial(null);
-        setError({
-          message: parseApiError(cause, "The material could not be loaded.").message,
-          notFound: status === 404 || status === 400,
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [materialId, tick]);
+  usePublishCrumbTitle(materialId, material?.title || undefined);
 
   const subtitle = "Update the material details, module mapping or status.";
 
-  if (loading) {
+  if (!material && !view.error) {
     return (
       <MaterialFormShell title="Edit learning material" subtitle={subtitle} onBack={() => void leave()}>
         <div
@@ -141,7 +100,7 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
     );
   }
 
-  if (error || !material) {
+  if (!material) {
     return (
       <MaterialFormShell title="Edit learning material" subtitle={subtitle} onBack={() => void leave()}>
         <div
@@ -149,15 +108,15 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
           <p className="text-[15px] font-semibold text-[#142B49]">
-            {error?.notFound ? "Material not found" : "The material could not be loaded"}
+            {notFound ? "Material not found" : "The material could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound
+            {notFound
               ? "This material does not exist, or it is not part of a course or batch you are assigned to."
-              : error?.message}
+              : view.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -175,7 +134,7 @@ export function MaterialEditPage({ materialId }: { materialId: string }) {
       onBack={() => void leave()}
     >
       <MaterialForm
-        key={String(material.id)}
+        key={material.id}
         row={material}
         onCancel={() => void leave()}
         onSaved={done}

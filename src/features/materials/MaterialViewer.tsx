@@ -78,13 +78,6 @@ export const formatSize = (bytes: unknown): string => {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 };
 
-export const materialMetaLine = (m: Row): string => {
-  const kind = kindOf(m);
-  const label = kindLabel(m, kind);
-  const size = formatSize(m.sizeBytes);
-  return [label, size].filter(Boolean).join(" · ");
-};
-
 interface MaterialBlobState {
   loading: boolean;
   error: string;
@@ -505,21 +498,22 @@ export function MaterialViewer({
         ) : kind === "image" && state.url ? (
           <div className={cn(styles.viewerFade, "h-full w-full overflow-auto bg-[#F8FAFC] p-4 sm:p-6")}>
             <div className="grid min-h-full min-w-full place-items-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={state.url}
-                alt={String(material.title ?? "Learning material")}
-                onLoad={(event) => setImageNaturalWidth(event.currentTarget.naturalWidth)}
-                style={
-                  imageZoom !== null && imageNaturalWidth > 0
-                    ? { width: `${Math.round(imageNaturalWidth * imageZoom)}px`, maxWidth: "none" }
-                    : undefined
-                }
-                className={cn(
-                  "rounded-[6px] bg-white object-contain shadow-sm",
-                  imageZoom === null ? "max-h-full max-w-full" : "h-auto"
-                )}
-              />
+              <picture className="contents">
+                <img
+                  src={state.url}
+                  alt={String(material.title ?? "Learning material")}
+                  onLoad={(event) => setImageNaturalWidth(event.currentTarget.naturalWidth)}
+                  style={
+                    imageZoom !== null && imageNaturalWidth > 0
+                      ? { width: `${Math.round(imageNaturalWidth * imageZoom)}px`, maxWidth: "none" }
+                      : undefined
+                  }
+                  className={cn(
+                    "rounded-[6px] bg-white object-contain shadow-sm",
+                    imageZoom === null ? "max-h-full max-w-full" : "h-auto"
+                  )}
+                />
+              </picture>
             </div>
           </div>
         ) : kind === "text" ? (

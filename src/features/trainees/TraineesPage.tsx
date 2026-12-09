@@ -1,10 +1,10 @@
 "use client";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ColDef, ICellRendererParams } from "ag-grid-community";
 import { ArrowUpRight, Layers, RefreshCw, SearchX, UserCheck, Users } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { navigateRow } from "@/lib/navigateRow";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -16,29 +16,18 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { PageHeader } from "@/components/layouts/PageHeader";
 import { SharedDataGrid } from "@/components/data/SharedDataGrid";
 import { StatusBadge } from "@/components/data/StatusBadge";
-import { useListQuery } from "@/hooks/useListQuery";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { formatPercent } from "@/features/detail/columns";
-import { listAll, type Envelope } from "@/features/workspace/api";
-import { parseApiError } from "@/lib/apiErrors";
-import { onDataChanged } from "@/lib/dataEvents";
-import type { Row } from "@/features/workspace/resources";
-import { deduplicatedGet } from "@/services/api/apiClient";
+import { useScopeOptions } from "@/features/projects/useBatchScope";
+import {
+  TRAINEES_PAGE,
+  traineeName,
+  type TraineeBatchRef,
+  type TraineeFilterOptions,
+  type TraineeRow,
+  type TraineeSummary,
+} from "@/services/pages/trainees";
 import { useAppSelector } from "@/store/hooks";
-
-interface AssignedBatch {
-  batchId?: string;
-  batchName: string;
-  courseId?: string;
-  courseName: string;
-  institutionId?: string;
-  institutionName?: string;
-}
-
-interface TraineeSummaryCounts {
-  uniqueTrainees: number;
-  assignedBatches: number | null;
-  avgAttendance: number | null;
-}
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -47,25 +36,17 @@ const STATUS_OPTIONS = [
   { value: "INACTIVE", label: "Inactive" },
 ];
 
-export const traineeName = (row: Row): string =>
-  [row.firstName, row.lastName].filter(Boolean).join(" ") || String(row.email ?? "Trainee");
-
-const batchesOf = (row: Row): AssignedBatch[] =>
-  Array.isArray(row.assignedBatches) ? (row.assignedBatches as AssignedBatch[]) : [];
-
 const prioritizeBatches = (
-  assigned: AssignedBatch[],
+  assigned: TraineeBatchRef[],
   activeBatchId: string,
   activeCourseId: string,
   institutionBatchIds: Set<string> | null
-): AssignedBatch[] => {
+): TraineeBatchRef[] => {
   if (assigned.length <= 1) return assigned;
-  const rank = (item: AssignedBatch): number => {
-    if (activeBatchId && String(item.batchId ?? "") === activeBatchId) return 3;
-    if (activeCourseId && String(item.courseId ?? "") === activeCourseId) return 2;
-    if (institutionBatchIds && item.batchId && institutionBatchIds.has(String(item.batchId))) {
-      return 1;
-    }
+  const rank = (item: TraineeBatchRef): number => {
+    if (activeBatchId && item.batchId === activeBatchId) return 3;
+    if (activeCourseId && item.courseId === activeCourseId) return 2;
+    if (institutionBatchIds && institutionBatchIds.has(item.batchId)) return 1;
     return 0;
   };
   return [...assigned].sort((a, b) => rank(b) - rank(a));
@@ -79,7 +60,7 @@ const progressSummary = (value: unknown): { pctText: string } | null => {
   return { pctText: `${Math.max(0, rounded)}%` };
 };
 
-function TraineeCellRenderer({ data }: ICellRendererParams<Row>) {
+function TraineeCellRenderer({ data }: ICellRendererParams<TraineeRow>) {
   if (!data) return null;
   const fullName = traineeName(data);
   const email = data.email ? String(data.email) : "";
@@ -101,14 +82,14 @@ function BatchCellRenderer({
   activeCourseId,
   institutionBatchIds,
   showInstitution,
-}: ICellRendererParams<Row> & {
+}: ICellRendererParams<TraineeRow> & {
   activeBatchId: string;
   activeCourseId: string;
   institutionBatchIds: Set<string> | null;
   showInstitution: boolean;
 }) {
   if (!data) return null;
-  const raw = batchesOf(data);
+  const raw = data.assignedBatches ?? [];
   if (raw.length === 0) {
     return <span className="text-[13px] font-normal text-[#64748B]">Not enrolled</span>;
   }
@@ -116,7 +97,7 @@ function BatchCellRenderer({
   const ordered = prioritizeBatches(raw, activeBatchId, activeCourseId, institutionBatchIds);
   const primary = ordered[0];
   const remaining = ordered.slice(1);
-  const subtitleOf = (item: AssignedBatch) =>
+  const subtitleOf = (item: TraineeBatchRef) =>
     [item.courseName, showInstitution ? item.institutionName : ""].filter(Boolean).join(" · ");
   const primarySubtitle = subtitleOf(primary);
   const primaryTooltip = primarySubtitle ? `${primary.batchName} · ${primarySubtitle}` : primary.batchName;
@@ -155,7 +136,7 @@ function BatchCellRenderer({
             <ul className="max-h-48 space-y-1.5 overflow-y-auto">
               {remaining.map((item, idx) => (
                 <li
-                  key={`${item.batchId ?? item.batchName}-${idx}`}
+                  key={`${item.batchId}-${idx}`}
                   className="rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1.5"
                 >
                   <p className="break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
@@ -180,214 +161,37 @@ export default function TraineesPage() {
   const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("trainee:read");
-  const canReadBatches = permissions.includes("batch:read");
-  const canReadDashboard = permissions.includes("dashboard:read");
-  const initialBatch = useSearchParams().get("batchId") ?? "";
 
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
-  const [institutionPick, setInstitutionPick] = useState("");
-  const [coursePick, setCoursePick] = useState("");
-  const [batchPick, setBatchPick] = useState(initialBatch);
-  const [status, setStatus] = useState("");
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [batchesSettled, setBatchesSettled] = useState(!canReadBatches);
-  const [batchesError, setBatchesError] = useState("");
-  const [batchesTick, setBatchesTick] = useState(0);
-
-  const [counts, setCounts] = useState<TraineeSummaryCounts | null>(null);
-  const [countsLoading, setCountsLoading] = useState(true);
-  const [countsFailed, setCountsFailed] = useState(false);
-  const [countsTick, setCountsTick] = useState(0);
-
-  const reloadBatches = useCallback(() => setBatchesTick((n) => n + 1), []);
-
-  useEffect(() => {
-    const next = search.trim();
-    const resolved = next.length >= 2 ? next : "";
-    if (resolved === term) return;
-    const id = setTimeout(() => {
-      setTerm(resolved);
-      setPage(1);
-    }, 400);
-    return () => clearTimeout(id);
-  }, [search, term]);
-
-  useEffect(() => {
-    const offTrainees = onDataChanged(() => setCountsTick((n) => n + 1), "/trainees");
-    const offBatches = onDataChanged(() => setCountsTick((n) => n + 1), "/batches");
-    const offAttendance = onDataChanged(() => setCountsTick((n) => n + 1), "/attendance/records");
-    return () => {
-      offTrainees();
-      offBatches();
-      offAttendance();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!canReadBatches) return;
-    let cancelled = false;
-    setBatchesError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (!cancelled) setBatches(rows);
-      })
-      .catch((cause) => {
-        if (!cancelled)
-          setBatchesError(parseApiError(cause, "Unable to load batch filter options.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setBatchesSettled(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canReadBatches, batchesTick]);
-
-
-  const institutions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const batch of batches) {
-      const id = batch.institutionId ? String(batch.institutionId) : "";
-      if (id && !map.has(id)) {
-        map.set(id, String(batch.institutionName ?? "Institution"));
-      }
-    }
-    return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) =>
-      a.name.localeCompare(b.name)
-    );
-  }, [batches]);
-
-  const institutionFilter = institutions.some((i) => i.id === institutionPick)
-    ? institutionPick
-    : institutions.length === 1
-      ? institutions[0].id
-      : "";
-
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      const [traineesRes, allBatchesRes, overviewRes] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/trainees", { params: { page: 1, limit: 1, institutionId: institutionFilter || undefined } }),
-        canReadBatches
-          ? listAll("/batches").catch(() => null)
-          : Promise.resolve(null),
-        canReadDashboard
-          ? deduplicatedGet<{ data?: { averageAttendancePct?: unknown; attendanceRecordedCount?: unknown } }>("/dashboard/overview").catch(
-              () => null
-            )
-          : Promise.resolve(null),
-      ]);
-
-      const uniqueTrainees = traineesRes?.pagination?.totalRecords;
-      if (typeof uniqueTrainees !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-        return;
-      }
-
-      const assignedBatches = Array.isArray(allBatchesRes)
-        ? allBatchesRes.filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter).length
-        : null;
-
-      const rawAttendance = overviewRes?.data?.averageAttendancePct;
-      const recordedCount = overviewRes?.data?.attendanceRecordedCount;
-      const noAttendanceData = recordedCount != null && Number(recordedCount) === 0;
-      const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
-      const parsedAttendance =
-        !attendanceScopedAway &&
-        !noAttendanceData && rawAttendance != null && rawAttendance !== "" && Number.isFinite(Number(rawAttendance))
-          ? Math.round(Number(rawAttendance))
-          : null;
-
-      setCounts({
-        uniqueTrainees,
-        assignedBatches,
-        avgAttendance: parsedAttendance,
-      });
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, canReadBatches, canReadDashboard, institutionFilter, institutions.length]);
-
-  useEffect(() => {
-    if (canReadBatches && !batchesSettled) return;
-    void loadCounts();
-  }, [loadCounts, countsTick, canReadBatches, batchesSettled]);
-
-  const institutionBatches = useMemo(
-    () =>
-      institutionFilter
-        ? batches.filter((b) => String(b.institutionId ?? "") === institutionFilter)
-        : batches,
-    [batches, institutionFilter]
+  const query = usePageQuery<TraineeRow, TraineeSummary, TraineeFilterOptions>(TRAINEES_PAGE, {
+    filterKeys: ["institutionId", "courseId", "batchId", "accountStatus"],
+    enabled: canRead,
+  });
+  const optionBatches = useMemo(() => query.options?.batches ?? [], [query.options]);
+  const scope = useScopeOptions(optionBatches, query.filters, query.setFilterValues, {
+    loading: !query.options && !query.error,
+    error: query.options ? "" : query.error,
+    retry: () => query.reload(),
+  });
+  const institutions = scope.institutions;
+  const institutionPick = query.filters.institutionId ?? "";
+  const institutionFilter = scope.effectiveInstitution;
+  const courseId = scope.effectiveCourse;
+  const batchId = scope.effectiveBatch;
+  const status = query.filters.accountStatus ?? "";
+  const courseCodes = useMemo(
+    () => new Map(optionBatches.map((batch) => [batch.courseId, batch.courseCode ?? undefined])),
+    [optionBatches]
   );
-
+  const batchCodes = useMemo(
+    () => new Map(optionBatches.map((batch) => [batch.id, batch.code ?? undefined])),
+    [optionBatches]
+  );
   const institutionBatchIds = useMemo(
     () =>
       institutionFilter
-        ? new Set(institutionBatches.map((b) => String(b.id)))
+        ? new Set(optionBatches.filter((batch) => batch.institutionId === institutionFilter).map((batch) => batch.id))
         : null,
-    [institutionFilter, institutionBatches]
-  );
-
-  const courses = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; code?: string }>();
-    for (const batch of institutionBatches) {
-      const cid = batch.courseId ? String(batch.courseId) : "";
-      const cname = batch.courseName ? String(batch.courseName) : "";
-      if (!cid || !cname || map.has(cid)) continue;
-      map.set(cid, {
-        id: cid,
-        name: cname,
-        code: batch.courseCode ? String(batch.courseCode) : undefined,
-      });
-    }
-    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [institutionBatches]);
-
-  const courseId = courses.some((c) => c.id === coursePick) ? coursePick : "";
-
-  const visibleBatches = useMemo(
-    () =>
-      (courseId
-        ? institutionBatches.filter((b) => String(b.courseId ?? "") === courseId)
-        : institutionBatches
-      )
-        .slice()
-        .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""))),
-    [institutionBatches, courseId]
-  );
-
-  const batchId =
-    batches.length === 0
-      ? batchPick
-      : visibleBatches.some((b) => String(b.id) === batchPick)
-        ? batchPick
-        : "";
-
-  const list = useListQuery(
-    "/trainees",
-    {
-      search: term || undefined,
-      institutionId: institutionFilter || undefined,
-      courseId: courseId || undefined,
-      batchId: batchId || undefined,
-      accountStatus: status || undefined,
-    },
-    page,
-    pageSize,
-    canRead && (!canReadBatches || batchesSettled)
+    [institutionFilter, optionBatches]
   );
 
   const [compactStatus, setCompactStatus] = useState(false);
@@ -399,7 +203,7 @@ export default function TraineesPage() {
     return () => query.removeEventListener("change", apply);
   }, []);
 
-  const columnDefs = useMemo<ColDef<Row>[]>(
+  const columnDefs = useMemo<ColDef<TraineeRow>[]>(
     () => [
       {
         colId: "name",
@@ -414,7 +218,7 @@ export default function TraineesPage() {
         width: 180,
         minWidth: 170,
         maxWidth: 190,
-        cellRenderer: ({ data }: ICellRendererParams<Row>) => {
+        cellRenderer: ({ data }: ICellRendererParams<TraineeRow>) => {
           const reg = data?.registrationNumber ? String(data.registrationNumber) : "";
           const roll = data?.rollNumber ? String(data.rollNumber) : "";
           const tip = [reg && `Reg: ${reg}`, roll && `Roll: ${roll}`].filter(Boolean).join(" · ");
@@ -440,7 +244,7 @@ export default function TraineesPage() {
         headerName: "Batches",
         minWidth: 190,
         flex: 1,
-        cellRenderer: (params: ICellRendererParams<Row>) => (
+        cellRenderer: (params: ICellRendererParams<TraineeRow>) => (
           <BatchCellRenderer
             {...params}
             activeBatchId={batchId}
@@ -463,13 +267,11 @@ export default function TraineesPage() {
           justifyContent: "center",
           lineHeight: "1.4",
         },
-        cellRenderer: ({ data }: ICellRendererParams<Row>) => {
-          const noData =
-            data?.attendanceRecordedCount != null && Number(data.attendanceRecordedCount) === 0;
-          const formatted = noData ? "" : formatPercent(data?.attendancePct);
-          if (noData) {
+        cellRenderer: ({ data }: ICellRendererParams<TraineeRow>) => {
+          if (data?.attendancePct == null) {
             return <span className="whitespace-nowrap text-[12.5px] text-[#64748B]">No data</span>;
           }
+          const formatted = formatPercent(data.attendancePct);
           return (
             <span
               className={`whitespace-nowrap tabular-nums text-[13.5px] font-medium ${
@@ -495,7 +297,7 @@ export default function TraineesPage() {
           justifyContent: "center",
           lineHeight: "1.4",
         },
-        cellRenderer: ({ data }: ICellRendererParams<Row>) => {
+        cellRenderer: ({ data }: ICellRendererParams<TraineeRow>) => {
           const info = progressSummary(data?.overallProgressPct);
           if (!info) {
             return <span className="text-[13.5px] font-normal text-[#64748B]">—</span>;
@@ -519,7 +321,7 @@ export default function TraineesPage() {
           justifyContent: "flex-start",
           lineHeight: "1.4",
         },
-        cellRenderer: ({ data }: ICellRendererParams<Row>) => (
+        cellRenderer: ({ data }: ICellRendererParams<TraineeRow>) => (
           <StatusBadge
             status={data?.status}
             label={compactStatus && String(data?.status).toUpperCase() === "PENDING_ACTIVATION" ? "Pending" : undefined}
@@ -541,22 +343,10 @@ export default function TraineesPage() {
     );
   }
 
-  const filtered = Boolean(term || institutionPick || courseId || batchId || status);
-
-  const clearFilters = () => {
-    setSearch("");
-    setTerm("");
-    setInstitutionPick("");
-    setCoursePick("");
-    setBatchPick("");
-    setStatus("");
-    setPage(1);
-  };
-
-  const handleRefresh = () => {
-    list.reload();
-    setCountsTick((n) => n + 1);
-  };
+  const filtered = query.hasActiveFilters;
+  const counts = query.summary;
+  const countsLoading = !counts && !query.error;
+  const countsFailed = !counts && Boolean(query.error);
 
   const toolbar = (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
@@ -568,8 +358,8 @@ export default function TraineesPage() {
           id="t-search"
           type="search"
           placeholder="Search name, email or registration no."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          value={query.searchInput}
+          onChange={(event) => query.setSearchInput(event.target.value)}
           className="h-11 text-[13px]"
         />
       </div>
@@ -584,12 +374,12 @@ export default function TraineesPage() {
                 variant="outline"
                 size="icon"
                 className="h-11 w-11 shrink-0"
-                onClick={handleRefresh}
-                disabled={list.loading}
+                onClick={() => query.reload()}
+                disabled={query.loading}
                 aria-label="Refresh trainees"
               >
                 <RefreshCw
-                  className={`h-4 w-4 ${list.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
+                  className={`h-4 w-4 ${query.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
                   aria-hidden="true"
                 />
               </Button>
@@ -607,12 +397,7 @@ export default function TraineesPage() {
               className="h-11 text-[13px]"
               aria-label="Filter by institution"
               value={institutionFilter}
-              onValueChange={(val) => {
-                setInstitutionPick(val);
-                setCoursePick("");
-                setBatchPick("");
-                setPage(1);
-              }}
+              onValueChange={scope.setInstitutionId}
               placeholder="All institutions"
               options={[
                 ...(institutions.length > 1 ? [{ value: "", label: "All institutions" }] : []),
@@ -622,58 +407,51 @@ export default function TraineesPage() {
           </div>
         )}
 
-        {courses.length > 0 && (
+        {scope.courses.length > 0 && (
           <div
             className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
-            title={courses.find((c) => c.id === courseId)?.name}
+            title={scope.courses.find((c) => c.id === courseId)?.name}
           >
             <DropdownSelect
               className="h-11 text-[13px]"
               aria-label="Filter by course"
               value={courseId}
               onValueChange={(val) => {
-                setCoursePick(val);
-                if (val && batchId) {
-                  const selectedBatch = institutionBatches.find((b) => String(b.id) === batchId);
-                  if (!selectedBatch || String(selectedBatch.courseId ?? "") !== val) {
-                    setBatchPick("");
-                  }
-                }
-                setPage(1);
+                const stale = Boolean(
+                  val && batchId && optionBatches.find((batch) => batch.id === batchId)?.courseId !== val
+                );
+                query.setFilterValues(stale ? { courseId: val, batchId: "" } : { courseId: val });
               }}
               placeholder="All courses"
               options={[
                 { value: "", label: "All courses" },
-                ...courses.map((course) => ({
+                ...scope.courses.map((course) => ({
                   value: course.id,
                   label: course.name,
-                  description: course.code,
+                  description: courseCodes.get(course.id),
                 })),
               ]}
             />
           </div>
         )}
 
-        {visibleBatches.length > 0 && (
+        {scope.scopedBatches.length > 0 && (
           <div
             className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
-            title={String(visibleBatches.find((b) => String(b.id) === batchId)?.name ?? "") || undefined}
+            title={scope.scopedBatches.find((b) => b.value === batchId)?.label || undefined}
           >
             <DropdownSelect
               className="h-11 text-[13px]"
               aria-label="Filter by batch"
               value={batchId}
-              onValueChange={(val) => {
-                setBatchPick(val);
-                setPage(1);
-              }}
+              onValueChange={(val) => query.setFilter("batchId", val)}
               placeholder="All batches"
               options={[
                 { value: "", label: "All batches" },
-                ...visibleBatches.map((batch) => ({
-                  value: String(batch.id),
-                  label: String(batch.name),
-                  description: batch.code ? String(batch.code) : undefined,
+                ...scope.scopedBatches.map((batch) => ({
+                  value: batch.value,
+                  label: batch.label,
+                  description: batchCodes.get(batch.value),
                 })),
               ]}
             />
@@ -685,10 +463,7 @@ export default function TraineesPage() {
             className="h-11 text-[13px]"
             aria-label="Filter by account status"
             value={status}
-            onValueChange={(val) => {
-              setStatus(val);
-              setPage(1);
-            }}
+            onValueChange={(val) => query.setFilter("accountStatus", val)}
             placeholder="All statuses"
             options={STATUS_OPTIONS}
           />
@@ -697,13 +472,9 @@ export default function TraineesPage() {
     </div>
   );
 
-  const attendanceScopedAway = Boolean(institutionFilter) && institutions.length > 1;
-  const showAttendanceCard = countsLoading || counts?.avgAttendance !== null || attendanceScopedAway;
-
-  const visibleCardCount =
-    1 +
-    (countsLoading || counts?.assignedBatches !== null ? 1 : 0) +
-    (showAttendanceCard ? 1 : 0);
+  const showBatchesCard = countsLoading || counts?.assignedBatches != null;
+  const showAttendanceCard = countsLoading || counts?.averageAttendance != null;
+  const visibleCardCount = 1 + (showBatchesCard ? 1 : 0) + (showAttendanceCard ? 1 : 0);
 
   return (
     <div className="space-y-3.5">
@@ -735,7 +506,7 @@ export default function TraineesPage() {
             <Users className="h-5 w-5 shrink-0 text-[#DE896A] stroke-[1.75]" aria-hidden="true" />
           </div>
 
-          {(countsLoading || counts?.assignedBatches !== null) && (
+          {showBatchesCard && (
             <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
               <div className="min-w-0">
                 <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">
@@ -762,16 +533,9 @@ export default function TraineesPage() {
                 {countsLoading && !counts ? (
                   <Skeleton className="mt-1 h-[30px] w-14" />
                 ) : (
-                  <>
-                    <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#142B49] tabular-nums">
-                      {counts?.avgAttendance == null ? "—" : `${counts.avgAttendance}%`}
-                    </p>
-                    {attendanceScopedAway && counts?.avgAttendance == null && (
-                      <p className="mt-0.5 text-[11.5px] leading-4 text-[#64748B]">
-                        Available when All institutions is selected
-                      </p>
-                    )}
-                  </>
+                  <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#142B49] tabular-nums">
+                    {counts?.averageAttendance == null ? "—" : `${counts.averageAttendance}%`}
+                  </p>
                 )}
               </div>
               <UserCheck className="h-5 w-5 shrink-0 text-[#10B981] stroke-[1.75]" aria-hidden="true" />
@@ -786,32 +550,20 @@ export default function TraineesPage() {
         </p>
       )}
 
-      {batchesError && (
-        <p
-          role="alert"
-          className="flex items-center gap-2 rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-destructive"
-        >
-          <span>{batchesError}</span>
-          <button type="button" onClick={reloadBatches} className="font-medium underline">
-            Retry
-          </button>
-        </p>
-      )}
-
-      <SharedDataGrid<Row>
+      <SharedDataGrid<TraineeRow>
         caption="Trainees"
         columnDefs={columnDefs}
-        rows={list.rows}
-        rowKey={(row) => String(row.id)}
-        onRowClick={(row, event) => navigateRow(router, `/trainer/trainees/${encodeURIComponent(String(row.id))}`, event)}
+        rows={query.rows}
+        rowKey={(row) => row.id}
+        onRowClick={(row, event) => navigateRow(router, `/trainer/trainees/${encodeURIComponent(row.id)}`, event)}
         rowHeight={54}
         headerHeight={40}
         containerClassName="[&_.ag-header-cell-text]:text-[13px] [&_.ag-header-cell-text]:font-medium [&_.ag-header-cell-text]:text-[#64748B] [&_.ag-center-aligned-header_.ag-header-cell-label]:justify-center [&_.ag-center-aligned-header_.ag-header-cell-label]:text-center"
         footerClassName="min-h-[44px] px-4 py-2.5"
         toolbar={toolbar}
-        loading={list.loading}
-        error={list.error}
-        onRetry={list.reload}
+        loading={query.loading}
+        error={query.error}
+        onRetry={() => query.reload()}
         emptyTitle={filtered ? "No trainees match these filters" : "No trainees found"}
         emptyHint={
           filtered
@@ -821,20 +573,17 @@ export default function TraineesPage() {
         emptyIcon={filtered ? SearchX : Users}
         emptyAction={
           filtered ? (
-            <Button variant="outline" size="sm" onClick={clearFilters}>
+            <Button variant="outline" size="sm" onClick={query.clearFilters}>
               Clear filters
             </Button>
           ) : undefined
         }
-        page={page}
-        totalPages={list.totalPages}
-        totalRecords={list.totalRecords}
-        onPage={setPage}
-        pageSize={pageSize}
-        onPageSize={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         actionsWidth={132}
         actionsMinWidth={132}
         actionsMaxWidth={140}
@@ -848,7 +597,7 @@ export default function TraineesPage() {
             className="-mr-1.5 h-[30px] rounded-[6px] px-2 text-[12.5px] font-medium text-[#8C4438] transition-colors duration-150 hover:bg-[#FDF3F0] hover:text-[#3F1C16] focus-visible:ring-2 focus-visible:ring-[#DE896A] motion-reduce:transition-none"
           >
             <Link
-              href={`/trainer/trainees/${encodeURIComponent(String(row.id))}`}
+              href={`/trainer/trainees/${encodeURIComponent(row.id)}`}
               aria-label={`View profile of ${traineeName(row)}`}
             >
               <span>View profile</span>

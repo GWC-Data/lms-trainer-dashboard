@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { APP_TIME_ZONE } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import type { CalendarSession } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession } from "@/services/pages/calendar";
 import { PHASE_STYLES, timeRange, toMinutes } from "./calendarUi";
 
 const HOUR_H = 52;

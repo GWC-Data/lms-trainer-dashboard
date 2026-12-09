@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, BarChart3, ClipboardCheck, Eye, ListChecks, Pencil, UserCheck, UserX, Users } from "lucide-react";
@@ -9,10 +8,9 @@ import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatSubmittedAt } from "@/features/projects/format";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { getQuiz } from "./quizDetailApi";
-import { parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import type { QuizSubmissionSummary } from "@/services/api/assessmentOverviewApi";
+import { QUIZZES_PAGE, type QuizDetail } from "@/services/pages/quizzes";
 import { useAppSelector } from "@/store/hooks";
 import { QuizSubmissionsPanel } from "./QuizSubmissionsPanel";
 
@@ -23,68 +21,15 @@ const fmt = (value: unknown, suffix = ""): string => {
   return n === null ? "—" : `${Math.round(n * 100) / 100}${suffix}`;
 };
 
-interface Quiz {
-  id: string;
-  title: string;
-  status: string;
-  institutionName: string | null;
-  courseName: string | null;
-  batchName: string | null;
-  scheduledStart: string | null;
-  scheduledEnd: string | null;
-  questionCount: number | null;
-  eligibleCount: number | null;
-  totalMarks: number | null;
-  passingMarks: number | null;
-  durationMinutes: number | null;
-}
-
 export default function QuizDetailPage({ quizId }: { quizId: string }) {
   const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canUpdate = permissions.includes("assessment:update");
-  const [quiz, setQuiz] = useState<Quiz | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
-  const [summary, setSummary] = useState<QuizSubmissionSummary | null>(null);
+  const view = usePageView<QuizDetail>(QUIZZES_PAGE, { view: "detail", id: quizId });
+  const quiz = view.data;
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
 
   usePublishCrumbTitle(quizId, quiz?.title);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    getQuiz(quizId, controller.signal)
-      .then((row) => {
-        if (controller.signal.aborted) return;
-        setQuiz({
-          id: String(row.id),
-          title: String(row.title ?? "Quiz"),
-          status: String(row.status ?? ""),
-          institutionName: row.institutionName ? String(row.institutionName) : null,
-          courseName: row.courseName ? String(row.courseName) : null,
-          batchName: row.batchName ? String(row.batchName) : null,
-          scheduledStart: row.scheduledStart ? String(row.scheduledStart) : null,
-          scheduledEnd: row.scheduledEnd ? String(row.scheduledEnd) : null,
-          questionCount: num(row.questionCount),
-          eligibleCount: num(row.eligibleCount),
-          totalMarks: num(row.totalMarks),
-          passingMarks: num(row.passingMarks),
-          durationMinutes: num(row.durationMinutes),
-        });
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setQuiz(null);
-        setError({ message: parseApiError(cause, "The quiz could not be loaded.").message, notFound: status === 404 || status === 400 });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [quizId, tick]);
 
   const backLink = (
     <Link
@@ -96,7 +41,7 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
     </Link>
   );
 
-  if (loading && !quiz) {
+  if (!quiz && !view.error) {
     return (
       <div className="space-y-4" role="status" aria-label="Loading quiz">
         {backLink}
@@ -108,17 +53,17 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
     );
   }
 
-  if (error || !quiz) {
+  if (!quiz) {
     return (
       <div className="space-y-4">
         {backLink}
         <div role="alert" className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
-          <p className="text-[15px] font-semibold text-[#142B49]">{error?.notFound ? "Quiz not found" : "The quiz could not be loaded"}</p>
+          <p className="text-[15px] font-semibold text-[#142B49]">{notFound ? "Quiz not found" : "The quiz could not be loaded"}</p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound ? "This quiz does not exist, or it is not for a batch you are assigned to." : error?.message}
+            {notFound ? "This quiz does not exist, or it is not for a batch you are assigned to." : view.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -146,9 +91,9 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
     { label: "Duration", value: quiz.durationMinutes ? `${quiz.durationMinutes} min` : "No time limit" },
   ];
 
-  const eligible = quiz.eligibleCount;
-  const attempted = summary?.trainees ?? null;
-  const notAttempted = eligible !== null && attempted !== null ? Math.max(eligible - attempted, 0) : null;
+  const eligible = num(quiz.eligibleCount);
+  const attempted = num(quiz.attempted) ?? 0;
+  const notAttempted = eligible !== null ? Math.max(eligible - attempted, 0) : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-4 pb-4">
@@ -194,12 +139,12 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
 
       <ReportKpiStrip
         className="sm:gap-4"
-        loading={attempted === null}
+        loading={false}
         items={[
           { label: "Eligible", value: eligible ?? "—", icon: Users, iconClass: "text-[#3B82F6]" },
-          { label: "Attempted", value: attempted ?? 0, icon: UserCheck, iconClass: "text-[#10B981]" },
+          { label: "Attempted", value: attempted, icon: UserCheck, iconClass: "text-[#10B981]" },
           { label: "Not attempted", value: notAttempted ?? "—", icon: UserX, iconClass: "text-[#F59E0B]" },
-          { label: "Avg score", value: summary?.avgPercentage == null ? "—" : `${summary.avgPercentage}%`, icon: BarChart3, iconClass: "text-[#DE896A]" },
+          { label: "Avg score", value: quiz.avgPercentage == null ? "—" : `${quiz.avgPercentage}%`, icon: BarChart3, iconClass: "text-[#DE896A]" },
         ]}
       />
 
@@ -208,7 +153,7 @@ export default function QuizDetailPage({ quizId }: { quizId: string }) {
           <ClipboardCheck className="h-4 w-4 text-[#DE896A]" aria-hidden="true" />
           Submissions
         </h2>
-        <QuizSubmissionsPanel quizId={quiz.id} onSummary={setSummary} />
+        <QuizSubmissionsPanel quizId={quiz.id} />
       </section>
     </div>
   );

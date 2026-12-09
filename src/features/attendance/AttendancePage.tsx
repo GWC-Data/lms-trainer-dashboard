@@ -56,7 +56,7 @@ export default function AttendancePage() {
         )}
 
         <TabsContent value="history" className="mt-3.5">
-          <AttendanceHistory initialFilter={historyFilter} />
+          <AttendanceHistory key={JSON.stringify(historyFilter ?? {})} initialFilter={historyFilter} />
         </TabsContent>
       </Tabs>
     </div>

@@ -1,8 +1,8 @@
 import { formatTime12 } from "@/components/ui/time-input";
 import { isBatchEligibleForNewContent, resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
-import type { BatchFilterItem } from "@/services/types/trainerCourses.types";
-import type { CalendarSession, SessionPhase } from "@/services/types/trainerCalendar.types";
+import type { BatchOption } from "@/hooks/useLookups";
+import type { CalendarSession, SessionPhase } from "@/services/pages/calendar";
 
 export const CALENDAR_PATH = "/trainer/calendar";
 export const createPath = (date?: string, time?: string) => {
@@ -57,9 +57,6 @@ export const sourceLabel = (s: Pick<CalendarSession, "source" | "createdByName">
   return s.createdByName ? `Scheduled by ${s.createdByName}` : "Scheduled by another trainer";
 };
 
-export const byTime = (a: CalendarSession, b: CalendarSession) =>
-  a.startTime.localeCompare(b.startTime) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
-
 export const todayYmd = todayInBatchZone;
 
 export interface Eligibility {
@@ -67,7 +64,7 @@ export interface Eligibility {
   reason?: string;
 }
 
-export const batchEligibility = (batch: BatchFilterItem, date?: string, today = todayYmd()): Eligibility => {
+export const batchEligibility = (batch: BatchOption, date?: string, today = todayYmd()): Eligibility => {
   const status = resolveBatchStatus(batch);
   const start = dateOnly(batch.startDate);
   const end = dateOnly(batch.endDate);

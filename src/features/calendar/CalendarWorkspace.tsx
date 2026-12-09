@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -33,19 +33,19 @@ import { Button } from "@/components/ui/Button";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { formatTime12 } from "@/components/ui/time-input";
-import { apiErrorMessage } from "@/lib/apiErrors";
 import { waitForBodyPointerEvents } from "@/lib/confirmDiscard";
-import { onDataChanged } from "@/lib/dataEvents";
-import { cn } from "@/lib/utils";
-import { getCalendarSessionsApi } from "@/services/api/trainerCalendarApi";
-import { getTrainerFiltersApi } from "@/services/api/trainerCoursesApi";
-import type { CalendarSession } from "@/services/types/trainerCalendar.types";
-import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
-import { cleanDisplayString } from "@/lib/utils";
+import { cn, cleanDisplayString } from "@/lib/utils";
+import { ALL, useScopeOptions, type ScopeBatch } from "@/features/projects/useBatchScope";
+import {
+  CALENDAR_PAGE,
+  type CalendarData,
+  type CalendarOptions,
+  type CalendarSession,
+} from "@/services/pages/calendar";
 import {
   PHASE_STYLES,
-  byTime,
   createPath,
   editPath,
   sourceLabel,
@@ -56,19 +56,15 @@ import { SessionDetailDialog } from "./SessionDetailDialog";
 import { cancelSessionFlow, deleteSessionFlow, type SessionActionOutcome } from "./sessionActions";
 import { WeekGrid } from "./WeekGrid";
 
-const ALL = "all";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const NO_BATCHES: ScopeBatch[] = [];
+const NO_SESSIONS: CalendarSession[] = [];
 
 const toYmd = (d: Date) => format(d, "yyyy-MM-dd");
 const fromYmd = (s: string) => parse(s, "yyyy-MM-dd", new Date());
 
 type View = "month" | "week";
-interface Loaded {
-  start: string;
-  end: string;
-  items: CalendarSession[];
-}
 
 export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const router = useRouter();
@@ -78,44 +74,9 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
   const [view, setView] = useState<View>("month");
   const [anchor, setAnchor] = useState<Date>(() => fromYmd(start));
   const [selected, setSelected] = useState<string>(start);
-
-  const [institutionId, setInstitutionId] = useState(ALL);
-  const [courseId, setCourseId] = useState(ALL);
-  const [batchId, setBatchId] = useState(ALL);
-
-  const [courses, setCourses] = useState<CourseFilterItem[]>([]);
-  const [batches, setBatches] = useState<BatchFilterItem[]>([]);
-  const [filtersState, setFiltersState] = useState<"loading" | "ready" | "error">("loading");
-
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [workspaceRef, workspaceWidth] = useElementWidth<HTMLDivElement>();
   const [motion, setMotion] = useState<"" | "next" | "prev" | "fade">("");
-
-  const defaulted = useRef(false);
-  const loadFilters = useCallback(() => {
-    setFiltersState("loading");
-    getTrainerFiltersApi()
-      .then((res) => {
-        setCourses(res.courses);
-        setBatches(res.batches);
-        if (!defaulted.current) {
-          defaulted.current = true;
-          const institutions = [...new Set(res.batches.map((b) => b.institutionId).filter(Boolean) as string[])];
-          if (institutions.length === 1) {
-            setInstitutionId(institutions[0]);
-            const ids = [...new Set(res.batches.map((b) => String(b.courseId ?? "")).filter(Boolean))];
-            if (ids.length === 1) setCourseId(ids[0]);
-          }
-        }
-        setFiltersState("ready");
-      })
-      .catch(() => setFiltersState("error"));
-  }, []);
-  useEffect(loadFilters, [loadFilters]);
 
   const range = useMemo(() => {
     const first = view === "month" ? startOfWeek(startOfMonth(anchor)) : startOfWeek(anchor);
@@ -123,111 +84,41 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
     return { start: toYmd(first), end: toYmd(last), days: eachDayOfInterval({ start: first, end: last }) };
   }, [view, anchor]);
 
-  const cache = useRef<Loaded[]>([]);
-  const requestId = useRef(0);
+  const query = usePageQuery<CalendarSession, never, CalendarOptions>(CALENDAR_PAGE, {
+    params: { view: "calendar", from: range.start, to: range.end },
+    filterKeys: ["institutionId", "courseId", "batchId"],
+    syncUrl: false,
+    paged: false,
+  });
+  const { loading, error, reload } = query;
+  const data = query.data as CalendarData | null;
+  const optionsReady = Boolean(query.options);
+  const scope = useScopeOptions(query.options?.batches ?? NO_BATCHES, query.filters, query.setFilterValues, {
+    loading: !optionsReady && !error,
+    error: optionsReady ? "" : error,
+    retry: reload,
+  });
 
-  useEffect(() => {
-    const covering = cache.current.find((c) => c.start <= range.start && c.end >= range.end);
-    if (covering) {
-      setLoaded(covering);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    const id = ++requestId.current;
-    setLoading(true);
-    setError(null);
-    getCalendarSessionsApi({ startDate: range.start, endDate: range.end })
-      .then((items) => {
-        if (id !== requestId.current) return;
-        const entry = { start: range.start, end: range.end, items };
-        cache.current = [...cache.current.filter((c) => !(c.start >= entry.start && c.end <= entry.end)), entry];
-        setLoaded(entry);
-      })
-      .catch((cause) => id === requestId.current && setError(apiErrorMessage(cause, "Failed to load the schedule.")))
-      .finally(() => id === requestId.current && setLoading(false));
-  }, [range.start, range.end, tick]);
-
-  const refresh = useCallback(() => {
-    cache.current = [];
-    setTick((n) => n + 1);
-  }, []);
-
-  useEffect(() => onDataChanged(refresh, "/attendance"), [refresh]);
-
-  const institutionOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const b of batches) if (b.institutionId) seen.set(b.institutionId, cleanDisplayString(b.institutionName || "Institution"));
-    return [...seen.entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [batches]);
-
-  const batchesInInstitution = useMemo(
-    () => (institutionId === ALL ? batches : batches.filter((b) => b.institutionId === institutionId)),
-    [batches, institutionId]
-  );
-  const courseOptions = useMemo(() => {
-    const ids = new Set(batchesInInstitution.map((b) => String(b.courseId ?? "")));
-    return courses
-      .filter((c) => ids.has(c.id))
-      .map((c) => ({ value: c.id, label: cleanDisplayString(c.courseName || c.name || "Course") }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [courses, batchesInInstitution]);
-  const batchOptions = useMemo(
+  const sessions = useMemo(
     () =>
-      batchesInInstitution
-        .filter((b) => courseId === ALL || String(b.courseId ?? "") === courseId)
-        .map((b) => ({
-          value: b.id,
-          label: cleanDisplayString(b.batchName || b.name || "Batch"),
-          description: institutionId === ALL ? cleanDisplayString(b.institutionName || "") : undefined,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [batchesInInstitution, courseId, institutionId]
-  );
-
-  const onInstitution = (value: string) => {
-    setInstitutionId(value);
-    const inScope = value === ALL ? batches : batches.filter((b) => b.institutionId === value);
-    if (courseId !== ALL && !inScope.some((b) => String(b.courseId ?? "") === courseId)) setCourseId(ALL);
-    if (batchId !== ALL && !inScope.some((b) => b.id === batchId)) setBatchId(ALL);
-  };
-  const onCourse = (value: string) => {
-    setCourseId(value);
-    if (value !== ALL && batchId !== ALL && !batchesInInstitution.some((b) => b.id === batchId && String(b.courseId ?? "") === value)) {
-      setBatchId(ALL);
-    }
-  };
-  const hasFilters = institutionId !== ALL || courseId !== ALL || batchId !== ALL;
-  const clearFilters = () => {
-    setInstitutionId(ALL);
-    setCourseId(ALL);
-    setBatchId(ALL);
-  };
-
-  const inRange = useMemo(
-    () => (loaded ? loaded.items.filter((s) => s.sessionDate >= range.start && s.sessionDate <= range.end) : []),
-    [loaded, range.start, range.end]
-  );
-  const visibleSessions = useMemo(
-    () =>
-      inRange.filter(
-        (s) =>
-          (institutionId === ALL || s.institutionId === institutionId) &&
-          (courseId === ALL || s.courseId === courseId) &&
-          (batchId === ALL || s.batchId === batchId)
-      ),
-    [inRange, institutionId, courseId, batchId]
+      (data?.sessions ?? NO_SESSIONS).map((s) => ({
+        ...s,
+        title: cleanDisplayString(s.title) || "Class session",
+        courseName: cleanDisplayString(s.courseName),
+        batchName: cleanDisplayString(s.batchName),
+        institutionName: cleanDisplayString(s.institutionName),
+      })),
+    [data]
   );
   const byDate = useMemo(() => {
     const map = new Map<string, CalendarSession[]>();
-    for (const s of visibleSessions) map.set(s.sessionDate, [...(map.get(s.sessionDate) ?? []), s]);
-    for (const list of map.values()) list.sort(byTime);
+    for (const s of sessions) map.set(s.sessionDate, [...(map.get(s.sessionDate) ?? []), s]);
     return map;
-  }, [visibleSessions]);
+  }, [sessions]);
 
   const daySessions = byDate.get(selected) ?? [];
-  const dayTotal = inRange.filter((s) => s.sessionDate === selected).length;
-  const detail = detailId ? (loaded?.items.find((s) => s.id === detailId) ?? null) : null;
+  const dayTotal = data?.dayTotals?.find((d) => d.date === selected)?.total ?? daySessions.length;
+  const detail = detailId ? (sessions.find((s) => s.id === detailId) ?? null) : null;
 
   const step = (dir: 1 | -1) => {
     setMotion(dir === 1 ? "next" : "prev");
@@ -299,7 +190,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
               variant="outline"
               size="icon"
               aria-label="Refresh calendar"
-              onClick={refresh}
+              onClick={() => reload()}
               disabled={loading}
               className="active:translate-y-px motion-reduce:active:translate-y-0"
             >
@@ -317,49 +208,56 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
       <div className="form-enter min-w-0 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white">
         <div className="border-b border-[#E5E7EB] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-full sm:w-[230px]" title={institutionOptions.find((o) => o.value === institutionId)?.label}>
+            <div className="w-full sm:w-[230px]" title={scope.institutions.find((i) => i.id === scope.effectiveInstitution)?.name}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by institution"
-                disabled={filtersState !== "ready"}
-                value={institutionId}
-                onValueChange={onInstitution}
+                disabled={!optionsReady}
+                value={scope.effectiveInstitution}
+                onValueChange={scope.setInstitutionId}
                 placeholder="All institutions"
-                options={[{ value: ALL, label: "All institutions" }, ...institutionOptions]}
+                options={[{ value: ALL, label: "All institutions" }, ...scope.institutions.map((i) => ({ value: i.id, label: i.name }))]}
               />
             </div>
-            <div className="w-full sm:w-[210px]" title={courseOptions.find((o) => o.value === courseId)?.label}>
+            <div className="w-full sm:w-[210px]" title={scope.courses.find((c) => c.id === scope.effectiveCourse)?.name}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by course"
-                disabled={filtersState !== "ready"}
-                value={courseId}
-                onValueChange={onCourse}
+                disabled={!optionsReady}
+                value={scope.effectiveCourse}
+                onValueChange={scope.setCourseId}
                 placeholder="All courses"
-                options={[{ value: ALL, label: "All courses" }, ...courseOptions]}
+                options={[{ value: ALL, label: "All courses" }, ...scope.courses.map((c) => ({ value: c.id, label: c.name }))]}
               />
             </div>
-            <div className="w-full sm:w-[230px]" title={batchOptions.find((o) => o.value === batchId)?.label}>
+            <div className="w-full sm:w-[230px]" title={scope.scopedBatches.find((b) => b.value === scope.effectiveBatch)?.label}>
               <DropdownSelect
                 className={selectClass}
                 aria-label="Filter by batch"
-                disabled={filtersState !== "ready"}
-                value={batchId}
-                onValueChange={setBatchId}
+                disabled={!optionsReady}
+                value={scope.effectiveBatch}
+                onValueChange={scope.setBatchId}
                 placeholder="All batches"
-                options={[{ value: ALL, label: "All batches" }, ...batchOptions]}
+                options={[
+                  { value: ALL, label: "All batches" },
+                  ...scope.scopedBatches.map((b) => ({
+                    value: b.value,
+                    label: b.label,
+                    description: scope.effectiveInstitution ? undefined : b.inst || undefined,
+                  })),
+                ]}
               />
             </div>
-            {hasFilters && (
-              <Button type="button" variant="ghost" onClick={clearFilters} className="px-3 form-reveal">
+            {query.hasActiveFilters && (
+              <Button type="button" variant="ghost" onClick={query.clearFilters} className="px-3 form-reveal">
                 Clear filters
               </Button>
             )}
           </div>
-          {filtersState === "error" && (
+          {scope.state === "error" && (
             <p role="alert" className="form-reveal mt-2 flex items-center gap-2 text-[13px] text-destructive">
               Unable to load your institutions, courses and batches.
-              <button type="button" onClick={loadFilters} className="font-medium underline hover:text-[#DE896A]">
+              <button type="button" onClick={() => reload()} className="font-medium underline hover:text-[#DE896A]">
                 Retry
               </button>
             </p>
@@ -428,7 +326,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
               <div role="alert" className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center">
                 <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
                 <p className="text-[13px] font-medium text-destructive">{error}</p>
-                <Button variant="outline" size="sm" onClick={refresh}>
+                <Button variant="outline" size="sm" onClick={() => reload()}>
                   Retry
                 </Button>
               </div>
@@ -517,7 +415,7 @@ export function CalendarWorkspace({ initialDate }: { initialDate?: string }) {
             </div>
 
             <div key={selected} className={cn("form-reveal p-3", sideBySide && "max-h-[640px] overflow-y-auto")}>
-              {loading && !loaded ? (
+              {loading && !data ? (
                 <div className="space-y-2.5" aria-busy="true">
                   {[1, 2].map((i) => (
                     <Skeleton key={i} className="h-[84px] w-full rounded-[6px]" />

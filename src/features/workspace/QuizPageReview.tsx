@@ -60,7 +60,6 @@ export const TYPE_LABELS: Record<string, string> = {
 interface QuizPageReviewProps {
   detail: Row;
   items: ResolvedItem[];
-  questionsFailed: boolean;
   activeIndex: number;
   onSelectQuestion: (index: number) => void;
   obtainedMarks: number | null;
@@ -239,7 +238,6 @@ function getNavAriaLabel(item: ResolvedItem, state: NavState): string {
 export default function QuizPageReview({
   detail,
   items,
-  questionsFailed,
   activeIndex,
   onSelectQuestion,
   obtainedMarks,
@@ -603,12 +601,6 @@ export default function QuizPageReview({
             </li>
           </ul>
         </nav>
-      )}
-
-      {questionsFailed && (
-        <p className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-2 text-[12.5px] text-amber-800">
-          Question option definitions could not be loaded cleanly. Choice labels may be unavailable.
-        </p>
       )}
 
       {!cur ? (

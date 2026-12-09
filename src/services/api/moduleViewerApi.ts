@@ -1,15 +1,4 @@
-import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
-import { listAll, type Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-
-export async function getModule(moduleId: string): Promise<Row> {
-  const response = await deduplicatedGet<Envelope<Row>>(`/modules/${encodeURIComponent(moduleId)}`);
-  return response.data;
-}
-
-export function listModuleMaterials(moduleId: string): Promise<Row[]> {
-  return listAll("/materials", { moduleId, status: "ACTIVE" });
-}
+import { apiClient } from "@/services/api/apiClient";
 
 export const materialFilePath = (materialId: string, download = false) =>
   `/materials/${encodeURIComponent(materialId)}/file${download ? "?download=1" : ""}`;

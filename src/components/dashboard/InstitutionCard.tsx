@@ -4,8 +4,7 @@ import React from "react";
 import { Building2 } from "lucide-react";
 import { DropdownSelect, type DropdownOption } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
-import type { DashboardInstitution } from "@/services/types/trainerDashboard.types";
-import { ALL_INSTITUTIONS } from "@/store/slices/trainerDashboardSlice";
+import { ALL_INSTITUTIONS, type DashboardInstitution } from "@/services/pages/dashboard";
 
 interface InstitutionCardProps {
   institutions: DashboardInstitution[];

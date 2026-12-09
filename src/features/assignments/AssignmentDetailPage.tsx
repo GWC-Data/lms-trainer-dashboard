@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,36 +26,15 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatSize } from "@/features/materials/MaterialViewer";
 import { downloadAuthenticatedFile, mutate } from "@/features/workspace/api";
+import { usePageQuery, usePageView } from "@/hooks/usePageQuery";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import {
-  attachmentPath,
-  getMarksRegister,
-  saveMarks,
-  updateAssignment,
-  type MarksRegister,
-  type RegisterRow,
-} from "@/services/api/assignmentsApi";
 import { closedBatchTag } from "@/lib/batchStatus";
+import { usePublishCrumbTitle } from "@/lib/crumbTitles";
+import { attachmentPath, saveMarks, updateAssignment } from "@/services/api/assignmentsApi";
+import { ASSIGNMENTS_PAGE, type AssignmentDetail, type AssignmentRegisterRow } from "@/services/pages/assignments";
 import { useAppSelector } from "@/store/hooks";
+import { useRegisterDrafts, useRegisterHighlight } from "./inlineMarks";
 import { MarksUploadDialog } from "./MarksUploadDialog";
-
-interface Draft {
-  marks: string;
-  remarks: string;
-}
-
-const draftOf = (r: RegisterRow): Draft => ({
-  marks: r.obtainedMarks === null ? "" : String(r.obtainedMarks),
-  remarks: r.remarks ?? "",
-});
-
-const marksProblem = (value: string, max: number): string | null => {
-  const text = value.trim();
-  if (!text) return null;
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return /^\d+\.\d{3,}$/.test(text) ? "At most 2 decimals" : "Enter a number";
-  return Number(text) > max ? `Max ${max}` : null;
-};
 
 const formatDateTime = (iso: string | null | undefined): string => {
   if (!iso) return "";
@@ -75,135 +54,55 @@ const PREVIEWABLE = /\.(pdf|txt)$/i;
 
 export default function AssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
   const router = useRouter();
-  const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
-  const permissions = authUser?.permissions ?? [];
+  const permissions = useAppSelector((state) => state.auth.user?.permissions) ?? [];
   const canUpdate = permissions.includes("assessment:update");
   const canDelete = permissions.includes("assessment:delete");
   const canEvaluate = permissions.includes("assessment:evaluate");
 
-  const [register, setRegister] = useState<MarksRegister | null>(null);
-  useEffect(() => {
-    if (register && typeof window !== "undefined" && window.location.hash === "#marks") {
-      document.getElementById("marks")?.scrollIntoView({ block: "start" });
-    }
-  }, [register]);
+  const detail = usePageView<AssignmentDetail>(ASSIGNMENTS_PAGE, { view: "detail", id: assignmentId });
+  const register = usePageQuery<AssignmentRegisterRow>(ASSIGNMENTS_PAGE, {
+    params: { view: "register", id: assignmentId },
+    paged: false,
+    sections: false,
+    syncUrl: false,
+  });
+  const assignment = detail.data;
+  const rows = register.rows;
+  const drafts = useRegisterDrafts<AssignmentRegisterRow>((row) => row.maxMarks);
+  const highlightId = useRegisterHighlight(rows, Boolean(assignment) && !register.loading);
 
-  const [highlightId, setHighlightId] = useState<string | null>(null);
-  const highlightDone = useRef(false);
-  useEffect(() => {
-    if (!register || highlightDone.current || typeof window === "undefined") return;
-    const id = new URLSearchParams(window.location.search).get("enrollmentId");
-    highlightDone.current = true;
-    if (!id || !register.rows.some((r) => r.enrollmentId === id)) return;
-    setHighlightId(id);
-    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${id}"]`)?.scrollIntoView({ block: "center" }), 120);
-    const clear = window.setTimeout(() => setHighlightId(null), 3200);
-    return () => {
-      window.clearTimeout(scroll);
-      window.clearTimeout(clear);
-    };
-  }, [register]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
-  const [search, setSearch] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [downloadingFile, setDownloadingFile] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  usePublishCrumbTitle(assignmentId, register?.assignment?.title);
+  usePublishCrumbTitle(assignmentId, assignment?.title);
 
-  const load = useCallback(
-    (signal?: AbortSignal) => {
-      setLoading(true);
-      setError("");
-      getMarksRegister(assignmentId, signal)
-        .then((data) => {
-          if (signal?.aborted) return;
-          setRegister(data);
-          setDrafts({});
-        })
-        .catch((cause) => {
-          if (!signal?.aborted) setError(apiErrorMessage(cause, "The assignment could not be loaded."));
-        })
-        .finally(() => {
-          if (!signal?.aborted) setLoading(false);
-        });
-    },
-    [assignmentId]
-  );
+  const refresh = () => {
+    drafts.clear();
+    detail.reload();
+    register.reload();
+  };
 
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
-    return () => controller.abort();
-  }, [load, tick]);
-
-  const assignment = register?.assignment;
-  const rows = useMemo(() => register?.rows ?? [], [register]);
-  const term = search.trim().toLowerCase();
-  const visible = useMemo(
-    () =>
-      rows.filter(
-        (r) =>
-          !term ||
-          r.name.toLowerCase().includes(term) ||
-          r.registrationNumber.toLowerCase().includes(term)
-      ),
-    [rows, term]
-  );
-
-  const dirty = useMemo(() => {
-    const out: Array<{ row: RegisterRow; draft: Draft; problem: string | null }> = [];
-    for (const r of rows) {
-      const d = drafts[r.enrollmentId];
-      if (!d) continue;
-      const saved = draftOf(r);
-      if (d.marks.trim() === "" || (d.marks.trim() === saved.marks && d.remarks.trim() === saved.remarks.trim())) {
-        continue;
-      }
-      out.push({ row: r, draft: d, problem: marksProblem(d.marks, r.maxMarks) });
-    }
-    return out;
-  }, [rows, drafts]);
-
-  const invalidCount = dirty.filter((d) => d.problem).length;
-  const canSave = canEvaluate && assignment?.status !== "DRAFT" && dirty.length > 0 && invalidCount === 0 && !saving;
-
-  const setDraft = (r: RegisterRow, patch: Partial<Draft>) =>
-    setDrafts((prev) => ({
-      ...prev,
-      [r.enrollmentId]: { ...(prev[r.enrollmentId] ?? draftOf(r)), ...patch },
-    }));
+  const canSave = canEvaluate && assignment?.status !== "DRAFT" && drafts.dirtyCount > 0 && drafts.invalidCount === 0 && !saving;
 
   const save = async () => {
     if (!canSave || saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
     try {
-      const result = await saveMarks(
-        assignmentId,
-        dirty.map(({ row, draft }) => ({
-          enrollmentId: row.enrollmentId,
-          obtainedMarks: Number(draft.marks),
-          remarks: draft.remarks.trim() || null,
-          expectedVersion: row.version,
-        }))
-      );
+      const result = await saveMarks(assignmentId, drafts.entries());
       toast.success(`Saved marks for ${result.saved} trainee${result.saved === 1 ? "" : "s"}`);
-      setTick((n) => n + 1);
+      drafts.clear();
     } catch (cause) {
       const status = (cause as { response?: { status?: number } })?.response?.status;
       toast.error(status === 409 ? "Marks were changed by someone else" : "Marks could not be saved", {
         description: apiErrorMessage(cause, "Nothing was saved."),
       });
-      if (status === 409 || status === 404) setTick((n) => n + 1);
+      if (status === 409 || status === 404) refresh();
     } finally {
       saveLock.current = false;
       setSaving(false);
@@ -216,7 +115,6 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
     try {
       await updateAssignment(assignmentId, { status: "PUBLISHED" }, null);
       toast.success("Assignment published");
-      setTick((n) => n + 1);
     } catch (cause) {
       toast.error("Could not publish", { description: apiErrorMessage(cause) });
     } finally {
@@ -246,7 +144,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
     </Link>
   );
 
-  if (loading && !register) {
+  if (!assignment && detail.loading) {
     return (
       <div className="space-y-4">
         {backLink}
@@ -255,7 +153,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
       </div>
     );
   }
-  if (error && !register) {
+  if (!assignment) {
     return (
       <div className="space-y-4">
         {backLink}
@@ -263,25 +161,20 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
           role="alert"
           className="flex items-center justify-between gap-3 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700"
         >
-          <span>{error}</span>
-          <Button variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          <span>{detail.error || "The assignment could not be loaded."}</span>
+          <Button variant="outline" size="sm" onClick={() => detail.reload()}>
             Retry
           </Button>
         </div>
       </div>
     );
   }
-  if (!assignment || !register) return null;
-
   const isDraft = assignment.status === "DRAFT";
   const canEdit = canUpdate && assignment.status !== "CLOSED";
-  const canDeleteAssignment =
-    canDelete &&
-    Boolean(assignment.batchId) &&
-    String(assignment.createdBy ?? "") === currentUserId &&
-    assignment.hasActivity === false;
+  const canDeleteAssignment = canDelete && assignment.deletable;
   const editable = canEvaluate && !isDraft;
-  const hasRoster = rows.length > 0;
+  const hasRoster = assignment.eligibleCount > 0;
+  const pendingCount = Math.max(assignment.eligibleCount - assignment.evaluatedCount, 0);
   const instructions = assignment.description?.trim() ?? "";
   const attachmentSize = formatSize(assignment.attachmentSizeBytes);
   const canPreviewAttachment = Boolean(assignment.attachmentName && PREVIEWABLE.test(assignment.attachmentName));
@@ -370,7 +263,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
           <div className="min-w-0">
             <dt className="text-[12px] font-normal text-[#64748B]">Evaluated</dt>
             <dd className="mt-0.5 text-[13.5px] font-semibold tabular-nums text-[#142B49]">
-              {register.summary.evaluated} / {register.summary.eligible}
+              {assignment.evaluatedCount} / {assignment.eligibleCount}
             </dd>
           </div>
         </dl>
@@ -439,24 +332,24 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                 type="search"
                 placeholder="Search trainee or reg. no."
                 className="h-9 rounded-[6px] pl-9 text-[13px]"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={register.searchInput}
+                onChange={(e) => register.setSearchInput(e.target.value)}
                 disabled={!hasRoster}
               />
             </div>
             <p className="flex items-center gap-2.5 text-[12.5px] text-[#64748B]" aria-label="Evaluation counts">
               <span>
-                <span className="font-semibold tabular-nums text-emerald-700">{register.summary.evaluated}</span> evaluated
+                <span className="font-semibold tabular-nums text-emerald-700">{assignment.evaluatedCount}</span> evaluated
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                <span className="font-semibold tabular-nums text-[#DE896A]">{register.summary.pending}</span> not evaluated
+                <span className="font-semibold tabular-nums text-[#DE896A]">{pendingCount}</span> not evaluated
               </span>
-              {dirty.length > 0 && (
+              {drafts.dirtyCount > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-medium text-[#8C4438]" role="status">
-                    {dirty.length} unsaved{invalidCount > 0 ? ` (${invalidCount} invalid)` : ""}
+                    {drafts.dirtyCount} unsaved{drafts.invalidCount > 0 ? ` (${drafts.invalidCount} invalid)` : ""}
                   </span>
                 </>
               )}
@@ -471,11 +364,11 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                   size="icon"
                   className="h-9 w-9 rounded-[6px]"
                   aria-label="Refresh register"
-                  onClick={() => setTick((n) => n + 1)}
-                  disabled={loading || saving}
+                  onClick={refresh}
+                  disabled={register.loading || saving}
                 >
                   <RefreshCw
-                    className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`}
+                    className={`h-4 w-4 ${register.loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`}
                     aria-hidden="true"
                   />
                 </Button>
@@ -511,7 +404,19 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
           </p>
         )}
 
-        {hasRoster ? (
+        {register.error && rows.length === 0 ? (
+          <div
+            role="alert"
+            className="m-4 flex items-center justify-between gap-3 rounded-[8px] border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-700"
+          >
+            <span>{register.error}</span>
+            <Button variant="outline" size="sm" onClick={() => register.reload()}>
+              Retry
+            </Button>
+          </div>
+        ) : hasRoster && register.loading && rows.length === 0 ? (
+          <Skeleton className="m-4 h-48 rounded-[8px]" />
+        ) : hasRoster ? (
           <>
             <div className="max-h-[560px] overflow-auto">
               <table className="w-full min-w-[740px] border-collapse">
@@ -532,14 +437,10 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9]">
-                  {visible.map((r) => {
-                    const d = drafts[r.enrollmentId] ?? draftOf(r);
-                    const saved = draftOf(r);
-                    const changed =
-                      Boolean(drafts[r.enrollmentId]) &&
-                      d.marks.trim() !== "" &&
-                      (d.marks.trim() !== saved.marks || d.remarks.trim() !== saved.remarks.trim());
-                    const problem = changed ? marksProblem(d.marks, r.maxMarks) : null;
+                  {rows.map((r) => {
+                    const d = drafts.valueOf(r);
+                    const changed = drafts.changed(r);
+                    const problem = drafts.problem(r);
                     return (
                       <tr
                         key={r.enrollmentId}
@@ -559,7 +460,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                             disabled={!editable}
                             value={d.marks}
                             placeholder="—"
-                            onChange={(e) => setDraft(r, { marks: e.target.value })}
+                            onChange={(e) => drafts.edit(r, { marks: e.target.value })}
                             aria-invalid={Boolean(problem)}
                             title={problem ?? undefined}
                             className={`mx-auto h-9 w-[88px] rounded-[6px] text-center text-[13px] tabular-nums ${
@@ -574,7 +475,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                             value={d.remarks}
                             maxLength={500}
                             placeholder="Add remarks"
-                            onChange={(e) => setDraft(r, { remarks: e.target.value })}
+                            onChange={(e) => drafts.edit(r, { remarks: e.target.value })}
                             className="h-9 w-full rounded-[6px] text-[13px]"
                           />
                         </td>
@@ -598,7 +499,7 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
                   })}
                 </tbody>
               </table>
-              {visible.length === 0 && (
+              {rows.length === 0 && !register.loading && (
                 <p className="px-6 py-10 text-center text-[13px] text-[#64748B]">
                   No trainees match your search.
                 </p>
@@ -628,8 +529,8 @@ export default function AssignmentDetailPage({ assignmentId }: { assignmentId: s
         onClose={() => setUploadOpen(false)}
         assignmentId={assignmentId}
         hasEligibleTrainees={hasRoster}
-        onSaved={() => setTick((n) => n + 1)}
-        onMissing={() => setTick((n) => n + 1)}
+        onSaved={() => drafts.clear()}
+        onMissing={refresh}
       />
 
       <ConfirmDialog

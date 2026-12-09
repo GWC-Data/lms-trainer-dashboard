@@ -29,15 +29,17 @@ import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel
 import { AssessmentQuestionsTable } from "@/features/workspace/AssessmentQuestionsTable";
 import { QuestionEditorDialog, type QuestionSavePayload } from "@/features/workspace/QuestionEditorDialog";
 import { QuestionViewDialog } from "@/features/workspace/QuestionViewDialog";
-import { downloadAuthenticatedFile, listAll, mutate } from "@/features/workspace/api";
+import { downloadAuthenticatedFile, mutate } from "@/features/workspace/api";
 import { formatMarks } from "@/features/workspace/questionUtils";
 import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { usePageView } from "@/hooks/usePageQuery";
 import { parseApiError } from "@/lib/apiErrors";
-import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag, isBatchEligibleForNewContent } from "@/lib/batchStatus";
+import { NO_ELIGIBLE_BATCHES_TEXT, closedBatchTag } from "@/lib/batchStatus";
 import { APP_TIME_ZONE, dateOnly, endOfDayIso, formatDateOnly, startOfDayIso } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
+import { QUIZZES_PAGE, type QuizForm } from "@/services/pages/quizzes";
 import assessmentsStyles from "./Assessments.module.css";
 import { QuizImportDialog } from "./QuizImportDialog";
 
@@ -278,12 +280,11 @@ export function CreateQuizWizard({
   );
   const [errors, setErrors] = useState<WizardErrors>({});
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [courses, setCourses] = useState<Row[]>([]);
+  const formView = usePageView<QuizForm>(QUIZZES_PAGE, { view: "form" }, !editing);
+  const batches = useMemo(() => formView.data?.batches ?? [], [formView.data]);
   const [passingMarksTouched, setPassingMarksTouched] = useState(false);
-  const [loadingOptions, setLoadingOptions] = useState(!editing);
-  const [optionsError, setOptionsError] = useState("");
-  const [optionsTick, setOptionsTick] = useState(0);
+  const loadingOptions = !editing && !formView.data && !formView.error;
+  const optionsError = editing || formView.data ? "" : formView.error;
 
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
@@ -319,31 +320,6 @@ export function CreateQuizWizard({
     setStep(nextStep);
     window.requestAnimationFrame(() => scrollNearestContainerToTop(formRef.current));
   }, []);
-
-  useEffect(() => {
-    if (editing) return;
-    let cancelled = false;
-    setLoadingOptions(true);
-    setOptionsError("");
-    Promise.all([listAll("/batches"), listAll("/courses").catch(() => [] as Row[])])
-      .then(([batchRows, courseRows]) => {
-        if (cancelled) return;
-        setBatches(batchRows.filter(isBatchEligibleForNewContent));
-        setCourses(courseRows);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setCourses([]);
-        setOptionsError(parseApiError(cause, "Unable to load your assigned courses and batches.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOptions(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [editing, optionsTick]);
 
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -461,11 +437,11 @@ export function CreateQuizWizard({
 
   const courseMinScorePct = useMemo(() => {
     if (editing || !activeCourseId) return null;
-    const course = courses.find((c) => String(c.id ?? "") === activeCourseId);
-    if (!course || course.minScorePct == null || course.minScorePct === "") return null;
-    const num = Number(course.minScorePct);
+    const batch = batches.find((b) => b.courseId === activeCourseId);
+    if (!batch || batch.courseMinScorePct == null) return null;
+    const num = Number(batch.courseMinScorePct);
     return Number.isFinite(num) && num >= 0 ? num : null;
-  }, [editing, courses, activeCourseId]);
+  }, [editing, batches, activeCourseId]);
 
   const coursePassTarget = useMemo(() => {
     if (editing || courseMinScorePct === null || calculatedTotalMarks <= 0) return null;
@@ -1273,7 +1249,7 @@ export function CreateQuizWizard({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setOptionsTick((n) => n + 1)}
+            onClick={() => formView.reload()}
             className="bg-white px-3"
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

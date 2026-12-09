@@ -30,13 +30,12 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { SegmentedTimeInput } from "./SegmentedTimeInput";
 import { AttendanceTiles } from "./AttendanceTiles";
 import { InAppRegister } from "./InAppRegister";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { usePageView } from "@/hooks/usePageQuery";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
-import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { parseApiError, apiErrorMessage } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
+import { ATTENDANCE_PAGE, type AttendanceDayView, type TakeBatch } from "@/services/pages/attendance";
 import {
   REGISTER_STATUSES,
   attendanceTemplateFileName,
@@ -82,38 +81,13 @@ export interface HistoryFilter {
 }
 
 export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filter?: HistoryFilter) => void }) {
-  const [batches, setBatches] = useState<Row[] | null>(null);
-  const [batchesError, setBatchesError] = useState("");
-  const [loadTick, setLoadTick] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setBatchesError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (!cancelled) setBatches(rows);
-      })
-      .catch((cause) => {
-        if (!cancelled) {
-          setBatches([]);
-          setBatchesError(parseApiError(cause, "Unable to load your batches.").message);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadTick]);
-
-  const usableBatches = useMemo(
-    () => (batches ?? []).filter(isBatchEligibleForNewContent),
-    [batches]
-  );
+  const take = usePageView<TakeBatch[]>(ATTENDANCE_PAGE, { view: "take" });
+  const usableBatches = useMemo(() => take.data ?? [], [take.data]);
 
   const institutions = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of usableBatches) {
-      const id = String(b.institutionId ?? "");
-      if (id) map.set(id, String(b.institutionName ?? "Institution"));
+      if (b.institutionId) map.set(b.institutionId, b.institutionName || "Institution");
     }
     return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [usableBatches]);
@@ -129,19 +103,17 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
 
   const institutionBatches = useMemo(
     () =>
-      usableBatches
-        .filter((b) => String(b.institutionId ?? "") === effectiveInstitutionId)
-        .sort((a, b) => String(a.name).localeCompare(String(b.name))),
+      usableBatches.filter((b) => b.institutionId === effectiveInstitutionId).sort((a, b) => a.name.localeCompare(b.name)),
     [usableBatches, effectiveInstitutionId]
   );
 
   const effectiveBatchId =
-    institutionBatches.some((b) => String(b.id) === batchId)
+    institutionBatches.some((b) => b.id === batchId)
       ? batchId
       : institutionBatches.length === 1
-      ? String(institutionBatches[0].id)
+      ? institutionBatches[0].id
       : "";
-  const batch = institutionBatches.find((b) => String(b.id) === effectiveBatchId);
+  const batch = institutionBatches.find((b) => b.id === effectiveBatchId);
 
   const today = dateOnly(new Date());
   const batchStart = batch ? dateOnly(batch.startDate) : "";
@@ -152,17 +124,13 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const maxDate = batchEnd && batchEnd < today ? batchEnd : today;
   const dateValid = Boolean(sessionDate) && !notStarted && sessionDate >= minDate && sessionDate <= maxDate;
 
-  const attendanceErrorMessage = (cause: unknown, fallback?: string): string => {
-    if (parseApiError(cause).code === "ROSTER_EMPTY") {
-      return (
-        `No trainees were enrolled in this batch on ${formatDateOnly(effectiveDate)}. ` +
-        (firstEnrolledOn ? `Trainees were enrolled from ${formatDateOnly(firstEnrolledOn)}. ` : "") +
-        "Pick a date on or after that, or ask your admin to correct the enrollment date."
-      );
-    }
-    return apiErrorMessage(cause, fallback);
-  };
   const effectiveDate = dateValid ? sessionDate : "";
+  const rosterEmptyMessage =
+    `No trainees were enrolled in this batch on ${formatDateOnly(effectiveDate)}. ` +
+    (firstEnrolledOn ? `Trainees were enrolled from ${formatDateOnly(firstEnrolledOn)}. ` : "") +
+    "Pick a date on or after that, or ask your admin to correct the enrollment date.";
+  const attendanceErrorMessage = (cause: unknown, fallback?: string): string =>
+    parseApiError(cause).code === "ROSTER_EMPTY" ? rosterEmptyMessage : apiErrorMessage(cause, fallback);
 
   const timesFilled = Boolean(startTime && endTime);
   const timesValid = timesFilled && minutes(endTime) > minutes(startTime);
@@ -190,8 +158,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   const [mode, setMode] = useState<"app" | "excel">("app");
   const submitLock = useRef(false);
   const requestSeq = useRef(0);
-  const [taken, setTaken] = useState<{ key: string; state: "taken" | "free" | "error" } | null>(null);
-  const [takenTick, setTakenTick] = useState(0);
+  const [takenOverride, setTakenOverride] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const resetUpload = useCallback(() => {
@@ -216,6 +183,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   }, [selectionKey, resetUpload]);
 
   const takenKey = effectiveBatchId && effectiveDate ? `${effectiveBatchId}|${effectiveDate}` : "";
+  const day = usePageView<AttendanceDayView>(
+    ATTENDANCE_PAGE,
+    { view: "day", batchId: effectiveBatchId, date: effectiveDate },
+    Boolean(takenKey)
+  );
+  const dayData = takenKey && !day.loading && !day.error ? day.data : null;
   const prefilled = useRef<{ start: string; end: string } | null>(null);
   const prefilledKey = useRef("");
   useEffect(() => {
@@ -225,45 +198,31 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
       setStartTime((v) => (v === previous.start ? "" : v));
       setEndTime((v) => (v === previous.end ? "" : v));
     }
-    if (!takenKey) return;
-    let current = true;
-    apiClient
-      .get<{ data?: Array<Record<string, unknown>> }>("/attendance/sessions", {
-        params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50 },
-      })
-      .then((res) => {
-        if (!current) return;
-        const isTaken = (res.data?.data ?? []).some((s) => {
-          const status = String(s.status ?? "").toUpperCase();
-          return !s.cancelledAt && status !== "CANCELLED" && (status === "CLOSED" || Number(s.markedCount ?? 0) > 0);
-        });
-        setTaken({ key: takenKey, state: isTaken ? "taken" : "free" });
-        if (isTaken) return;
-        const scheduled = (res.data?.data ?? []).find(
-          (s) => !s.cancelledAt && String(s.status ?? "").toUpperCase() === "OPEN" && s.startTime && s.endTime
-        );
-        if (!scheduled) return;
-        const start = String(scheduled.startTime).slice(0, 5);
-        const end = String(scheduled.endTime).slice(0, 5);
-        prefilled.current = { start, end };
-        prefilledKey.current = takenKey;
-        setStartTime((v) => v || start);
-        setEndTime((v) => v || end);
-      })
-      .catch(() => {
-        if (current) setTaken({ key: takenKey, state: "error" });
-      });
-    return () => {
-      current = false;
-    };
-  }, [takenKey, effectiveBatchId, effectiveDate, takenTick]);
+    const scheduled = dayData && !dayData.taken ? dayData.scheduled : null;
+    if (!scheduled || prefilledKey.current === takenKey) return;
+    prefilled.current = { start: scheduled.startTime, end: scheduled.endTime };
+    prefilledKey.current = takenKey;
+    setStartTime((v) => v || scheduled.startTime);
+    setEndTime((v) => v || scheduled.endTime);
+  }, [takenKey, dayData]);
 
-  const takenState = takenKey && taken?.key === takenKey ? taken.state : takenKey ? "loading" : "idle";
+  const takenState = !takenKey
+    ? "idle"
+    : takenOverride === takenKey
+    ? "taken"
+    : day.loading
+    ? "loading"
+    : day.error
+    ? "error"
+    : day.data?.taken
+    ? "taken"
+    : "free";
   const alreadyTaken = takenState === "taken";
   const takenBlocked = takenState === "taken" || takenState === "loading" || takenState === "error";
+  const markTaken = useCallback(() => setTakenOverride(takenKey), [takenKey]);
   const markTakenFrom = (cause: unknown): boolean => {
     if (parseApiError(cause).code !== "ATTENDANCE_ALREADY_TAKEN" || !takenKey) return false;
-    setTaken({ key: takenKey, state: "taken" });
+    markTaken();
     return true;
   };
 
@@ -370,31 +329,28 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
 
   const reconcile = async (): Promise<boolean> => {
     try {
-      const res = await apiClient.get<{ data?: Row[] }>("/attendance/sessions", {
-        params: { batchId: effectiveBatchId, date: effectiveDate, limit: 50, t: Date.now() },
+      const res = await apiClient.get<{ data?: AttendanceDayView }>(ATTENDANCE_PAGE, {
+        params: { view: "day", batchId: effectiveBatchId, date: effectiveDate },
+        silentErrors: true,
       });
-      const found = (res.data?.data ?? []).find(
-        (s) => String(s.status ?? "").toUpperCase() !== "CANCELLED" && !s.cancelledAt
-      );
-      if (found) {
-        setResult({
-          sessionId: String(found.id),
-          status: "CLOSED",
-          marked: Number(found.markedCount ?? rows.length),
-          summary: {
-            present: Number(found.presentCount ?? 0),
-            absent: Number(found.absentCount ?? 0),
-            late: Number(found.lateCount ?? 0),
-            excused: Number(found.excusedCount ?? 0),
-          },
-          reconciled: true,
-        });
-        return true;
-      }
+      const found = res.data?.data?.taken;
+      if (!found) return false;
+      setResult({
+        sessionId: found.id,
+        status: "CLOSED",
+        marked: found.markedCount,
+        summary: {
+          present: found.presentCount,
+          absent: found.absentCount,
+          late: found.lateCount,
+          excused: found.excusedCount,
+        },
+        reconciled: true,
+      });
+      return true;
     } catch {
-      /* fall through */
+      return false;
     }
-    return false;
   };
 
   const runSubmit = async (call: () => Promise<RegisterSubmitResult>) => {
@@ -405,7 +361,6 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     try {
       const data = await call();
       setResult(data);
-      setTakenTick((n) => n + 1);
       toast.success(`Attendance submitted for ${data.marked} trainee${data.marked === 1 ? "" : "s"}`);
     } catch (cause) {
       const parsed = parseApiError(cause);
@@ -453,12 +408,12 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
   };
 
   const startNew = () => {
-    setTakenTick((n) => n + 1);
+    day.reload();
     resetUpload();
     setResult(null);
   };
 
-  if (batches === null) {
+  if (!take.data && !take.error) {
     return (
       <div className="space-y-3" role="status" aria-label="Loading your batches">
         <Skeleton className="h-40 w-full rounded-[8px]" />
@@ -467,11 +422,11 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
     );
   }
 
-  if (batchesError) {
+  if (!take.data) {
     return (
       <div role="alert" className="flex flex-col items-start gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-        <p className="text-[13px] text-destructive">{batchesError}</p>
-        <Button variant="outline" size="sm" onClick={() => setLoadTick((n) => n + 1)}>
+        <p className="text-[13px] text-destructive">{take.error}</p>
+        <Button variant="outline" size="sm" onClick={() => take.reload()}>
           <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" /> Try again
         </Button>
       </div>
@@ -497,7 +452,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
               {result.reconciled ? "Attendance already submitted" : "Attendance submitted"}
             </h2>
             <p className="mt-1 text-[13px] text-[#64748B]">
-              {batch ? String(batch.name) : "Batch"} · {formatDateOnly(effectiveDate)} · {startTime} – {endTime}
+              {batch ? batch.name : "Batch"} · {formatDateOnly(effectiveDate)} · {startTime} – {endTime}
             </p>
             <p className="mt-2 text-[13px] tabular-nums text-[#142B49]">
               {result.marked} marked · {result.summary.present} present · {result.summary.absent} absent ·{" "}
@@ -576,9 +531,9 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
               onValueChange={setBatchId}
               placeholder="Select batch"
               options={institutionBatches.map((b) => ({
-                value: String(b.id),
-                label: String(b.name),
-                description: String(b.courseName ?? "") || undefined,
+                value: b.id,
+                label: b.name,
+                description: b.courseName || undefined,
               }))}
             />
           </div>
@@ -647,7 +602,7 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>We could not check whether attendance was already taken for this date. Try again before continuing.</span>
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => setTakenTick((n) => n + 1)} className="h-8 bg-white px-3 text-[12.5px]">
+          <Button type="button" size="sm" variant="outline" onClick={() => day.reload()} className="h-8 bg-white px-3 text-[12.5px]">
             Try again
           </Button>
         </div>
@@ -707,8 +662,8 @@ export default function TakeAttendance({ onViewHistory }: { onViewHistory: (filt
           onValidate={requireTimes}
           submitting={submitting}
           submitError={submitError}
-          errorMessage={attendanceErrorMessage}
-          onTaken={markTakenFrom}
+          emptyMessage={rosterEmptyMessage}
+          onTaken={markTaken}
           onSubmit={(entries) => void submitInApp(entries)}
         />
       )}

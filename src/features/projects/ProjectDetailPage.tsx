@@ -12,22 +12,15 @@ import { MaterialViewer, formatSize, iconFor, kindLabel, kindOf, useMaterialAsse
 import viewerStyles from "@/features/materials/MaterialViewer.module.css";
 import type { Row } from "@/features/workspace/resources";
 import { REMARKS_LIMIT, marksProblem } from "@/features/assignments/inlineMarks";
-import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 import { useAppSelector } from "@/store/hooks";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
-import {
-  getProject,
-  getProjectMarksRegister,
-  projectFilePath,
-  projectStatusCode,
-  projectTitle,
-  saveProjectMarks,
-  type ProjectRecord,
-  type ProjectRegisterRow,
-} from "@/services/api/projectsApi";
+import { projectFilePath, projectTitle, saveProjectMarks } from "@/services/api/projectsApi";
+import { PROJECTS_PAGE, type ProjectSubmissionDetail } from "@/services/pages/projects";
 import { safeInternalPath } from "@/lib/safeInternalPath";
 import { formatSubmittedAt } from "./format";
 
@@ -35,75 +28,50 @@ const BACK = "/trainer/projects";
 
 const safeBack = (value: string | null): string | null => safeInternalPath(value, [BACK]);
 
-function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onDirty: (dirty: boolean) => void }) {
+function SubmissionMarksCard({
+  project,
+  onDirty,
+  onConflict,
+}: {
+  project: ProjectSubmissionDetail;
+  onDirty: (dirty: boolean) => void;
+  onConflict: () => void;
+}) {
   const assignmentId = project.assignmentId ?? "";
   const canEvaluate = String(useAppSelector((state) => state.auth.user?.role) ?? "").toUpperCase() === "TRAINER";
-  const [row, setRow] = useState<ProjectRegisterRow | null>(null);
-  const [maxMarks, setMaxMarks] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [marks, setMarks] = useState("");
-  const [remarks, setRemarks] = useState("");
+  const maxMarks = project.maxMarks;
+  const [marks, setMarks] = useState(project.obtainedMarks == null ? "" : String(project.obtainedMarks));
+  const [remarks, setRemarks] = useState(project.remarks ?? "");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setLoadError("");
-    getProjectMarksRegister(assignmentId, controller.signal)
-      .then((register) => {
-        if (controller.signal.aborted) return;
-        const found = register.rows.find((r) => r.submissionId === project.id) ?? null;
-        setRow(found);
-        setMaxMarks(register.assignment.maxMarks);
-        setMarks(found?.obtainedMarks == null ? "" : String(found.obtainedMarks));
-        setRemarks(found?.remarks ?? "");
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setLoadError(apiErrorMessage(cause, "The marks could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [assignmentId, project.id, tick]);
+    setMarks(project.obtainedMarks == null ? "" : String(project.obtainedMarks));
+    setRemarks(project.remarks ?? "");
+  }, [project.obtainedMarks, project.remarks, project.version]);
 
-  const savedMarks = row?.obtainedMarks == null ? "" : String(row.obtainedMarks);
-  const savedRemarks = row?.remarks ?? "";
+  const savedMarks = project.obtainedMarks == null ? "" : String(project.obtainedMarks);
+  const savedRemarks = project.remarks ?? "";
   const changed = marks.trim() !== savedMarks || remarks.trim() !== savedRemarks.trim();
   const problem = maxMarks === null ? "This project is not graded" : marks.trim() === "" ? null : marksProblem(marks, maxMarks);
-  const canSave = canEvaluate && row !== null && maxMarks !== null && changed && marks.trim() !== "" && !problem && !saving;
+  const canSave = canEvaluate && maxMarks !== null && changed && marks.trim() !== "" && !problem && !saving;
   useEffect(() => onDirty(changed), [changed, onDirty]);
 
   const save = async () => {
-    if (!canSave || !row) return;
+    if (!canSave || !project.enrollmentId) return;
     setSaving(true);
     setSaveError("");
     try {
-      await saveProjectMarks(assignmentId, [{ enrollmentId: row.enrollmentId, obtainedMarks: Number(marks), remarks: remarks.trim() || null, expectedVersion: row.version }], "MANUAL");
+      await saveProjectMarks(assignmentId, [{ enrollmentId: project.enrollmentId, obtainedMarks: Number(marks), remarks: remarks.trim() || null, expectedVersion: project.version }], "MANUAL");
       toast.success("Marks saved");
-      setTick((n) => n + 1);
     } catch (cause) {
       const status = (cause as { response?: { status?: number } })?.response?.status;
       setSaveError(status === 409 ? "Changed by someone else. Reloaded the latest marks, review and save again." : apiErrorMessage(cause, "Marks could not be saved."));
-      if (status === 409) setTick((n) => n + 1);
+      if (status === 409) onConflict();
     } finally {
       setSaving(false);
     }
   };
-
-  if (loading && !row) return <div className="h-[72px] shrink-0 animate-pulse rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC]" aria-label="Loading marks" />;
-  if (loadError && !row) {
-    return (
-      <section aria-label="Marks" className="flex shrink-0 items-center justify-between gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
-        <p role="alert" className="text-[13px] text-[#64748B]">{loadError}</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>Try again</Button>
-      </section>
-    );
-  }
-  if (!row) return null;
 
   const editable = canEvaluate && maxMarks !== null;
   return (
@@ -125,7 +93,7 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
               className={`mt-0.5 h-9 w-[96px] rounded-[6px] text-center text-[13px] tabular-nums ${problem && changed ? "border-red-400" : ""}`}
             />
           </div>
-          <StatusBadge status={row.status} label={row.status === "PENDING" ? "Awaiting evaluation" : undefined} className="mt-4" />
+          <StatusBadge status={project.markStatus} label={project.markStatus === "PENDING" ? "Awaiting evaluation" : undefined} className="mt-4" />
         </div>
         <div className="min-w-0 flex-1">
           <label htmlFor="submission-remarks" className="block text-[11.5px] leading-4 text-[#64748B]">Remarks</label>
@@ -154,56 +122,31 @@ function SubmissionMarksCard({ project, onDirty }: { project: ProjectRecord; onD
 }
 
 export default function ProjectDetailPage({ projectId }: { projectId: string }) {
-  const [project, setProject] = useState<ProjectRecord | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<ProjectSubmissionDetail>(PROJECTS_PAGE, { view: "submission", id: projectId });
+  const project = view.data;
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
   const [back, setBack] = useState<string | null>(null);
   const { setDirty, leave } = useLeaveGuard();
   useEffect(() => setBack(safeBack(new URLSearchParams(window.location.search).get("back"))), []);
 
   usePublishCrumbTitle(projectId, project ? projectTitle(project) : undefined);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    getProject(projectId, controller.signal)
-      .then((record) => {
-        if (!controller.signal.aborted) setProject(record);
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = projectStatusCode(cause);
-        setProject(null);
-        setError({ message: parseApiError(cause, "The project could not be loaded.").message, notFound: status === 404 || status === 400 });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [projectId, tick]);
-
-  const adapter = useMemo<Row | null>(() => {
-    if (!project) return null;
-    return {
-      id: project.id,
-      title: project.fileName,
-      hasFile: true,
-      fileName: project.fileName,
-      mimeType: project.mimeType,
-      sizeBytes: project.sizeBytes,
-      type: "DOCUMENT",
-    };
-  }, [project]);
+  const fileId = project?.id;
+  const fileName = project?.fileName;
+  const mimeType = project?.mimeType;
+  const sizeBytes = project?.sizeBytes;
+  const adapter = useMemo<Row | null>(
+    () => (fileId && fileName ? { id: fileId, title: fileName, hasFile: true, fileName, mimeType, sizeBytes, type: "DOCUMENT" } : null),
+    [fileId, fileName, mimeType, sizeBytes]
+  );
 
   const fetchBlob = useCallback(
     async (signal: AbortSignal) => {
       const response = await apiClient.get<Blob>(projectFilePath(projectId, false), { responseType: "blob", signal });
-      const contentType = (response.headers?.["content-type"] as string | undefined) || project?.mimeType || "application/octet-stream";
+      const contentType = (response.headers?.["content-type"] as string | undefined) || mimeType || "application/octet-stream";
       return { blob: response.data, contentType };
     },
-    [projectId, project?.mimeType]
+    [projectId, mimeType]
   );
 
   const asset = useMaterialAsset(adapter, { customFetchBlob: fetchBlob, customDownloadPath: projectFilePath(projectId, true) });
@@ -223,7 +166,7 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
     </Link>
   );
 
-  if (loading) {
+  if (!project && view.loading) {
     return (
       <div className={cn(viewerStyles.workspaceShell, "flex min-w-0 flex-col gap-4")} role="status" aria-label="Loading project">
         {backLink}
@@ -234,17 +177,17 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
     );
   }
 
-  if (error || !project || !adapter) {
+  if (!project || !adapter) {
     return (
       <div className={cn(viewerStyles.pageEnter, "space-y-4")}>
         {backLink}
         <div role="alert" className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
-          <p className="text-[15px] font-semibold text-[#142B49]">{error?.notFound ? "Project not found" : "The project could not be loaded"}</p>
+          <p className="text-[15px] font-semibold text-[#142B49]">{notFound ? "Project not found" : "The project could not be loaded"}</p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound ? "This submission does not exist, or it is not from a batch you are assigned to." : error?.message}
+            {notFound ? "This submission does not exist, or it is not from a batch you are assigned to." : view.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -311,7 +254,7 @@ export default function ProjectDetailPage({ projectId }: { projectId: string }) 
         ))}
       </dl>
 
-      {project.assignmentId && <SubmissionMarksCard project={project} onDirty={setDirty} />}
+      {project.assignmentId && project.enrollmentId && <SubmissionMarksCard project={project} onDirty={setDirty} onConflict={() => view.reload()} />}
 
       <section aria-label={project.fileName} className="flex min-w-0 flex-col overflow-clip rounded-[8px] border border-[#E5E7EB] bg-white" data-kind={kind}>
         <MaterialViewer material={adapter} asset={asset} hideTitle hideHeaderActions />

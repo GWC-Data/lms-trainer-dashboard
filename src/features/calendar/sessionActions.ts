@@ -2,11 +2,11 @@
 
 import { toast } from "sonner";
 import { fireThemeAlert } from "@/lib/confirmDiscard";
-import { emitDataChanged } from "@/lib/dataEvents";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cancelCalendarSessionApi, deleteCalendarSessionApi } from "@/services/api/trainerCalendarApi";
-import type { CalendarSession, EditScope, SessionOutcome } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession } from "@/services/pages/calendar";
+import type { EditScope, SessionOutcome } from "@/services/types/trainerCalendar.types";
 import { timeRange } from "./calendarUi";
 
 const escapeHtml = (value: string) =>
@@ -98,7 +98,6 @@ export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActi
   if (!choice) return "dismissed";
   try {
     const outcome = await cancelCalendarSessionApi(s.id, choice.scope, choice.reason);
-    emitDataChanged("/attendance/calendar");
     report("Cancelled", outcome);
     return "done";
   } catch (cause) {
@@ -118,7 +117,6 @@ export async function deleteSessionFlow(s: CalendarSession): Promise<SessionActi
   if (!choice) return "dismissed";
   try {
     const outcome = await deleteCalendarSessionApi(s.id, choice.scope);
-    emitDataChanged("/attendance/calendar");
     report("Deleted", outcome);
     return "done";
   } catch (cause) {

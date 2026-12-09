@@ -1,6 +1,5 @@
 import { apiClient } from "@/services/api/apiClient";
 import { triggerDownload } from "@/lib/utils";
-import { emitDataChanged } from "@/lib/dataEvents";
 
 export type RegisterStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
 export const REGISTER_STATUSES: RegisterStatus[] = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
@@ -17,32 +16,11 @@ export interface RegisterPreviewRow {
 
 export interface RegisterPreview {
   fileName: string;
-  batch: {
-    id: string;
-    name: string;
-    code: string;
-    courseId: string;
-    courseName: string;
-    institutionId: string;
-    institutionName: string;
-  };
-  session: { sessionDate: string; startTime: string; endTime: string };
   rosterHash: string;
   fileErrors: string[];
   rows: RegisterPreviewRow[];
   missingTrainees: Array<{ enrollmentId: string; registrationNumber: string; traineeName: string }>;
   unresolvedTrainees: Array<{ enrollmentId: string; registrationNumber: string; name: string; reason: string }>;
-  summary: {
-    total: number;
-    present: number;
-    absent: number;
-    late: number;
-    excused: number;
-    blank: number;
-    invalid: number;
-    missing: number;
-  };
-  canSubmit: boolean;
 }
 
 export interface RegisterSubmitBody {
@@ -130,26 +108,6 @@ export async function previewAttendanceUpload(input: {
 
 export async function submitAttendanceRegister(body: RegisterSubmitBody): Promise<RegisterSubmitResult> {
   const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/uploads/submit", body);
-  emitDataChanged("/attendance/sessions");
-  emitDataChanged("/attendance/records");
-  return response.data.data;
-}
-
-export interface InAppRosterTrainee {
-  enrollmentId: string;
-  traineeId: string;
-  registrationNumber: string;
-  name: string;
-}
-
-export interface InAppRoster {
-  sessionDate: string;
-  rosterHash: string;
-  trainees: InAppRosterTrainee[];
-}
-
-export async function getAttendanceRoster(batchId: string, date: string, signal?: AbortSignal): Promise<InAppRoster> {
-  const response = await apiClient.get<{ data: InAppRoster }>("/attendance/roster", { params: { batchId, date }, signal });
   return response.data.data;
 }
 
@@ -163,7 +121,5 @@ export interface InAppRegisterBody {
 
 export async function submitInAppAttendance(body: InAppRegisterBody): Promise<RegisterSubmitResult> {
   const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/register", body);
-  emitDataChanged("/attendance/sessions");
-  emitDataChanged("/attendance/records");
   return response.data.data;
 }

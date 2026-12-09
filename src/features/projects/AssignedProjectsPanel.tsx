@@ -14,35 +14,38 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { usePageQuery, usePageView } from "@/hooks/usePageQuery";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
-import { useAppSelector } from "@/store/hooks";
 import {
-  assignmentSubmittedCount,
-  deadlineBadge,
   ASSIGNMENTS_UNAVAILABLE_MESSAGE,
+  deadlineBadge,
   deleteProjectAssignment,
-  isAssignmentsUnavailable,
-  listProjectAssignments,
   setProjectAssignmentStatus,
-  type AssignmentStatus,
-  type ProjectAssignment,
 } from "@/services/api/projectsApi";
+import {
+  PROJECTS_PAGE,
+  type AssignedProjectRow,
+  type ProjectAssignmentDetail,
+  type ProjectScopeOptions,
+  type ProjectStatus,
+} from "@/services/pages/projects";
 import { AssignmentFormDialog } from "./AssignmentFormDialog";
 import { ScopeFilters } from "./ScopeFilters";
-import { useBatchScope } from "./useBatchScope";
+import { ALL, useScopeOptions } from "./useBatchScope";
 import { formatSubmittedAt } from "./format";
 
-const ANY = "";
 const STATUS_OPTIONS = [
-  { value: ANY, label: "All statuses" },
+  { value: ALL, label: "All statuses" },
   { value: "PUBLISHED", label: "Published" },
   { value: "CLOSED", label: "Closed" },
 ];
+const FILTER_KEYS = ["institutionId", "courseId", "batchId", "status"] as const;
+const NO_BATCHES: ProjectScopeOptions["batches"] = [];
 
-export const assignmentHref = (id: string) => `/trainer/projects/assignments/${encodeURIComponent(id)}`;
+const assignmentHref = (id: string) => `/trainer/projects/assignments/${encodeURIComponent(id)}`;
+const submittedTotal = (r: { submittedCount: number; lateCount: number }) => r.submittedCount + r.lateCount;
 
-export function DeadlineCell({ deadline, status }: { deadline: string; status: AssignmentStatus }) {
+export function DeadlineCell({ deadline, status }: { deadline: string; status: ProjectStatus }) {
   const badge = deadlineBadge(deadline);
   return (
     <div className="min-w-0 leading-tight">
@@ -58,84 +61,39 @@ export function DeadlineCell({ deadline, status }: { deadline: string; status: A
 
 export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const router = useRouter();
-  const scope = useBatchScope();
-  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
-  const userId = useAppSelector((state) => state.auth.user?.id);
-
-  const [status, setStatus] = useState<AssignmentStatus | "">(ANY);
-  const [searchInput, setSearchInput] = useState("");
-  const [term, setTerm] = useState("");
-  const [size, setSize] = useState(10);
-  const [pageState, setPageState] = useState({ key: "", page: 1 });
-  const [tick, setTick] = useState(0);
-  const [rows, setRows] = useState<ProjectAssignment[]>([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [unavailable, setUnavailable] = useState(false);
+  const query = usePageQuery<AssignedProjectRow, Record<string, unknown>, ProjectScopeOptions>(PROJECTS_PAGE, { filterKeys: FILTER_KEYS });
+  const { setFilterValues, reload } = query;
+  const optionsLoaded = query.options !== null;
+  const scope = useScopeOptions(query.options?.batches ?? NO_BATCHES, query.filters, setFilterValues, {
+    loading: !optionsLoaded && !query.error,
+    error: "",
+    retry: () => reload(),
+  });
+  const { institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+  const status = query.filters.status ?? ALL;
+  const rows = query.rows;
+  const loading = query.loading;
+  const unavailable = query.errorStatus === 503;
 
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<ProjectAssignment | null>(null);
-  const [deleting, setDeleting] = useState<ProjectAssignment | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<AssignedProjectRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const editView = usePageView<ProjectAssignmentDetail>(PROJECTS_PAGE, { view: "detail", id: editId ?? undefined }, Boolean(editId));
+  const editing = editId !== null && editView.data?.id === editId ? editView.data : null;
 
   useEffect(() => {
-    const trimmed = searchInput.trim();
-    const resolved = trimmed.length >= 2 ? trimmed : "";
-    const id = window.setTimeout(() => setTerm(resolved), 350);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
+    if (!editId || !editView.error) return;
+    toast.error(editView.error);
+    setEditId(null);
+  }, [editId, editView.error]);
 
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
-
-  const filterKey = [effectiveInstitution, effectiveCourse, effectiveBatch, status, term, size].join("|");
-  const page = pageState.key === filterKey ? pageState.page : 1;
-  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    if (batchesState === "error") {
-      setRows([]);
-      setLoading(false);
-      setError(batchesError);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    setUnavailable(false);
-    listProjectAssignments(
-      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, status, search: term, page, limit: size },
-      controller.signal
-    )
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setRows(result.rows);
-        setPagination(result.pagination);
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        if (isAssignmentsUnavailable(cause)) {
-          setRows([]);
-          setUnavailable(true);
-          return;
-        }
-        setError(apiErrorMessage(cause, "Assigned projects could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, status, term, page, size, tick]);
-
-  const toggleStatus = async (a: ProjectAssignment) => {
+  const toggleStatus = async (a: AssignedProjectRow) => {
     if (busyId) return;
     setBusyId(a.id);
     try {
       await setProjectAssignmentStatus(a.id, a.status === "PUBLISHED" ? "close" : "reopen");
       toast.success(a.status === "PUBLISHED" ? "Project closed. No new submissions are accepted." : "Project reopened.");
-      emitDataChanged("/project-assignments");
     } catch (cause) {
       toast.error(apiErrorMessage(cause, "The project status could not be changed."));
     } finally {
@@ -150,7 +108,6 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
       await deleteProjectAssignment(deleting.id);
       toast.success("Project deleted.");
       setDeleting(null);
-      emitDataChanged("/project-assignments");
     } catch (cause) {
       toast.error(apiErrorMessage(cause, "The project could not be deleted."));
       setDeleting(null);
@@ -159,14 +116,12 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
     }
   };
 
-  const hasFilters = Boolean(effectiveCourse || effectiveBatch || status || term || (institutions.length > 1 && effectiveInstitution));
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || status || query.search || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
-    scope.clear();
-    setStatus(ANY);
-    setSearchInput("");
-    setTerm("");
+    setFilterValues({ institutionId: ALL, courseId: ALL, batchId: ALL, status: ALL });
+    query.clearSearch();
   };
-  const scopeReady = batchesState === "ready";
+  const scopeReady = optionsLoaded;
 
   if (unavailable) {
     return (
@@ -180,7 +135,7 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
     );
   }
 
-  const columns: Column<ProjectAssignment>[] = [
+  const columns: Column<AssignedProjectRow>[] = [
     {
       key: "title",
       header: "Title",
@@ -209,10 +164,10 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
       header: "Batches",
       minWidth: 160,
       flex: 1.2,
-      tooltipValue: (r) => r.batches.map((b) => b.name).join(", "),
+      tooltipValue: (r) => r.batchNames.join(", "),
       cell: (r) => (
         <span className="block truncate text-[13px] text-[#142B49]">
-          {r.batches.length === 0 ? "—" : r.batches.length <= 2 ? r.batches.map((b) => b.name).join(", ") : `${r.batches[0].name} +${r.batches.length - 1} more`}
+          {r.batchNames.length === 0 ? "—" : r.batchNames.length <= 2 ? r.batchNames.join(", ") : `${r.batchNames[0]} +${r.batchNames.length - 1} more`}
         </span>
       ),
     },
@@ -228,10 +183,10 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
       header: "Submitted",
       minWidth: 105,
       flex: 0.7,
-      tooltipValue: (r) => `${assignmentSubmittedCount(r.counts)} of ${r.counts.assignedTrainees} trainees submitted (${r.counts.late} late)`,
+      tooltipValue: (r) => `${submittedTotal(r)} of ${r.assignedTrainees} trainees submitted (${r.lateCount} late)`,
       cell: (r) => (
         <span className="whitespace-nowrap text-[13px] tabular-nums text-[#142B49]">
-          {assignmentSubmittedCount(r.counts)}/{r.counts.assignedTrainees}
+          {submittedTotal(r)}/{r.assignedTrainees}
         </span>
       ),
     },
@@ -257,7 +212,7 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
             onClick={(event) => event.stopPropagation()}
             className="whitespace-nowrap text-[13px] tabular-nums text-[#142B49] hover:text-[#8C4438]"
           >
-            {r.counts.evaluated ?? 0} / {r.counts.assignedTrainees}
+            {r.evaluatedCount} / {r.assignedTrainees}
           </Link>
         ),
     },
@@ -297,20 +252,20 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
         <label htmlFor="asg-search" className="sr-only">
           Search assigned projects
         </label>
-        <Input id="asg-search" type="search" placeholder="Search by title" className="h-11 rounded-[6px] text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+        <Input id="asg-search" type="search" placeholder="Search by title" className="h-11 rounded-[6px] text-[13px]" value={query.searchInput} onChange={(e) => query.setSearchInput(e.target.value)} />
       </div>
 
       <ScopeFilters scope={scope} />
 
       <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0 lg:gap-3">
         <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
-          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => setStatus(v as AssignmentStatus | "")} placeholder="All statuses" options={STATUS_OPTIONS} />
+          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={(v) => query.setFilter("status", v)} placeholder="All statuses" options={STATUS_OPTIONS} />
         </div>
 
         <div className="shrink-0">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-[6px]" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assigned projects">
+            <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-[6px]" onClick={() => reload()} disabled={loading} aria-label="Refresh assigned projects">
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
             </Button>
           </TooltipTrigger>
@@ -328,7 +283,7 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
         <Button
           type="button"
           onClick={() => {
-            setEditing(null);
+            setEditId(null);
             setFormOpen(true);
           }}
           disabled={scopeReady && institutions.length === 0}
@@ -342,7 +297,7 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
       )
         : null}
 
-      <DataTable<ProjectAssignment>
+      <DataTable<AssignedProjectRow>
         caption="Assigned projects"
         onRowClick={(row, event) => {
           const href = `/trainer/projects/assignments/${encodeURIComponent(row.id)}`;
@@ -354,9 +309,9 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
         rowKey={(r) => r.id}
         rowHeight={64}
         toolbar={toolbar}
-        loading={(loading || batchesState === "loading") && rows.length === 0}
-        error={error}
-        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
+        loading={loading && rows.length === 0}
+        error={query.error}
+        onRetry={() => reload()}
         emptyTitle={hasFilters ? "No matching projects" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No projects assigned yet"}
         emptyHint={
           hasFilters
@@ -377,21 +332,25 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
         actionsMinWidth={214}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         actions={(r) => {
-          const hasSubmissions = assignmentSubmittedCount(r.counts) > 0;
-          const mine = Boolean(userId) && r.createdBy === userId;
+          const hasSubmissions = submittedTotal(r) > 0;
           return (
             <div className="flex items-center justify-end gap-0.5">
-              {iconAction("Edit", <Pencil className="h-4 w-4" aria-hidden="true" />, () => {
-                setEditing(r);
-                setFormOpen(true);
-              })}
+              {iconAction(
+                "Edit",
+                <Pencil className="h-4 w-4" aria-hidden="true" />,
+                () => {
+                  setEditId(r.id);
+                  setFormOpen(true);
+                },
+                editId === r.id && !editing
+              )}
               {iconAction(
                 r.status === "PUBLISHED" ? "Close project" : "Reopen project",
                 r.status === "PUBLISHED" ? <Lock className="h-4 w-4" aria-hidden="true" /> : <LockOpen className="h-4 w-4" aria-hidden="true" />,
                 () => void toggleStatus(r),
                 busyId === r.id
               )}
-              {mine && !hasSubmissions && iconAction("Delete", <Trash2 className="h-4 w-4" aria-hidden="true" />, () => setDeleting(r), busyId === r.id, true)}
+              {r.mine && !hasSubmissions && iconAction("Delete", <Trash2 className="h-4 w-4" aria-hidden="true" />, () => setDeleting(r), busyId === r.id, true)}
               <Button asChild variant="ghost" size="sm" className="group h-[30px] rounded-[6px] px-2.5 text-[12.5px] font-medium text-[#8C4438] hover:bg-[#FDF3F0]">
                 <Link href={assignmentHref(r.id)} aria-label={`View ${r.title}`} onClick={(event) => event.stopPropagation()}>
                   <span>View</span>
@@ -401,15 +360,22 @@ export function AssignedProjectsPanel({ actionsSlot }: { actionsSlot?: HTMLEleme
             </div>
           );
         }}
-        page={pagination.page}
-        totalPages={pagination.totalPages}
-        totalRecords={pagination.totalRecords}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.meta.page}
+        totalPages={query.meta.totalPages}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
       />
 
-      <AssignmentFormDialog open={formOpen} onOpenChange={setFormOpen} assignment={editing} onSaved={() => setTick((n) => n + 1)} />
+      <AssignmentFormDialog
+        open={formOpen && (!editId || Boolean(editing))}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) setEditId(null);
+        }}
+        assignment={editing}
+      />
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(open) => {

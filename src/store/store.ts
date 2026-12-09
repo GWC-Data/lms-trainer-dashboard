@@ -2,14 +2,12 @@ import { configureStore } from "@reduxjs/toolkit";
 import type { BackendUser } from "@/services/types/auth.types";
 import authReducer, { authStateFor } from "./slices/authSlice";
 import uiReducer from "./slices/uiSlice";
-import trainerDashboardReducer from "./slices/trainerDashboardSlice";
 
 export const makeStore = (user: BackendUser | null = null) => {
   return configureStore({
     reducer: {
       auth: authReducer,
       ui: uiReducer,
-      trainerDashboard: trainerDashboardReducer,
     },
     preloadedState: { auth: authStateFor(user) },
     middleware: (getDefaultMiddleware) =>

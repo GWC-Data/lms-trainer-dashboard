@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BarChart3, ClipboardCheck, RefreshCw, SearchX, Users } from "lucide-react";
 import { DataTable, type Column } from "@/components/data/DataTable";
@@ -10,14 +9,17 @@ import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScopeFilters } from "@/features/projects/ScopeFilters";
-import { ALL, useBatchScope } from "@/features/projects/useBatchScope";
+import { ALL, useScopeOptions } from "@/features/projects/useBatchScope";
 import { formatSubmittedAt } from "@/features/projects/format";
 import { DateTimeCell } from "@/features/projects/DateTimeCell";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { listAll } from "@/features/workspace/api";
-import { apiErrorMessage } from "@/lib/apiErrors";
-import { useUrlParams } from "@/lib/useUrlParams";
-import { listQuizSubmissions, type QuizSubmissionRow, type QuizSubmissionSummary } from "@/services/api/assessmentOverviewApi";
+import { usePageQuery } from "@/hooks/usePageQuery";
+import {
+  QUIZZES_PAGE,
+  type QuizSubmissionOptions,
+  type QuizSubmissionRow,
+  type QuizSubmissionSummary,
+} from "@/services/pages/quizzes";
 
 const STATUS_OPTIONS = [
   { value: ALL, label: "All statuses" },
@@ -25,123 +27,55 @@ const STATUS_OPTIONS = [
   { value: "EVALUATED", label: "Evaluated" },
 ];
 
+const FILTER_KEYS = ["institutionId", "courseId", "batchId", "quizId", "status"] as const;
+const EMBEDDED_FILTER_KEYS = ["status"] as const;
+const SUBMISSIONS_WITH_SUMMARY = { view: "submissions", include: "summary" };
+
 const traineeName = (r: QuizSubmissionRow) => [r.firstName, r.lastName].filter(Boolean).join(" ") || "—";
 const attemptHref = (r: QuizSubmissionRow, fromQuiz = false) => `/trainer/quizzes/submissions/${encodeURIComponent(r.id)}${fromQuiz ? "?from=quiz" : ""}`;
 const num = (value: unknown) => (value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
 
-export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizId?: string; onSummary?: (summary: QuizSubmissionSummary | null) => void } = {}) {
+export function QuizSubmissionsPanel({ quizId: fixedQuizId }: { quizId?: string } = {}) {
   const embedded = Boolean(fixedQuizId);
   const router = useRouter();
-  const url = useUrlParams();
-  const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
-  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+  const query = usePageQuery<QuizSubmissionRow, QuizSubmissionSummary, QuizSubmissionOptions>(QUIZZES_PAGE, {
+    params: embedded ? { view: "submissions", quizId: fixedQuizId } : SUBMISSIONS_WITH_SUMMARY,
+    filterKeys: embedded ? EMBEDDED_FILTER_KEYS : FILTER_KEYS,
+    syncUrl: !embedded,
+    sections: !embedded,
+  });
+  const { filters, setFilterValues, reload } = query;
+  const options = query.options;
+  const batches = options?.batches ?? [];
+  const scope = useScopeOptions(
+    batches,
+    filters,
+    (values) => {
+      setFilterValues({ ...values, quizId: "" });
+      if ("institutionId" in values) reload();
+    },
+    { loading: !embedded && options === null && !query.error, error: "", retry: () => reload() }
+  );
+  const { institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
 
-  const [quizId, setQuizId] = useState(fixedQuizId ?? url.get("quizId"));
-  const [status, setStatus] = useState(url.get("status"));
-  const [searchInput, setSearchInput] = useState(url.get("q"));
-  const [term, setTerm] = useState(url.get("q"));
-  const [quizOptions, setQuizOptions] = useState<Array<{ id: string; title: string }>>([]);
-  const [size, setSize] = useState(10);
-  const [pageState, setPageState] = useState({ key: "", page: 1 });
-  const [tick, setTick] = useState(0);
+  const quizOptions = (options?.quizzes ?? []).filter(
+    (q) =>
+      (!effectiveInstitution || q.institutionId === effectiveInstitution || (!q.batchId && batches.some((b) => b.institutionId === effectiveInstitution && b.courseId === q.courseId))) &&
+      (!effectiveCourse || q.courseId === effectiveCourse) &&
+      (!effectiveBatch || q.batchId === effectiveBatch || (!q.batchId && batches.some((b) => b.id === effectiveBatch && b.courseId === q.courseId)))
+  );
+  const quizPick = filters.quizId ?? ALL;
+  const effectiveQuiz = quizOptions.some((q) => q.id === quizPick) ? quizPick : ALL;
+  const status = filters.status ?? ALL;
+  const summary = query.summary;
+  const loading = query.loading;
 
-  const [rows, setRows] = useState<QuizSubmissionRow[]>([]);
-  const [summary, setSummary] = useState<QuizSubmissionSummary | null>(null);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const summaryFor = useRef("");
-
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    const resolved = trimmed.length >= 2 ? trimmed : "";
-    const id = window.setTimeout(() => setTerm(resolved), 350);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  useEffect(() => {
-    if (embedded || batchesState === "loading") return;
-    let cancelled = false;
-    listAll("/assessments", {
-      assessmentType: "QUIZ",
-      ...(effectiveInstitution ? { institutionId: effectiveInstitution } : {}),
-      ...(effectiveCourse ? { courseId: effectiveCourse } : {}),
-      ...(effectiveBatch ? { batchId: effectiveBatch } : {}),
-    })
-      .then((list) => {
-        if (!cancelled) setQuizOptions(list.map((q) => ({ id: String(q.id), title: String(q.title ?? "Quiz") })));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [embedded, batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
-  const effectiveQuiz = fixedQuizId ? fixedQuizId : quizOptions.length === 0 || quizOptions.some((q) => q.id === quizId) ? quizId : ALL;
-
-  const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveQuiz, status, term].join("|");
-  const filterKey = `${scopeKey}|${size}`;
-  const page = pageState.key === filterKey ? pageState.page : 1;
-  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
-
-  useEffect(() => {
-    if (embedded || batchesState === "loading") return;
-    url.set({
-      tab: "submissions",
-      institutionId: institutions.length > 1 ? effectiveInstitution : undefined,
-      courseId: effectiveCourse,
-      batchId: effectiveBatch,
-      quizId: effectiveQuiz,
-      status,
-      q: term,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveQuiz, status, term]);
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    if (batchesState === "error") {
-      setRows([]);
-      setLoading(false);
-      setError(batchesError);
-      return;
-    }
-    const controller = new AbortController();
-    const wantSummary = summaryFor.current !== `${scopeKey}#${tick}`;
-    setLoading(true);
-    setError("");
-    listQuizSubmissions(
-      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, assessmentId: effectiveQuiz, status, search: term, page, limit: size, includeSummary: wantSummary },
-      controller.signal
-    )
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setRows(result.rows);
-        setPagination(result.pagination);
-        if (result.summary) {
-          setSummary(result.summary);
-          summaryFor.current = `${scopeKey}#${tick}`;
-        }
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Quiz submissions could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveQuiz, status, term, page, size, tick, scopeKey]);
-
-  useEffect(() => onSummary?.(summary), [summary, onSummary]);
-
-  const hasFilters = Boolean(effectiveCourse || effectiveBatch || (!embedded && effectiveQuiz) || status || term || (institutions.length > 1 && effectiveInstitution));
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || (!embedded && effectiveQuiz) || status || query.search || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
-    scope.clear();
-    if (!embedded) setQuizId(ALL);
-    setStatus(ALL);
-    setSearchInput("");
-    setTerm("");
+    setFilterValues({ institutionId: ALL, courseId: ALL, batchId: ALL, quizId: ALL, status: ALL });
+    query.clearSearch();
   };
-  const scopeReady = batchesState === "ready";
+  const scopeReady = embedded || options !== null;
 
   const columns: Column<QuizSubmissionRow>[] = [
     {
@@ -239,8 +173,8 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
           type="search"
           placeholder="Search trainee or reg. no."
           className="h-11 rounded-[6px] text-[13px]"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
+          value={query.searchInput}
+          onChange={(e) => query.setSearchInput(e.target.value)}
         />
       </div>
 
@@ -252,7 +186,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
             aria-label="Quiz filter"
             className="h-11 rounded-[6px] text-[13px]"
             value={effectiveQuiz}
-            onValueChange={setQuizId}
+            onValueChange={(value) => query.setFilter("quizId", value)}
             placeholder="All quizzes"
             options={[{ value: ALL, label: "All quizzes" }, ...quizOptions.map((q) => ({ value: q.id, label: q.title }))]}
           />
@@ -265,7 +199,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
             aria-label="Status filter"
             className="h-11 rounded-[6px] text-[13px]"
             value={status}
-            onValueChange={setStatus}
+            onValueChange={(value) => query.setFilter("status", value)}
             placeholder="All statuses"
             options={STATUS_OPTIONS}
           />
@@ -278,7 +212,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
                 variant="outline"
                 size="icon"
                 className="h-11 w-11 shrink-0 rounded-[6px]"
-                onClick={() => setTick((n) => n + 1)}
+                onClick={() => reload()}
                 disabled={loading}
                 aria-label="Refresh submissions"
               >
@@ -309,7 +243,7 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
       <DataTable<QuizSubmissionRow>
         caption="Quiz submissions"
         columns={columns}
-        rows={rows}
+        rows={query.rows}
         rowKey={(r) => r.id}
         rowHeight={56}
         toolbar={toolbar}
@@ -317,9 +251,9 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
           if (event && (event.ctrlKey || event.metaKey)) window.open(attemptHref(r, embedded), "_blank", "noopener");
           else router.push(attemptHref(r, embedded));
         }}
-        loading={(loading || batchesState === "loading") && rows.length === 0}
-        error={error}
-        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
+        loading={loading && query.rows.length === 0}
+        error={query.error}
+        onRetry={() => reload()}
         emptyTitle={hasFilters ? "No matching submissions" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No submissions yet"}
         emptyHint={
           hasFilters
@@ -358,12 +292,12 @@ export function QuizSubmissionsPanel({ quizId: fixedQuizId, onSummary }: { quizI
             </Button>
           </div>
         )}
-        page={pagination.page}
-        totalPages={pagination.totalPages}
-        totalRecords={pagination.totalRecords}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
       />
     </div>
   );

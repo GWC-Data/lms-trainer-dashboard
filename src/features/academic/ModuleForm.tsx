@@ -22,11 +22,10 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
 import { BatchPanel, InstitutionPanel } from "./ModuleScopePanels";
-import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { mutate, uploadMultipart } from "@/features/workspace/api";
+import { useLookups, type ModuleOption } from "@/hooks/useLookups";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
-import { emitDataChanged } from "@/lib/dataEvents";
 import {
   DOCUMENT_ACCEPTED_EXTENSIONS,
   MAX_DOCUMENT_BYTES,
@@ -69,13 +68,12 @@ export interface ModuleFormProps {
 const nextSequenceForTargets = (
   courseId: string,
   targetBatchIds: string[],
-  courseModules: Row[]
+  courseModules: ModuleOption[]
 ): string => {
   if (!courseId) return "1";
   const targetSet = new Set(targetBatchIds);
   let maxSeq = 0;
   for (const mod of courseModules) {
-    if (String(mod.courseId ?? "") !== courseId) continue;
     const modBatch = String(mod.batchId ?? "");
     if (modBatch && targetSet.size > 0 && !targetSet.has(modBatch)) continue;
     const seq = Number(mod.sequence ?? 0);
@@ -106,13 +104,10 @@ export default function ModuleForm({
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(true);
-  const [optionsError, setOptionsError] = useState("");
-  const [optionsTick, setOptionsTick] = useState(0);
-
-  const [courseModules, setCourseModules] = useState<Row[]>([]);
-  const [loadingModules, setLoadingModules] = useState(false);
+  const batchLookups = useLookups(["batches"]);
+  const batches = useMemo(() => batchLookups.batches.filter(isBatchEligibleForNewContent), [batchLookups.batches]);
+  const loadingOptions = batchLookups.loading;
+  const optionsError = batchLookups.error;
 
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>(() => (defaultBatchId ? [defaultBatchId] : []));
@@ -124,28 +119,6 @@ export default function ModuleForm({
   const submittingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const instPresetAppliedRef = useRef(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingOptions(true);
-    setOptionsError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (cancelled) return;
-        setBatches(rows.filter(isBatchEligibleForNewContent));
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setOptionsError(parseApiError(cause, "Unable to load your assigned batches.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOptions(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [optionsTick]);
 
   const scopeState: "loading" | "error" | "empty" | "ready" = loadingOptions
     ? "loading"
@@ -169,28 +142,9 @@ export default function ModuleForm({
     return courseOptions.some((c) => c.id === values.courseId) ? values.courseId : "";
   }, [courseOptions, values.courseId]);
 
-  useEffect(() => {
-    if (!activeCourseId) {
-      setCourseModules([]);
-      setLoadingModules(false);
-      return;
-    }
-    let cancelled = false;
-    setLoadingModules(true);
-    listAll(`/courses/${encodeURIComponent(activeCourseId)}/modules`)
-      .then((rows) => {
-        if (!cancelled) setCourseModules(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setCourseModules([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingModules(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCourseId]);
+  const moduleLookups = useLookups(["modules"], { courseId: activeCourseId || undefined }, Boolean(activeCourseId));
+  const courseModules = moduleLookups.modules;
+  const loadingModules = Boolean(activeCourseId) && moduleLookups.loading;
 
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
@@ -281,7 +235,6 @@ export default function ModuleForm({
     const map = new Map<string, Set<number>>();
     if (!activeCourseId) return map;
     for (const mod of courseModules) {
-      if (String(mod.courseId ?? "") !== activeCourseId) continue;
       const bId = String(mod.batchId ?? "");
       if (!bId) continue;
       const seq = Number(mod.sequence);
@@ -558,7 +511,6 @@ export default function ModuleForm({
     const nextCreatedMap: Record<string, string> = { ...createdModulesByBatch };
     const createFailures: Record<string, string> = {};
     const readyTargets: Array<{ batchId: string; moduleId: string }> = [];
-    let anyModuleCreated = false;
 
     try {
       const seq = Number(values.sequence);
@@ -582,7 +534,6 @@ export default function ModuleForm({
         };
         try {
           const res = await mutate("post", `/courses/${encodeURIComponent(activeCourseId)}/modules`, payload);
-          anyModuleCreated = true;
           const createdId = res.meta?.moduleId;
           if (typeof createdId === "string" && createdId) {
             nextCreatedMap[batchId] = createdId;
@@ -597,7 +548,6 @@ export default function ModuleForm({
       }
 
       setCreatedModulesByBatch(nextCreatedMap);
-      if (anyModuleCreated) emitDataChanged("/modules");
 
       if (readyTargets.length === 0) {
         setFailures(createFailures);
@@ -973,7 +923,7 @@ export default function ModuleForm({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{optionsError}</span>
             </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOptionsTick((n) => n + 1)} className="shrink-0 gap-1">
+            <Button type="button" variant="outline" size="sm" onClick={() => batchLookups.reload()} className="shrink-0 gap-1">
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Try again
             </Button>

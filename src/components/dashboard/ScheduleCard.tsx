@@ -4,8 +4,17 @@ import { Calendar, ArrowRight, Building2 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/utils";
-import { DashboardScheduleItem } from "@/services/types/trainerDashboard.types";
+import { formatTime12 } from "@/components/ui/time-input";
+import { formatDateOnly } from "@/lib/dateOnly";
+import { cleanDisplayString, cn } from "@/lib/utils";
+import type { DashboardScheduleItem } from "@/services/pages/dashboard";
+
+const isPastSession = (item: DashboardScheduleItem): boolean => {
+  if (!item.isToday || !item.startTime) return false;
+  const [hour, minute] = item.startTime.split(":").map(Number);
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes() >= hour * 60 + minute;
+};
 
 interface ScheduleCardProps {
   upcomingSchedule: DashboardScheduleItem[];
@@ -18,24 +27,6 @@ export function ScheduleCard({
   showInstitution = false,
   className,
 }: ScheduleCardProps) {
-  function isPastSession(item: DashboardScheduleItem): boolean {
-    if (item.isPast) return true;
-    if (!item.isToday) return false;
-    const match = item.time.match(/(\d+):(\d+)\s*(AM|PM)/i);
-    if (!match) return false;
-    let sessionHour = parseInt(match[1], 10);
-    const minute = parseInt(match[2], 10);
-    const ampm = match[3].toUpperCase();
-
-    if (ampm === "PM" && sessionHour < 12) sessionHour += 12;
-    if (ampm === "AM" && sessionHour === 12) sessionHour = 0;
-
-    const now = new Date();
-    if (now.getHours() > sessionHour) return true;
-    if (now.getHours() === sessionHour && now.getMinutes() >= minute) return true;
-    return false;
-  }
-
   return (
     <Card
       className={cn(
@@ -96,10 +87,13 @@ export function ScheduleCard({
         ) : (
           <>
             <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-2 before:left-[5px] before:top-2 before:w-0.5 before:bg-[#E5E7EB]">
-              {upcomingSchedule.map((item, idx) => {
+              {upcomingSchedule.map((item) => {
                 const isPast = isPastSession(item);
+                const title = cleanDisplayString(item.title);
+                const batchName = cleanDisplayString(item.batchName);
+                const institutionName = cleanDisplayString(item.institutionName);
                 return (
-                  <div key={`${item.id || "session"}-${idx}`} className="relative flex items-start gap-2.5">
+                  <div key={item.id} className="relative flex items-start gap-2.5">
                     <div
                       className={cn(
                         "absolute -left-4 mt-2 h-2.5 w-2.5 rounded-full border-2 border-white",
@@ -113,7 +107,7 @@ export function ScheduleCard({
                     <div className="min-w-0 flex-1 rounded-[8px] border border-[#E5E7EB] bg-white px-3 py-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="text-[11.5px] font-medium text-[#64748B] tabular-nums">
-                          {item.date} · {item.time}
+                          {formatDateOnly(item.sessionDate)} · {item.startTime ? formatTime12(item.startTime) : "Time TBD"}
                         </span>
                         <div className="flex items-center gap-1.5">
                           {item.isToday && !isPast && (
@@ -134,21 +128,19 @@ export function ScheduleCard({
                           "mt-1 truncate text-[13.5px] font-semibold leading-5 text-[#142B49]",
                           isPast && "line-through opacity-60"
                         )}
-                        title={item.title}
+                        title={title}
                       >
-                        {item.title}
+                        {title}
                       </p>
 
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-[#64748B]">
-                        {(item.batchName || item.batch) && (
-                          <span className="font-medium text-[#475569]">{item.batchName || item.batch}</span>
-                        )}
-                        {showInstitution && item.institutionName && (
+                        {batchName && <span className="font-medium text-[#475569]">{batchName}</span>}
+                        {showInstitution && institutionName && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="inline-flex min-w-0 items-center gap-1 truncate max-w-[190px]" title={item.institutionName}>
+                            <span className="inline-flex min-w-0 items-center gap-1 truncate max-w-[190px]" title={institutionName}>
                               <Building2 className="h-3 w-3 shrink-0 text-[#DE896A]" aria-hidden="true" />
-                              <span className="truncate">{item.institutionName}</span>
+                              <span className="truncate">{institutionName}</span>
                             </span>
                           </>
                         )}

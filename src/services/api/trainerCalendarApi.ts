@@ -1,55 +1,23 @@
-import { apiClient, deduplicatedGet } from "./apiClient";
-import { cleanDisplayString } from "@/lib/utils";
+import { apiClient } from "./apiClient";
 import type {
-  CalendarRangeParams,
-  CalendarSession,
-  CalendarSessionDetail,
   CreateSessionPayload,
   EditScope,
   SessionOutcome,
   UpdateSessionPayload,
 } from "../types/trainerCalendar.types";
 
-const normalise = (raw: CalendarSession): CalendarSession => ({
-  ...raw,
-  title: cleanDisplayString(raw.title) || "Class session",
-  courseName: cleanDisplayString(raw.courseName),
-  batchName: cleanDisplayString(raw.batchName),
-  institutionName: cleanDisplayString(raw.institutionName),
-});
-
-export async function getCalendarSessionsApi(params: CalendarRangeParams): Promise<CalendarSession[]> {
-  const query: Record<string, string> = { startDate: params.startDate, endDate: params.endDate };
-  if (params.institutionId) query.institutionId = params.institutionId;
-  if (params.courseId) query.courseId = params.courseId;
-  if (params.batchId) query.batchId = params.batchId;
-  if (params.sessionType) query.sessionType = params.sessionType;
-  const res = await deduplicatedGet<{ data?: CalendarSession[] }>("/attendance/calendar", { params: query });
-  return (Array.isArray(res?.data) ? res.data : []).map(normalise);
-}
-
-export async function getCalendarSessionApi(id: string, signal?: AbortSignal): Promise<CalendarSessionDetail> {
-  const res = await apiClient.get<{ data: CalendarSessionDetail }>(`/attendance/calendar/${encodeURIComponent(id)}`, {
-    signal,
-  });
-  return { session: normalise(res.data.data.session), group: (res.data.data.group ?? []).map(normalise) };
-}
-
 export async function createCalendarSessionsApi(
   payload: CreateSessionPayload
-): Promise<{ groupId: string; replayed: boolean; sessions: CalendarSession[] }> {
-  const res = await apiClient.post<{ data: { groupId: string; replayed: boolean; sessions: CalendarSession[] } }>(
+): Promise<{ groupId: string; replayed: boolean; sessions: Array<{ id: string }> }> {
+  const res = await apiClient.post<{ data: { groupId: string; replayed: boolean; sessions: Array<{ id: string }> } }>(
     "/attendance/calendar",
     payload
   );
   return res.data.data;
 }
 
-export async function updateCalendarSessionApi(id: string, payload: UpdateSessionPayload) {
-  const res = await apiClient.put<{ data: { affected: number; sessions: CalendarSession[] } }>(
-    `/attendance/calendar/${encodeURIComponent(id)}`,
-    payload
-  );
+export async function updateCalendarSessionApi(id: string, payload: UpdateSessionPayload): Promise<{ affected: number }> {
+  const res = await apiClient.put<{ data: { affected: number } }>(`/attendance/calendar/${encodeURIComponent(id)}`, payload);
   return res.data.data;
 }
 
@@ -66,10 +34,4 @@ export async function deleteCalendarSessionApi(id: string, scope: EditScope): Pr
     params: { scope },
   });
   return res.data.data;
-}
-
-export function errorDetails(cause: unknown): string[] {
-  const details = (cause as { response?: { data?: { error?: { details?: Array<{ message?: string }> } } } })?.response
-    ?.data?.error?.details;
-  return Array.isArray(details) ? details.map((d) => d?.message ?? "").filter(Boolean) : [];
 }

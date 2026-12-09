@@ -3,8 +3,17 @@ import Link from "next/link";
 import { BookOpen, ArrowUpRight, Clock, Layers, Users, Building2 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { cn } from "@/lib/utils";
-import { DashboardCourse } from "@/services/types/trainerDashboard.types";
+import { formatTime12 } from "@/components/ui/time-input";
+import { formatDateOnly } from "@/lib/dateOnly";
+import { cleanDisplayString, cn } from "@/lib/utils";
+import type { DashboardCourse } from "@/services/pages/dashboard";
+
+const nextSessionLabel = (course: DashboardCourse): string | null =>
+  course.nextSessionDate
+    ? [formatDateOnly(course.nextSessionDate), course.nextSessionTime ? formatTime12(course.nextSessionTime) : ""]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
 
 interface CourseCardProps {
   courses: DashboardCourse[];
@@ -66,20 +75,22 @@ export function CourseCard({ courses, showInstitutions = false, className }: Cou
             </p>
           </div>
         ) : (
-          courses.map((c, idx) => {
-            const hasUpcoming = Boolean(c.nextSession && c.nextSession !== "No upcoming session");
+          courses.map((c) => {
+            const name = cleanDisplayString(c.name);
+            const nextSession = nextSessionLabel(c);
+            const institutionNames = c.institutionNames.map(cleanDisplayString);
             return (
               <Link
-                key={`${c.id || "course"}-${idx}`}
-                href={c.id ? `/trainer/courses/${encodeURIComponent(String(c.id))}` : "/trainer/courses"}
+                key={c.id}
+                href={`/trainer/courses/${encodeURIComponent(c.id)}`}
                 className="group flex w-full min-w-0 flex-col gap-2 rounded-[8px] border border-[#E5E7EB] bg-white px-3.5 py-3 transition-colors hover:border-[#DE896A]/55 hover:bg-[#FDF8F6]/40 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <p
                     className="truncate text-[14px] font-semibold leading-5 text-[#142B49] transition-colors group-hover:text-[#8C4438]"
-                    title={c.name}
+                    title={name}
                   >
-                    {c.name}
+                    {name}
                   </p>
 
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-normal leading-4 text-[#64748B] tabular-nums">
@@ -91,13 +102,13 @@ export function CourseCard({ courses, showInstitutions = false, className }: Cou
                       <Layers className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
                       <span>{c.batches} batch{c.batches === 1 ? "" : "es"}</span>
                     </span>
-                    {showInstitutions && c.institutionNames && c.institutionNames.length > 0 && (
+                    {showInstitutions && institutionNames.length > 0 && (
                       <span className="inline-flex min-w-0 items-center gap-1.5 text-[#475569]">
                         <Building2 className="h-3.5 w-3.5 shrink-0 text-[#DE896A]" aria-hidden="true" />
-                        <span className="truncate max-w-[240px]" title={c.institutionNames.join(", ")}>
-                          {c.institutionNames.length === 1
-                            ? c.institutionNames[0]
-                            : `${c.institutionNames.length} institutions`}
+                        <span className="truncate max-w-[240px]" title={institutionNames.join(", ")}>
+                          {institutionNames.length === 1
+                            ? institutionNames[0]
+                            : `${institutionNames.length} institutions`}
                         </span>
                       </span>
                     )}
@@ -105,7 +116,7 @@ export function CourseCard({ courses, showInstitutions = false, className }: Cou
                 </div>
 
                 <div className="shrink-0 sm:pl-4 sm:text-right">
-                  {hasUpcoming ? (
+                  {nextSession ? (
                     <div className="inline-flex items-center gap-2 rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] px-2.5 py-1 sm:flex-col sm:items-end sm:gap-0.5 sm:border-0 sm:bg-transparent sm:p-0">
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#8C4438]">
                         <Clock className="h-3 w-3 text-[#DE896A]" aria-hidden="true" />
@@ -113,9 +124,9 @@ export function CourseCard({ courses, showInstitutions = false, className }: Cou
                       </span>
                       <span
                         className="truncate text-[12.5px] font-medium text-[#142B49] max-w-[200px] tabular-nums"
-                        title={c.nextSession ?? undefined}
+                        title={nextSession}
                       >
-                        {c.nextSession}
+                        {nextSession}
                       </span>
                     </div>
                   ) : (

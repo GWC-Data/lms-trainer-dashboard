@@ -246,7 +246,7 @@ export function AssessmentQuestionsTable({
             {!hasParent
               ? `Select a ${parentLabel.toLowerCase()} to see its questions.`
               : search
-                ? 'No questions match this search on the current page.'
+                ? 'No questions match this search.'
                 : emptyTitle ?? 'No questions yet'}
           </p>
           {emptyHint && hasParent && !search && (

@@ -1,44 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardCheck, ClipboardList, FolderOpen } from "lucide-react";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { DateTimeCell } from "@/features/projects/DateTimeCell";
-import { apiErrorMessage } from "@/lib/apiErrors";
-import { apiClient } from "@/services/api/apiClient";
-
-export type AcademicType = "quizzes" | "assignments" | "projects";
-
-interface Summary {
-  total: number;
-  byStatus: Record<string, number>;
-}
-
-interface AcademicRow {
-  status: string;
-  title: string;
-  batchName: string;
-  enrollmentId: string;
-  assessmentId?: string;
-  projectAssignmentId?: string;
-  submissionId?: string | null;
-  scheduledStart?: string | null;
-  scheduledEnd?: string | null;
-  attempts?: number;
-  maxAttempts?: number | null;
-  obtainedMarks?: number | null;
-  totalMarks?: number | null;
-  maxMarks?: number | null;
-  percentage?: number | null;
-  dueDate?: string | null;
-  deadline?: string | null;
-  remarks?: string | null;
-  fileName?: string | null;
-  submittedAt?: string | null;
-  isLate?: boolean;
-}
+import { usePageQuery } from "@/hooks/usePageQuery";
+import { navigateRow } from "@/lib/navigateRow";
+import {
+  TRAINEES_PAGE,
+  type AcademicRow,
+  type AcademicSummary,
+  type AcademicType,
+} from "@/services/pages/trainees";
 
 const STATUS_VIEW: Record<string, { label: string; tone: string }> = {
   EVALUATED: { label: "Evaluated", tone: "EVALUATED" },
@@ -60,11 +34,12 @@ const ORDER: Record<AcademicType, string[]> = {
   projects: ["EVALUATED", "AWAITING_EVALUATION", "LATE", "NOT_SUBMITTED", "MISSED"],
 };
 
-const summaryLine = (type: AcademicType, summary: Summary | null): string => {
+const summaryLine = (type: AcademicType, summary: AcademicSummary | null): string => {
   if (!summary || summary.total === 0) return "";
+  const counts = new Map(summary.byStatus.map((item) => [item.status, item.count]));
   return ORDER[type]
-    .filter((key) => (summary.byStatus[key] ?? 0) > 0)
-    .map((key) => `${summary.byStatus[key]} ${STATUS_VIEW[key].label.toLowerCase()}`)
+    .filter((key) => (counts.get(key) ?? 0) > 0)
+    .map((key) => `${counts.get(key)} ${STATUS_VIEW[key].label.toLowerCase()}`)
     .join(" · ");
 };
 
@@ -155,64 +130,15 @@ const EMPTY: Record<AcademicType, { title: string; hint: string; icon: typeof Cl
   projects: { title: "No projects assigned", hint: "Projects assigned to this trainee's batches appear here, submitted or not.", icon: FolderOpen },
 };
 
-async function fetchAcademic(traineeId: string, type: AcademicType, page: number, limit: number, signal?: AbortSignal) {
-  const response = await apiClient.get<{ data: AcademicRow[]; pagination?: { totalPages?: number; totalRecords?: number }; meta?: { summary?: Summary } }>(
-    `/trainees/${encodeURIComponent(traineeId)}/academic`,
-    { params: { type, page, limit }, signal }
-  );
-  return response.data;
-}
-
-export function useAcademicCounts(traineeId: string, enabled: boolean): Record<AcademicType, number | null> {
-  const [counts, setCounts] = useState<Record<AcademicType, number | null>>({ quizzes: null, assignments: null, projects: null });
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    (["quizzes", "assignments", "projects"] as AcademicType[]).forEach((type) => {
-      fetchAcademic(traineeId, type, 1, 1, controller.signal)
-        .then((res) => {
-          if (!controller.signal.aborted) setCounts((prev) => ({ ...prev, [type]: res.meta?.summary?.total ?? res.pagination?.totalRecords ?? 0 }));
-        })
-        .catch(() => undefined);
-    });
-    return () => controller.abort();
-  }, [traineeId, enabled]);
-  return counts;
-}
-
 export function AcademicTab({ traineeId, type }: { traineeId: string; type: AcademicType }) {
   const router = useRouter();
-  const [rows, setRows] = useState<AcademicRow[]>([]);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [pagination, setPagination] = useState({ totalPages: 1, totalRecords: 0 });
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    fetchAcademic(traineeId, type, page, size, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        setRows(res.data ?? []);
-        setSummary(res.meta?.summary ?? null);
-        setPagination({ totalPages: res.pagination?.totalPages ?? 1, totalRecords: res.pagination?.totalRecords ?? 0 });
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "The records could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [traineeId, type, page, size, tick]);
+  const query = usePageQuery<AcademicRow, AcademicSummary>(TRAINEES_PAGE, {
+    params: { view: type, id: traineeId },
+    syncUrl: false,
+  });
 
   const empty = EMPTY[type];
-  const line = summaryLine(type, summary);
+  const line = summaryLine(type, query.summary);
 
   return (
     <div>
@@ -224,31 +150,24 @@ export function AcademicTab({ traineeId, type }: { traineeId: string; type: Acad
       <DataTable<AcademicRow>
         caption={type}
         columns={COLUMNS[type]}
-        rows={rows}
+        rows={query.rows}
         rowKey={(r) => `${r.assessmentId ?? r.projectAssignmentId}:${r.enrollmentId}`}
         rowHeight={52}
         containerClassName="rounded-none border-0"
         footerClassName="min-h-[44px] px-4 py-2.5"
-        onRowClick={(r, event) => {
-          const href = rowHref(type, r);
-          if (event && (event.ctrlKey || event.metaKey)) window.open(href, "_blank", "noopener");
-          else router.push(href);
-        }}
-        loading={loading && rows.length === 0}
-        error={error}
-        onRetry={() => setTick((n) => n + 1)}
+        onRowClick={(r, event) => navigateRow(router, rowHref(type, r), event)}
+        loading={query.loading && query.rows.length === 0}
+        error={query.error}
+        onRetry={() => query.reload()}
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={empty.icon}
-        page={page}
-        totalPages={pagination.totalPages}
-        totalRecords={pagination.totalRecords}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={(next) => {
-          setSize(next);
-          setPage(1);
-        }}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
       />
     </div>
   );
