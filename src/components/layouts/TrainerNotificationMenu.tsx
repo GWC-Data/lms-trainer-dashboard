@@ -26,10 +26,6 @@ const linkFor = (item: Item): string => {
   return "/trainer/dashboard";
 };
 
-/**
- * Bell for the signed-in trainer, backed by GET /notifications?limit=20, GET /notifications/unread-count,
- * PUT /notifications/:id/read and PUT /notifications/read-all.
- */
 export function TrainerNotificationMenu() {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>([]);
@@ -48,7 +44,6 @@ export function TrainerNotificationMenu() {
 
   const openRef = useRef(false);
 
-  /** Badge only: one lightweight request. Used on mount and for background refreshes while the panel is closed. */
   const loadCount = useCallback(async () => {
     try {
       const countData = await deduplicatedGet<{ data?: { unread?: number } }>("/notifications/unread-count");
@@ -61,7 +56,6 @@ export function TrainerNotificationMenu() {
     }
   }, []);
 
-  /** Full list, fetched only when the panel is opened (throttled) or the user acts on a notification. */
   const load = useCallback(async (force = false) => {
     const now = Date.now();
     if (!force && lastLoadedAt.current > 0 && now - lastLoadedAt.current < 15000) {
@@ -113,11 +107,10 @@ export function TrainerNotificationMenu() {
     void loadCount();
   }, [loadCount]);
 
-  // Only a write to notifications themselves is relevant to the bell. Refresh the list only if it is on screen.
   useEffect(() => onDataChanged(() => {
     if (openRef.current) void load(true);
     else {
-      lastLoadedAt.current = 0; // the cached list is now stale; the next open refetches it
+      lastLoadedAt.current = 0;
       void loadCount();
     }
   }, "/notifications"), [load, loadCount]);

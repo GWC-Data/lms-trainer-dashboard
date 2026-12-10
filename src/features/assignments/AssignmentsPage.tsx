@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, ClipboardCheck, ClipboardList, FileText, Pencil, Plus, RefreshCw, SearchX, Trash2 } from "lucide-react";
@@ -15,14 +15,18 @@ import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { listAll, mutate } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { useScopeOptions } from "@/features/projects/useBatchScope";
+import { mutate } from "@/features/workspace/api";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
-import { onDataChanged } from "@/lib/dataEvents";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { useAppSelector } from "@/store/hooks";
-import { listAssignments, type AssignmentListSummary, type AssignmentRecord } from "@/services/api/assignmentsApi";
+import {
+  ASSIGNMENTS_PAGE,
+  type AssignmentFilterOptions,
+  type AssignmentRow,
+  type AssignmentSummary,
+} from "@/services/pages/assignments";
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -32,153 +36,54 @@ const STATUS_OPTIONS = [
 ];
 
 const centered = "[&_.ag-header-cell-label]:justify-center";
+const FILTER_KEYS = ["institutionId", "courseId", "batchId", "status"] as const;
+const NO_BATCHES: AssignmentFilterOptions["batches"] = [];
+const SUMMARY_EVERY_REQUEST = { include: "summary" };
 
-/**
- * Trainer Assignments: classroom assignments (not online submissions). The list is scoped on the server to the trainer's
- * batches; the filters narrow it by institution / course / batch / status / title before paging.
- */
 export function AssignmentsListPanel({
   embedded = false,
   onBatchChange,
 }: {
-  /** The page header (title, Create button) and tabs are rendered by the parent. */
   embedded?: boolean;
-  /** Reports the selected batch so the parent's Create button can pre-select it. */
   onBatchChange?: (batchId: string) => void;
 } = {}) {
   const router = useRouter();
-  const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
-  const permissions = authUser?.permissions ?? [];
+  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("assessment:read");
   const canCreate = permissions.includes("assessment:create");
   const canUpdate = permissions.includes("assessment:update");
   const canDelete = permissions.includes("assessment:delete");
 
-  const [deleteTarget, setDeleteTarget] = useState<AssignmentRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AssignmentRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [institutionPick, setInstitutionPick] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [status, setStatus] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [term, setTerm] = useState("");
-  // Page is tied to the filters it was chosen under, so changing a filter resets it in the same render (no second request).
-  const [pageState, setPageState] = useState({ key: "", page: 1 });
-  const [size, setSize] = useState(10);
-  const [tick, setTick] = useState(0);
+  const query = usePageQuery<AssignmentRow, AssignmentSummary, AssignmentFilterOptions>(ASSIGNMENTS_PAGE, {
+    params: SUMMARY_EVERY_REQUEST,
+    filterKeys: FILTER_KEYS,
+    enabled: canRead,
+  });
+  const { setFilterValues, reload } = query;
+  const optionsLoaded = query.options !== null;
+  const scope = useScopeOptions(
+    query.options?.batches ?? NO_BATCHES,
+    query.filters,
+    setFilterValues,
+    { loading: !optionsLoaded && !query.error, error: "", retry: () => reload() }
+  );
+  const { institutions, courses, scopedBatches } = scope;
+  const institutionId = scope.effectiveInstitution;
+  const courseId = scope.effectiveCourse;
+  const batchId = scope.effectiveBatch;
+  const status = query.filters.status ?? "";
+  const showInstitution = !institutionId && institutions.length > 1;
+  const summary = query.summary;
+  const loading = query.loading;
+  const rows = query.rows;
+  const scopeReady = optionsLoaded;
+
   useEffect(() => onBatchChange?.(batchId), [batchId, onBatchChange]);
 
-  const [rows, setRows] = useState<AssignmentRecord[]>([]);
-  const [summary, setSummary] = useState<AssignmentListSummary | null>(null);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  // The trainer's authorised batches (GET /batches is scoped to their assignments) feed Institution -> Course -> Batch.
-  // Loading and a failed request are tracked apart from a genuinely empty assignment.
-  const [batchesState, setBatchesState] = useState<"loading" | "error" | "ready">("loading");
-  const [batchesError, setBatchesError] = useState("");
-  const [batchesTick, setBatchesTick] = useState(0);
-
-  useEffect(() => {
-    if (!canRead) return;
-    let cancelled = false;
-    setBatchesState("loading");
-    listAll("/batches")
-      .then((rows) => {
-        if (cancelled) return;
-        setBatches(rows);
-        setBatchesState("ready");
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setBatchesError(apiErrorMessage(cause, "Your assigned batches could not be loaded."));
-        setBatchesState("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canRead, batchesTick]);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => setTerm(searchInput.trim()), 400);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/assignments"), []);
-
-  // Dependent filters from the trainer's own batches (by id).
-  const live = useMemo(() => batches.filter((b) => !isBatchCancelled(b)), [batches]);
-  const institutions = useMemo(
-    () =>
-      Array.from(new Map(live.map((b) => [String(b.institutionId ?? ""), String(b.institutionName ?? "Institution")])))
-        .map(([id, name]) => ({ id, name }))
-        .filter((i) => i.id)
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [live]
-  );
-  // "" = All institutions (the default).
-  const institutionId = institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
-  const showInstitution = !institutionId && institutions.length > 1;
-  const courses = useMemo(
-    () =>
-      Array.from(
-        new Map(
-          live.filter((b) => !institutionId || String(b.institutionId) === institutionId).map((b) => [String(b.courseId ?? ""), String(b.courseName ?? "Course")])
-        )
-      )
-        .map(([id, name]) => ({ id, name }))
-        .filter((c) => c.id)
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [live, institutionId]
-  );
-  const scopedBatches = useMemo(
-    () =>
-      live
-        .filter((b) => (!institutionId || String(b.institutionId) === institutionId) && (!courseId || String(b.courseId) === courseId))
-        .sort((x, y) => String(x.name).localeCompare(String(y.name))),
-    [live, institutionId, courseId]
-  );
-
-  const filterKey = [institutionId, courseId, batchId, status, term, size].join("|");
-  const page = pageState.key === filterKey ? pageState.page : 1;
-  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
-
-  const scopeReady = batchesState === "ready";
-
-  useEffect(() => {
-    if (!canRead) return;
-    // Wait for the batches so the first request already carries the selected institution (no unscoped duplicate).
-    if (batchesState === "loading") return;
-    if (batchesState === "error") {
-      setRows([]);
-      setLoading(false);
-      setError(batchesError);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    listAssignments({ institutionId, courseId, batchId, status, search: term, page, limit: size }, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setRows(result.rows);
-        setSummary(result.summary);
-        setPagination(result.pagination);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Assignments could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [canRead, batchesState, batchesError, institutionId, courseId, batchId, status, term, page, size, tick]);
-
-  const hasFilters = Boolean(courseId || batchId || status || term);
+  const hasFilters = Boolean(courseId || batchId || status || query.search);
 
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return;
@@ -194,7 +99,7 @@ export function AssignmentsListPanel({
     }
   };
 
-  const columns: Column<AssignmentRecord>[] = [
+  const columns: Column<AssignmentRow>[] = [
     {
       key: "title",
       header: "Assignment",
@@ -295,14 +200,14 @@ export function AssignmentsListPanel({
         <label htmlFor="asg-search" className="sr-only">
           Search assignments
         </label>
-        <Input id="asg-search" type="search" placeholder="Search assignments" className="h-11 text-[13px]" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+        <Input id="asg-search" type="search" placeholder="Search assignments" className="h-11 text-[13px]" value={query.searchInput} onChange={(e) => query.setSearchInput(e.target.value)} />
       </div>
       <ResponsiveFilters
         activeCount={[courseId, batchId, status].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" onClick={() => setTick((n) => n + 1)} disabled={loading} aria-label="Refresh assignments">
+              <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" onClick={() => reload()} disabled={loading} aria-label="Refresh assignments">
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : ""}`} aria-hidden="true" />
               </Button>
             </TooltipTrigger>
@@ -316,11 +221,7 @@ export function AssignmentsListPanel({
               aria-label="Institution filter"
               className="h-11 text-[13px]"
               value={institutionId}
-              onValueChange={(v) => {
-                setInstitutionPick(v);
-                setCourseId("");
-                setBatchId("");
-              }}
+              onValueChange={scope.setInstitutionId}
               placeholder="All institutions"
               options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
             />
@@ -330,7 +231,7 @@ export function AssignmentsListPanel({
             aria-label="Institution"
             className="flex h-11 w-full items-center rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-[13px] text-[#64748B] sm:w-[220px] sm:shrink-0 xl:shrink xl:min-w-[150px]"
           >
-            {batchesState === "loading" ? "Loading institutions…" : batchesState === "error" ? "Unable to load" : "No institutions assigned"}
+            {!optionsLoaded && !query.error ? "Loading institutions…" : query.error ? "Unable to load" : "No institutions assigned"}
           </div>
         )}
         <div className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]">
@@ -338,10 +239,7 @@ export function AssignmentsListPanel({
             aria-label="Course filter"
             className="h-11 text-[13px]"
             value={courseId}
-            onValueChange={(v) => {
-              setCourseId(v);
-              setBatchId("");
-            }}
+            onValueChange={scope.setCourseId}
             placeholder="All courses"
             options={[{ value: "", label: "All courses" }, ...courses.map((c) => ({ value: c.id, label: c.name }))]}
           />
@@ -351,13 +249,13 @@ export function AssignmentsListPanel({
             aria-label="Batch filter"
             className="h-11 text-[13px]"
             value={batchId}
-            onValueChange={setBatchId}
+            onValueChange={scope.setBatchId}
             placeholder="All batches"
-            options={[{ value: "", label: "All batches" }, ...scopedBatches.map((b) => ({ value: String(b.id), label: String(b.name) }))]}
+            options={[{ value: "", label: "All batches" }, ...scopedBatches.map((b) => ({ value: b.value, label: b.label }))]}
           />
         </div>
         <div className="w-full sm:w-[160px] sm:shrink-0">
-          <DropdownSelect aria-label="Assignment status filter" className="h-11 text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+          <DropdownSelect aria-label="Assignment status filter" className="h-11 text-[13px]" value={status} onValueChange={(v) => query.setFilter("status", v)} placeholder="All statuses" options={STATUS_OPTIONS} />
         </div>
       </ResponsiveFilters>
     </div>
@@ -396,8 +294,7 @@ export function AssignmentsListPanel({
             { label: "Pending evaluations", value: summary?.pendingEvaluations ?? 0, icon: ClipboardCheck, iconClass: "text-[#F59E0B]" },
           ]}
         />
-        <DataTable<AssignmentRecord>
-          // Whole-row click opens the detail page; a click on the Evaluated cell lands on its Marks register. Ctrl/Cmd+click opens a new tab.
+        <DataTable<AssignmentRow>
           onRowClick={(row, event) => {
             const target = event?.target;
             const onEvaluated = target instanceof Element && target.closest('[col-id="evaluated"]') !== null && row.status !== "DRAFT";
@@ -411,20 +308,16 @@ export function AssignmentsListPanel({
           rowKey={(r) => r.id}
           rowHeight={54}
           toolbar={toolbar}
-          loading={(loading || batchesState === "loading") && rows.length === 0}
-          error={error}
-          onRetry={() => (batchesState === "error" ? setBatchesTick((n) => n + 1) : setTick((n) => n + 1))}
+          loading={loading && rows.length === 0}
+          error={query.error}
+          onRetry={() => reload()}
           emptyTitle={hasFilters ? "No matching assignments" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No assignments yet"}
           emptyHint={hasFilters ? "Try adjusting your search or clearing the filters." : scopeReady && institutions.length === 0 ? "You are not assigned to any batch yet. Ask your administrator to assign you." : "Create an assignment for one of your batches to get started."}
           emptyIcon={hasFilters ? SearchX : ClipboardList}
           actionsWidth={canUpdate || canDelete ? 178 : 100}
           actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
           actions={(r) => {
-            const canDeleteRow =
-              canDelete &&
-              Boolean(r.batchId) &&
-              String(r.createdBy ?? "") === currentUserId &&
-              r.hasActivity === false;
+            const canDeleteRow = canDelete && r.deletable;
             return (
               <div className="flex items-center justify-end gap-1">
                 {canUpdate && (
@@ -464,12 +357,12 @@ export function AssignmentsListPanel({
               </div>
             );
           }}
-          page={pagination.page}
-          totalPages={pagination.totalPages}
-          totalRecords={pagination.totalRecords}
-          onPage={setPage}
-          pageSize={size}
-          onPageSize={setSize}
+          page={query.page}
+          totalPages={Math.max(1, query.meta.totalPages)}
+          totalRecords={query.meta.totalRecords}
+          onPage={query.setPage}
+          pageSize={query.limit}
+          onPageSize={query.setLimit}
         />
       </section>
 

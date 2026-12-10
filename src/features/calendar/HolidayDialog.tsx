@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle, CalendarOff } from "lucide-react";
 import { toast } from "sonner";
 import { FormField } from "@/components/forms/FormField";
@@ -10,36 +10,27 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Input } from "@/components/ui/Input";
 import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
 import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
-import { apiErrorMessage } from "@/lib/apiErrors";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
-import { emitDataChanged } from "@/lib/dataEvents";
-import { cleanDisplayString } from "@/lib/utils";
-import { createHolidaysApi, errorDetails } from "@/services/api/trainerCalendarApi";
-import type { BatchFilterItem } from "@/services/types/trainerCourses.types";
+import { createHolidaysApi } from "@/services/api/trainerCalendarApi";
+import type { BatchOption } from "@/hooks/useLookups";
 import { todayYmd } from "./calendarUi";
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_FAILURES: Readonly<Record<string, string>> = {};
 
-/**
- * Mark a day as a holiday (leave) for one or many batches: a title, a date, then the institutions and batches it
- * applies to. While a holiday exists, no session can be scheduled and no attendance taken for those batches that day.
- */
 export function HolidayDialog({
   open,
   onOpenChange,
   batches,
   defaultDate,
-  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Every batch the trainer can see; only active or upcoming ones are offered. */
-  batches: BatchFilterItem[];
+  batches: BatchOption[];
   defaultDate?: string;
-  onCreated: () => void;
 }) {
   const today = todayYmd();
   const [title, setTitle] = useState("");
@@ -56,10 +47,10 @@ export function HolidayDialog({
       if (!b.institutionId || !isBatchEligibleForNewContent(b)) continue;
       const entry = map.get(b.institutionId) ?? {
         id: b.institutionId,
-        name: cleanDisplayString(b.institutionName || "Institution"),
+        name: b.institutionName || "Institution",
         batches: [],
       };
-      entry.batches.push({ id: b.id, name: cleanDisplayString(b.batchName || b.name || "Batch") });
+      entry.batches.push({ id: b.id, name: b.name || "Batch" });
       map.set(b.institutionId, entry);
     }
     return [...map.values()]
@@ -67,18 +58,19 @@ export function HolidayDialog({
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [batches]);
 
-  // Start clean every time the dialog opens; a single institution is selected for the trainer.
-  useEffect(() => {
-    if (!open) return;
-    setTitle("");
-    setDate(defaultDate && defaultDate >= today ? defaultDate : "");
-    setInstitutionIds(institutions.length === 1 ? [institutions[0].id] : []);
-    setBatchIds([]);
-    setSaving(false);
-    setTried(false);
-    setProblems([]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  const [openedFor, setOpenedFor] = useState(false);
+  if (open !== openedFor) {
+    setOpenedFor(open);
+    if (open) {
+      setTitle("");
+      setDate(defaultDate && defaultDate >= today ? defaultDate : "");
+      setInstitutionIds(institutions.length === 1 ? [institutions[0].id] : []);
+      setBatchIds([]);
+      setSaving(false);
+      setTried(false);
+      setProblems([]);
+    }
+  }
 
   const selectedInstitutions = useMemo(() => new Set(institutionIds), [institutionIds]);
   const visibleInstitutions = useMemo(() => institutions.filter((i) => selectedInstitutions.has(i.id)), [institutions, selectedInstitutions]);
@@ -105,7 +97,6 @@ export function HolidayDialog({
     setProblems([]);
   };
 
-  // The date must fall inside every selected batch's run.
   const window = useMemo(() => {
     const rows = batches.filter((b) => selectedSet.has(b.id));
     return intersectBatchWindows(rows.map((b) => ({ start: dateOnly(b.startDate), end: dateOnly(b.endDate) })));
@@ -132,12 +123,10 @@ export function HolidayDialog({
     setSaving(true);
     try {
       const res = await createHolidaysApi({ title: title.trim(), holidayDate: date, batchIds });
-      emitDataChanged("/attendance/calendar");
       toast.success(`Holiday set for ${res.created} ${res.created === 1 ? "batch" : "batches"}`);
-      onCreated();
       onOpenChange(false);
     } catch (cause) {
-      const details = errorDetails(cause);
+      const details = parseApiError(cause).details;
       setProblems(details.length > 0 ? details : [apiErrorMessage(cause, "The holiday could not be saved.")]);
     } finally {
       setSaving(false);

@@ -5,37 +5,28 @@ import { AlertTriangle } from "lucide-react";
 import { FormField } from "@/components/forms/FormField";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/MultiSelect";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
-import { cleanDisplayString } from "@/lib/utils";
-import type { BatchFilterItem, CourseFilterItem } from "@/services/types/trainerCourses.types";
+import type { BatchOption } from "@/hooks/useLookups";
 import { batchEligibility } from "./calendarUi";
 
 export interface ScopeValue {
-  /** Selected institutions (empty = every institution). */
   institutionIds: string[];
   courseId: string;
   batchIds: string[];
 }
 
-export const institutionKey = (b: BatchFilterItem) => b.institutionId || b.institutionName || "";
-const batchLabel = (b: BatchFilterItem) => cleanDisplayString(b.batchName || b.name || "Batch");
-const institutionLabel = (b: BatchFilterItem) => cleanDisplayString(b.institutionName || "Institution");
+export const institutionKey = (b: BatchOption) => b.institutionId || b.institutionName || "";
+const batchLabel = (b: BatchOption) => b.name || "Batch";
+const institutionLabel = (b: BatchOption) => b.institutionName || "Institution";
 
-/** Default selection: a lone institution, and then a lone course, are chosen for the trainer. */
-export const defaultScope = (batches: BatchFilterItem[]): ScopeValue => {
+export const defaultScope = (batches: BatchOption[]): ScopeValue => {
   const institutions = [...new Set(batches.map(institutionKey).filter(Boolean))];
   const institutionIds = institutions.length === 1 ? institutions : [];
   const inScope = institutionIds.length ? batches.filter((b) => institutionIds.includes(institutionKey(b))) : batches;
-  const courses = [...new Set(inScope.map((b) => String(b.courseId ?? "")).filter(Boolean))];
+  const courses = [...new Set(inScope.map((b) => b.courseId).filter(Boolean))];
   return { institutionIds, courseId: courses.length === 1 ? courses[0] : "", batchIds: [] };
 };
 
-/**
- * Academic scope: Institutions (multi) -> Course (single) -> Batches (multi, grouped by institution).
- * Every batch assigned to the trainer is listed; those that can't take a session on the chosen date are disabled with
- * the reason, so the lists are never mysteriously empty. The backend re-checks eligibility on submit.
- */
 export function SessionScopePicker({
-  courses,
   batches,
   value,
   sessionDate,
@@ -44,8 +35,7 @@ export function SessionScopePicker({
   lockedBatchIds,
   lockedLabel = "Attendance already taken",
 }: {
-  courses: CourseFilterItem[];
-  batches: BatchFilterItem[];
+  batches: BatchOption[];
   value: ScopeValue;
   sessionDate: string;
   onChange: (next: ScopeValue) => void;
@@ -73,22 +63,19 @@ export function SessionScopePicker({
   );
 
   const courseOptions = useMemo(() => {
-    const open = new Map<string, number>();
+    const open = new Map<string, { name: string; count: number }>();
     for (const b of inInstitutions) {
-      const id = String(b.courseId ?? "");
-      if (id) open.set(id, (open.get(id) ?? 0) + (eligibility.get(b.id)?.ok ? 1 : 0));
+      if (!b.courseId) continue;
+      const entry = open.get(b.courseId) ?? { name: b.courseName || "Course", count: 0 };
+      open.set(b.courseId, { ...entry, count: entry.count + (eligibility.get(b.id)?.ok ? 1 : 0) });
     }
-    return courses
-      .filter((c) => open.has(c.id))
-      .map((c) => {
-        const name = cleanDisplayString(c.courseName || c.name || "Course");
-        return { value: c.id, label: open.get(c.id) ? name : `${name} (no open batches)` };
-      })
+    return [...open.entries()]
+      .map(([id, { name, count }]) => ({ value: id, label: count ? name : `${name} (no open batches)` }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [courses, inInstitutions, eligibility]);
+  }, [inInstitutions, eligibility]);
 
   const courseBatches = useMemo(
-    () => (value.courseId ? inInstitutions.filter((b) => String(b.courseId ?? "") === value.courseId) : []),
+    () => (value.courseId ? inInstitutions.filter((b) => b.courseId === value.courseId) : []),
     [inInstitutions, value.courseId]
   );
 
@@ -146,9 +133,9 @@ export function SessionScopePicker({
                 ? batches.filter((b) => nextInstitutionIds.includes(institutionKey(b)))
                 : batches;
               const courseId =
-                value.courseId && nextIn.some((b) => String(b.courseId ?? "") === value.courseId) ? value.courseId : "";
+                value.courseId && nextIn.some((b) => b.courseId === value.courseId) ? value.courseId : "";
               const allowed = new Set(
-                (courseId ? nextIn.filter((b) => String(b.courseId ?? "") === courseId) : []).map((b) => b.id)
+                (courseId ? nextIn.filter((b) => b.courseId === courseId) : []).map((b) => b.id)
               );
               const nextBatches = Array.from(
                 new Set([...preservedLockedBatchIds, ...value.batchIds.filter((id) => allowed.has(id))])

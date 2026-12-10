@@ -60,7 +60,6 @@ export const TYPE_LABELS: Record<string, string> = {
 interface QuizPageReviewProps {
   detail: Row;
   items: ResolvedItem[];
-  questionsFailed: boolean;
   activeIndex: number;
   onSelectQuestion: (index: number) => void;
   obtainedMarks: number | null;
@@ -104,10 +103,6 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-/**
- * Subtle circular SVG score ring in the terracotta brand accent.
- * Animates from 0 to `percentage` once on initial load without altering the underlying result.
- */
 function ScoreRing({
   percentage,
   reducedMotion,
@@ -243,7 +238,6 @@ function getNavAriaLabel(item: ResolvedItem, state: NavState): string {
 export default function QuizPageReview({
   detail,
   items,
-  questionsFailed,
   activeIndex,
   onSelectQuestion,
   obtainedMarks,
@@ -273,7 +267,6 @@ export default function QuizPageReview({
   const navTrackRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
-  // Keep the selected question visible inside the horizontal navigator.
   useEffect(() => {
     const track = navTrackRef.current;
     const btn = buttonRefs.current.get(activeIndex);
@@ -291,7 +284,6 @@ export default function QuizPageReview({
     }
   }, [activeIndex, items.length, reducedMotion]);
 
-  // Keyboard navigation between questions when not typing in an input.
   useEffect(() => {
     if (items.length <= 1) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -391,7 +383,6 @@ export default function QuizPageReview({
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3.5 pb-6">
-      {/* 1. Compact Result Summary Header */}
       <header className="rounded-[8px] border border-[#E5E7EB] bg-white">
         <div className="flex flex-col gap-4 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
           <div className="min-w-0 flex-1">
@@ -539,7 +530,6 @@ export default function QuizPageReview({
         )}
       </header>
 
-      {/* 2. Question Navigator */}
       {items.length > 0 && (
         <nav
           aria-label="Question navigation"
@@ -613,13 +603,6 @@ export default function QuizPageReview({
         </nav>
       )}
 
-      {questionsFailed && (
-        <p className="rounded-[8px] border border-amber-200 bg-amber-50 px-4 py-2 text-[12.5px] text-amber-800">
-          Question option definitions could not be loaded cleanly. Choice labels may be unavailable.
-        </p>
-      )}
-
-      {/* 3. Unified Assessment Review Workspace */}
       {!cur ? (
         <p className="rounded-[8px] border border-[#E5E7EB] bg-white px-5 py-12 text-center text-[13px] text-[#64748B]">
           This submission has no questions to review.
@@ -631,7 +614,6 @@ export default function QuizPageReview({
           className="scroll-mt-4 overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white"
         >
           <div key={`${cur.questionId}-${clampedIndex}`} className={styles.questionFade}>
-            {/* Full-width Question Header */}
             <div className="border-b border-[#E5E7EB] px-5 py-5 sm:px-6">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] font-normal leading-4 text-[#64748B]">
                 <div className="flex flex-wrap items-center gap-2">
@@ -656,9 +638,7 @@ export default function QuizPageReview({
               </p>
             </div>
 
-            {/* 60:40 Two-Column Split: Answer Options (Left) | Answer Insights (Right) */}
             <div className="grid grid-cols-1 divide-y divide-[#E5E7EB] lg:grid-cols-[minmax(0,3fr)_minmax(280px,2fr)] lg:divide-x lg:divide-y-0">
-              {/* Left: Answer Options / Text Response */}
               <div className="min-w-0 bg-white p-5 sm:p-6">
                 {cur.isAutoGraded && cur.allOptions.length > 0 ? (
                   <RefinedOptionList item={cur} />
@@ -668,7 +648,6 @@ export default function QuizPageReview({
                   <ManualAnswerView item={cur} />
                 )}
 
-                {/* Manual Evaluation Controls */}
                 {!cur.isAutoGraded &&
                   cur.hasAnswerRow &&
                   (canEditMarks ? (
@@ -734,7 +713,6 @@ export default function QuizPageReview({
                   ))}
               </div>
 
-              {/* Right: Answer Insights & Editorial Explanation */}
               <aside aria-label="Answer insights" className="min-w-0 bg-white p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-[15px] font-semibold text-[#142B49]">Answer insights</h2>
@@ -809,7 +787,6 @@ export default function QuizPageReview({
                   </div>
                 </dl>
 
-                {/* Answer Explanation below a single subtle divider */}
                 <div className="mt-4 border-t border-[#F1F5F9] pt-4">
                   <h3 className="flex items-center gap-2 text-[15px] font-semibold text-[#142B49]">
                     <Lightbulb className="h-4 w-4 shrink-0 text-[#DE896A]" aria-hidden="true" />
@@ -829,7 +806,6 @@ export default function QuizPageReview({
             </div>
           </div>
 
-          {/* Integrated Bottom Navigation */}
           <div className="flex items-center justify-between gap-3 border-t border-[#E5E7EB] bg-[#FCFCFD] px-5 py-2.5 sm:px-6">
             <Button
               type="button"
@@ -883,10 +859,6 @@ export default function QuizPageReview({
   );
 }
 
-/**
- * Lightweight, restrained answer options list.
- * Preserves consistent option letters and white surfaces, communicating evaluation state via one subtle label.
- */
 function RefinedOptionList({ item }: { item: ResolvedItem }) {
   const selected = new Set(item.selectedOptionIds);
   const known = item.allOptions.some((o) => typeof o.isCorrect === "boolean");

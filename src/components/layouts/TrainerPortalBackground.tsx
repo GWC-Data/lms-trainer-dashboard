@@ -1,9 +1,5 @@
 import React from "react";
 
-/**
- * Clean warm blush page backdrop (#FDF1EE) for all Trainer Portal pages.
- * Keeps white cards, tables, and content surfaces clearly separated.
- */
 export function TrainerPortalBackground() {
   return (
     <div

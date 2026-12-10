@@ -9,10 +9,6 @@ export interface AttendanceTileCounts {
   excused: number;
 }
 
-/**
- * The attendance KPI tiles shared by the Excel upload preview and "Mark in app": Total trainees (neutral), Present (green),
- * Absent (rose), Late (amber), Excused (sky); a tile at 0 is muted. `extra` adds the preview's Missing / Invalid tile.
- */
 export function AttendanceTiles({
   counts,
   extra,

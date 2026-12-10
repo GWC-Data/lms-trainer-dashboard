@@ -1,6 +1,6 @@
 "use client";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { navigateRow } from "@/lib/navigateRow";
@@ -36,13 +36,17 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable } from "@/components/data/DataTable";
 import { humanize } from "@/components/data/StatusBadge";
 import { formatFileSize } from "@/components/ui/FileDropzone";
-import { useListQuery } from "@/hooks/useListQuery";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { useAppSelector } from "@/store/hooks";
-import { listAll, mutate, type Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { mutate } from "@/features/workspace/api";
 import { parseApiError } from "@/lib/apiErrors";
-import { onDataChanged } from "@/lib/dataEvents";
-import { deduplicatedGet } from "@/services/api/apiClient";
+import {
+  MATERIALS_PAGE,
+  type MaterialFilterOptions,
+  type MaterialRow,
+  type MaterialSummary,
+} from "@/services/pages/materials";
+import { MATERIALS_PATH, rememberMaterialsList } from "./materialsList";
 
 const TYPE_OPTIONS = [
   { value: "", label: "All types" },
@@ -69,262 +73,69 @@ const STATUS_DOT: Record<string, string> = {
   ARCHIVED: "bg-[#64748B]",
 };
 
-interface MaterialSummaryCounts {
-  total: number;
-  active: number;
-  archived: number;
-}
+const SUMMARY_TILES = [
+  { key: "total", label: "Total materials", icon: FolderOpen, tone: "text-[#DE896A]" },
+  { key: "active", label: "Active resources", icon: CheckCircle2, tone: "text-emerald-600" },
+  { key: "archived", label: "Archived materials", icon: Archive, tone: "text-[#64748B]" },
+] as const;
 
-// Filters survive a visit to the material viewer: restored only when coming back from it.
-const RESTORE_FLAG = "trainer.materials.restore";
-const STATE_KEY = "trainer.materials.state";
-const readState = <T,>(): T | null => {
-  try {
-    const raw = sessionStorage.getItem(STATE_KEY);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch {
-    return null;
-  }
-};
+const materialHref = (id: string) => `${MATERIALS_PATH}/${encodeURIComponent(id)}`;
 
-const materialMeta = (row: Row): string => {
+const materialMeta = (row: MaterialRow): string => {
   const parts: string[] = [];
-  if (row.fileName) parts.push(String(row.fileName));
+  if (row.fileName) parts.push(row.fileName);
   if (typeof row.sizeBytes === "number" && row.sizeBytes > 0) {
     parts.push(formatFileSize(row.sizeBytes));
   }
   if (parts.length > 0) return parts.join(" · ");
-  return row.description ? String(row.description) : "";
+  return row.description ?? "";
 };
 
 export default function MaterialsPage() {
-  const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
-  const permissions = authUser?.permissions ?? [];
+  const router = useRouter();
+  const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("material:read");
   const canCreate = permissions.includes("material:create");
   const canUpdate = permissions.includes("material:update");
-  const canArchive = permissions.includes("material:delete");
+  const canDelete = permissions.includes("material:delete");
 
-  const [archiveTarget, setArchiveTarget] = useState<Row | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<MaterialRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MaterialRow | null>(null);
   const [busy, setBusy] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
-  const router = useRouter();
-  const [institutionPick, setInstitutionPick] = useState("");
-  const [coursePick, setCoursePick] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
 
-  // The trainer's authorised batches (GET /batches is scoped to their assignments): the source of institution and
-  // course options, matched by id.
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [batchesLoaded, setBatchesLoaded] = useState(false);
-  const [counts, setCounts] = useState<MaterialSummaryCounts | null>(null);
-  const [countsLoading, setCountsLoading] = useState(true);
-  const [countsFailed, setCountsFailed] = useState(false);
-  const [countsTick, setCountsTick] = useState(0);
+  const query = usePageQuery<MaterialRow, MaterialSummary, MaterialFilterOptions>(MATERIALS_PAGE, {
+    filterKeys: ["institutionId", "courseId", "materialType", "status"],
+    enabled: canRead,
+  });
 
-  useEffect(() => {
-    const next = search.trim();
-    const resolved = next.length >= 2 ? next : "";
-    if (resolved === term) return;
-    const id = setTimeout(() => {
-      setTerm(resolved);
-      setPage(1);
-    }, 400);
-    return () => clearTimeout(id);
-  }, [search, term]);
-
-  useEffect(() => {
-    if (!canRead) return;
-    let cancelled = false;
-    listAll("/batches")
-      .then((rows) => {
-        if (!cancelled) setBatches(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setBatches([]);
-      })
-      .finally(() => {
-        if (!cancelled) setBatchesLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canRead]);
-
-  // Institution -> Course. No "all" option: the first institution is selected by default.
-  const institutions = useMemo(
-    () =>
-      Array.from(
-        batches.reduce((map, b) => {
-          const id = String(b.institutionId ?? "");
-          if (id) map.set(id, String(b.institutionName ?? "Institution"));
-          return map;
-        }, new Map<string, string>())
-      )
-        .map(([id, name]) => ({ id, name }))
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [batches]
-  );
-  // "" = All institutions (the default, also the fallback for a stale saved value).
+  const institutions = query.options?.institutions ?? [];
+  const institutionPick = query.filters.institutionId ?? "";
   const institutionFilter =
     institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
   const showInstitution = !institutionFilter && institutions.length > 1;
-  const courseOptions = useMemo(
-    () =>
-      Array.from(
-        batches
-          .filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter)
-          .reduce((map, b) => {
-            const id = String(b.courseId ?? "");
-            if (id) map.set(id, String(b.courseName ?? "Course"));
-            return map;
-          }, new Map<string, string>())
-      )
-        .map(([id, name]) => ({ id, name }))
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [batches, institutionFilter]
+  const courseOptions = (query.options?.courses ?? []).filter(
+    (course) => !institutionFilter || course.institutionIds.includes(institutionFilter)
   );
-  const courseFilter = courseOptions.some((c) => c.id === coursePick) ? coursePick : "";
+  const courseFilter = query.filters.courseId ?? "";
+  const typeFilter = query.filters.materialType ?? "";
+  const statusFilter = query.filters.status ?? "";
+  const counts = query.summary;
+  const hasFilters = Boolean(query.search || courseFilter || typeFilter || statusFilter);
 
-  // Persist / restore filters around a visit to the viewer.
-  const persistReady = useRef(false);
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem(RESTORE_FLAG) === "1") {
-        const saved = readState<{ institutionPick?: string; coursePick?: string; typeFilter?: string; statusFilter?: string; search?: string; page?: number }>();
-        if (saved) {
-          setInstitutionPick(saved.institutionPick ?? "");
-          setCoursePick(saved.coursePick ?? "");
-          setTypeFilter(saved.typeFilter ?? "");
-          setStatusFilter(saved.statusFilter ?? "");
-          if (saved.search) {
-            setSearch(saved.search);
-            setTerm(saved.search.trim().length >= 2 ? saved.search.trim() : "");
-          }
-          if (saved.page && saved.page > 1) setPage(saved.page);
-        }
-        window.setTimeout(() => sessionStorage.removeItem(RESTORE_FLAG), 1500);
-      }
-    } catch {
-      /* storage unavailable: defaults */
-    }
-    const id = window.setTimeout(() => {
-      persistReady.current = true;
-    }, 50);
-    return () => window.clearTimeout(id);
-  }, []);
-
-  useEffect(() => onDataChanged(() => setCountsTick((n) => n + 1), "/materials"), []);
-
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      const scope = institutionFilter ? { scopeInstitutionId: institutionFilter } : {};
-      const [allRes, activeRes, archivedRes] = await Promise.all([
-        deduplicatedGet<Envelope<Row[]>>("/materials", { params: { page: 1, limit: 1, ...scope } }),
-        deduplicatedGet<Envelope<Row[]>>("/materials", { params: { page: 1, limit: 1, status: "ACTIVE", ...scope } }),
-        deduplicatedGet<Envelope<Row[]>>("/materials", { params: { page: 1, limit: 1, status: "ARCHIVED", ...scope } }),
-      ]);
-      const total = allRes?.pagination?.totalRecords;
-      const active = activeRes?.pagination?.totalRecords;
-      const archived = archivedRes?.pagination?.totalRecords;
-      if (typeof total !== "number" || typeof active !== "number" || typeof archived !== "number") {
-        setCountsFailed(true);
-        setCounts(null);
-      } else {
-        setCounts({ total, active, archived });
-      }
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, institutionFilter]);
-
-  useEffect(() => {
-    if (!batchesLoaded) return;
-    void loadCounts();
-  }, [loadCounts, countsTick, batchesLoaded]);
-
-  const list = useListQuery(
-    "/materials",
-    {
-      search: term || undefined,
-      scopeInstitutionId: institutionFilter || undefined,
-      courseId: courseFilter || undefined,
-      materialType: typeFilter || undefined,
-      status: statusFilter || undefined,
-    },
-    page,
-    pageSize,
-    canRead && batchesLoaded
-  );
-
-  const hasFilters = Boolean(term || courseFilter || typeFilter || statusFilter);
-
-  // Filtering happens on the server before pagination; any filter change returns to page 1.
-  const filterKey = `${institutionFilter}|${courseFilter}|${typeFilter}|${statusFilter}`;
-  const firstKey = useRef(filterKey);
-  useEffect(() => {
-    if (firstKey.current === filterKey) return;
-    firstKey.current = filterKey;
-    setPage(1);
-  }, [filterKey]);
-
-  useEffect(() => {
-    if (!persistReady.current) return;
-    try {
-      sessionStorage.setItem(
-        STATE_KEY,
-        JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page })
-      );
-    } catch {
-      /* ignore */
-    }
-  }, [institutionPick, coursePick, typeFilter, statusFilter, search, page]);
-
-  // Filters and page are saved so the list is restored when the viewer or the create/edit page returns here.
   const rememberAndGo = (href: string) => {
-    try {
-      sessionStorage.setItem(STATE_KEY, JSON.stringify({ institutionPick, coursePick, typeFilter, statusFilter, search, page }));
-      sessionStorage.setItem(RESTORE_FLAG, "1");
-    } catch {
-      /* ignore */
-    }
+    rememberMaterialsList();
     router.push(href);
   };
-  const rememberAndOpen = (id: string) => rememberAndGo(`/trainer/content/documents/${encodeURIComponent(id)}`);
+  const rememberAndOpen = (id: string) => rememberAndGo(materialHref(id));
 
   const clearFilters = () => {
-    setSearch("");
-    setTerm("");
-    setCoursePick("");
-    setTypeFilter("");
-    setStatusFilter("");
-    setPage(1);
+    query.setFilterValues({ courseId: "", materialType: "", status: "" });
+    query.clearSearch();
   };
 
-  const handleRefresh = () => {
-    list.reload();
-    setCountsTick((n) => n + 1);
-  };
-
-  // Archive = PUT status ARCHIVED: hidden from trainees, history (including trainee progress) kept.
   const confirmArchive = async () => {
     if (!archiveTarget) return;
-    const targetId = String(archiveTarget.id);
+    const targetId = archiveTarget.id;
     setBusy(targetId);
     try {
       await mutate("put", `/materials/${encodeURIComponent(targetId)}`, { status: "ARCHIVED" });
@@ -337,23 +148,18 @@ export default function MaterialsPage() {
     }
   };
 
-  // DELETE /materials/:id removes the row and its stored file for good. The server refuses (409) when trainees have
-  // already completed it; the menu disables Delete in that case, and this reload covers a row that went stale.
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    const targetId = String(deleteTarget.id);
+    const targetId = deleteTarget.id;
     setBusy(targetId);
     try {
       await mutate("delete", `/materials/${encodeURIComponent(targetId)}`);
       toast.success("Material deleted.");
       setDeleteTarget(null);
-      // The write event reloads the list and KPIs (this page subscribes to "/materials"); the explicit refresh keeps
-      // them in step even if that write was served from a cached path.
-      handleRefresh();
     } catch (cause) {
       toast.error(parseApiError(cause, "Unable to delete this material.").message);
       setDeleteTarget(null);
-      handleRefresh();
+      query.reload();
     } finally {
       setBusy("");
     }
@@ -377,7 +183,7 @@ export default function MaterialsPage() {
             <Button
               onClick={() =>
                 rememberAndGo(
-                  `/trainer/content/documents/create${institutionFilter ? `?institutionId=${encodeURIComponent(institutionFilter)}` : ""}`
+                  `${MATERIALS_PATH}/create${institutionFilter ? `?institutionId=${encodeURIComponent(institutionFilter)}` : ""}`
                 )
               }
               className="h-[34px] shrink-0 rounded-[6px] px-3.5 text-[13px] font-medium"
@@ -391,49 +197,26 @@ export default function MaterialsPage() {
         }
       />
 
-      {!countsFailed && (countsLoading || counts) && (
+      {(counts || !query.error) && (
         <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 lg:grid-cols-3 [&>:last-child:nth-child(odd)]:min-[480px]:max-lg:col-span-2">
-          <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">Total materials</p>
-              {countsLoading && !counts ? (
-                <Skeleton className="mt-1 h-[30px] w-14" />
-              ) : (
-                <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
-                  {counts?.total ?? 0}
-                </p>
-              )}
+          {SUMMARY_TILES.map(({ key, label, icon: Icon, tone }) => (
+            <div
+              key={key}
+              className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4"
+            >
+              <div className="min-w-0">
+                <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">{label}</p>
+                {counts ? (
+                  <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
+                    {counts[key] ?? 0}
+                  </p>
+                ) : (
+                  <Skeleton className="mt-1 h-[30px] w-14" />
+                )}
+              </div>
+              <Icon className={`h-5 w-5 shrink-0 ${tone} stroke-[1.75]`} aria-hidden="true" />
             </div>
-            <FolderOpen className="h-5 w-5 shrink-0 text-[#DE896A] stroke-[1.75]" aria-hidden="true" />
-          </div>
-
-          <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">Active resources</p>
-              {countsLoading && !counts ? (
-                <Skeleton className="mt-1 h-[30px] w-14" />
-              ) : (
-                <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
-                  {counts?.active ?? 0}
-                </p>
-              )}
-            </div>
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 stroke-[1.75]" aria-hidden="true" />
-          </div>
-
-          <div className="flex min-h-[78px] items-center justify-between gap-4 rounded-[8px] border border-[#E5E7EB] bg-white p-4">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium leading-[16px] text-[#64748B]">Archived materials</p>
-              {countsLoading && !counts ? (
-                <Skeleton className="mt-1 h-[30px] w-14" />
-              ) : (
-                <p className="mt-1 text-[26px] font-semibold leading-[30px] text-[#102747] tabular-nums">
-                  {counts?.archived ?? 0}
-                </p>
-              )}
-            </div>
-            <Archive className="h-5 w-5 shrink-0 text-[#64748B] stroke-[1.75]" aria-hidden="true" />
-          </div>
+          ))}
         </div>
       )}
 
@@ -445,8 +228,8 @@ export default function MaterialsPage() {
             type="search"
             placeholder="Search materials..."
             className="h-11 text-[13px]"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={query.searchInput}
+            onChange={(e) => query.setSearchInput(e.target.value)}
           />
         </div>
 
@@ -460,12 +243,12 @@ export default function MaterialsPage() {
                   variant="outline"
                   size="icon"
                   className="h-11 w-11 shrink-0"
-                  onClick={handleRefresh}
-                  disabled={list.loading}
+                  onClick={() => query.reload()}
+                  disabled={query.loading}
                   aria-label="Refresh materials"
                 >
                   <RefreshCw
-                    className={`h-4 w-4 ${list.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
+                    className={`h-4 w-4 ${query.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
                     aria-hidden="true"
                   />
                 </Button>
@@ -481,8 +264,8 @@ export default function MaterialsPage() {
                 aria-label="Institution filter"
                 value={institutionFilter}
                 onValueChange={(val) => {
-                  setInstitutionPick(val);
-                  setCoursePick("");
+                  query.setFilterValues({ institutionId: val, courseId: "" });
+                  query.reload();
                 }}
                 placeholder="All institutions"
                 options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
@@ -496,7 +279,7 @@ export default function MaterialsPage() {
                 className="h-11 text-[13px]"
                 aria-label="Course filter"
                 value={courseFilter}
-                onValueChange={setCoursePick}
+                onValueChange={(val) => query.setFilter("courseId", val)}
                 placeholder="All courses"
                 options={[{ value: "", label: "All courses" }, ...courseOptions.map((c) => ({ value: c.id, label: c.name }))]}
               />
@@ -508,7 +291,7 @@ export default function MaterialsPage() {
               className="h-11 text-[13px]"
               aria-label="Material type filter"
               value={typeFilter}
-              onValueChange={setTypeFilter}
+              onValueChange={(val) => query.setFilter("materialType", val)}
               placeholder="All types"
               options={TYPE_OPTIONS}
             />
@@ -519,7 +302,7 @@ export default function MaterialsPage() {
               className="h-11 text-[13px]"
               aria-label="Material status filter"
               value={statusFilter}
-              onValueChange={setStatusFilter}
+              onValueChange={(val) => query.setFilter("status", val)}
               placeholder="All statuses"
               options={STATUS_OPTIONS}
             />
@@ -530,9 +313,8 @@ export default function MaterialsPage() {
       <DataTable
         caption="Learning Materials"
         onRowClick={(row, event) => {
-          const id = String(row.id);
-          if (event && (event.ctrlKey || event.metaKey)) navigateRow(router, `/trainer/content/documents/${encodeURIComponent(id)}`, event);
-          else rememberAndOpen(id);
+          if (event && (event.ctrlKey || event.metaKey)) navigateRow(router, materialHref(row.id), event);
+          else rememberAndOpen(row.id);
         }}
         rowHeight={50}
         actionsWidth={132}
@@ -545,7 +327,7 @@ export default function MaterialsPage() {
             minWidth: 220,
             flex: 2,
             cell: (row) => {
-              const title = String(row.title ?? "");
+              const title = row.title ?? "";
               const type = String(row.type ?? "").toUpperCase();
               const meta = materialMeta(row);
               return (
@@ -557,10 +339,10 @@ export default function MaterialsPage() {
                   )}
                   <div className="min-w-0 flex-1">
                     <Link
-                      href={`/trainer/content/documents/${encodeURIComponent(String(row.id))}`}
+                      href={materialHref(row.id)}
                       onClick={(event) => {
                         event.preventDefault();
-                        rememberAndOpen(String(row.id));
+                        rememberAndOpen(row.id);
                       }}
                       title={title}
                       className="block truncate text-[13px] font-medium leading-[18px] text-[#102747] transition-colors hover:text-[#8C4438] no-underline hover:no-underline focus:no-underline focus-visible:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]"
@@ -584,7 +366,7 @@ export default function MaterialsPage() {
             maxWidth: 100,
             cell: (row) => (
               <span className="truncate text-[13px] font-normal leading-[18px] text-[#475569]">
-                {row.type ? humanize(String(row.type)) : "—"}
+                {row.type ? humanize(row.type) : "—"}
               </span>
             ),
           },
@@ -593,14 +375,11 @@ export default function MaterialsPage() {
             header: "Course",
             minWidth: 130,
             flex: 1.1,
-            cell: (row) => {
-              const name = row.courseName ? String(row.courseName) : "—";
-              return (
-                <span className="block w-full truncate text-[13px] font-normal leading-[18px] text-[#102747]">
-                  {name}
-                </span>
-              );
-            },
+            cell: (row) => (
+              <span className="block w-full truncate text-[13px] font-normal leading-[18px] text-[#102747]">
+                {row.courseName || "—"}
+              </span>
+            ),
           },
           {
             key: "batchName",
@@ -608,9 +387,9 @@ export default function MaterialsPage() {
             minWidth: 120,
             flex: 1,
             cell: (row) => {
-              const isCourseWide = row.batchId == null || row.batchId === "";
-              const label = isCourseWide ? "All batches" : String(row.batchName || "—");
-              const institution = showInstitution && row.institutionName ? String(row.institutionName) : "";
+              const isCourseWide = !row.batchId;
+              const label = isCourseWide ? "All batches" : row.batchName || "—";
+              const institution = showInstitution && row.institutionName ? row.institutionName : "";
               return (
                 <div className="w-full min-w-0 leading-tight" title={institution ? `${label} · ${institution}` : undefined}>
                   <span
@@ -646,11 +425,11 @@ export default function MaterialsPage() {
             },
           },
         ]}
-        rows={list.rows}
-        rowKey={(row) => String(row.id)}
-        loading={list.loading}
-        error={list.error}
-        onRetry={handleRefresh}
+        rows={query.rows}
+        rowKey={(row) => row.id}
+        loading={query.loading}
+        error={query.error}
+        onRetry={() => query.reload()}
         emptyTitle={hasFilters ? "No materials match your filters" : "No materials available"}
         emptyHint={
           hasFilters
@@ -665,23 +444,16 @@ export default function MaterialsPage() {
             </Button>
           ) : undefined
         }
-        page={page}
-        totalPages={list.totalPages}
-        totalRecords={list.totalRecords}
-        onPage={setPage}
-        pageSize={pageSize}
-        onPageSize={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
+        page={query.page}
+        totalPages={query.meta.totalPages}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         actions={(row) => {
-          const isOwnBatchMaterial =
-            Boolean(row.batchId) && String(row.uploadedBy ?? "") === currentUserId;
-          const showEdit = canUpdate && isOwnBatchMaterial;
-          const showArchive = canUpdate && isOwnBatchMaterial && row.status !== "ARCHIVED";
-          const showDelete = canArchive && isOwnBatchMaterial;
-          // Trainees who completed it would lose their progress; the server refuses too (409).
-          const deleteBlocked = Number(row.progressCount ?? 0) > 0;
+          const showEdit = canUpdate && row.canManage;
+          const showArchive = canUpdate && row.canManage && row.status !== "ARCHIVED";
+          const showDelete = canDelete && row.canManage;
           const hasMenu = showEdit || showArchive || showDelete;
 
           return (
@@ -692,9 +464,9 @@ export default function MaterialsPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => rememberAndOpen(String(row.id))}
+                    onClick={() => rememberAndOpen(row.id)}
                     className="h-[30px] rounded-[6px] px-2.5 text-[12px]"
-                    aria-label={`View ${String(row.title)}`}
+                    aria-label={`View ${row.title}`}
                   >
                     <Eye className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                     View
@@ -713,7 +485,7 @@ export default function MaterialsPage() {
                           variant="ghost"
                           size="icon"
                           className="h-[30px] w-[30px] shrink-0 rounded-[6px] text-[#64748B]"
-                          aria-label={`More actions for ${String(row.title)}`}
+                          aria-label={`More actions for ${row.title}`}
                         >
                           <Ellipsis className="h-4 w-4" aria-hidden="true" />
                         </Button>
@@ -723,26 +495,21 @@ export default function MaterialsPage() {
                   </Tooltip>
                   <DropdownMenuContent align="end">
                     {showEdit && (
-                      <DropdownMenuItem
-                        onClick={() =>
-                          rememberAndGo(`/trainer/content/documents/${encodeURIComponent(String(row.id))}/edit`)
-                        }
-                      >
+                      <DropdownMenuItem onClick={() => rememberAndGo(`${materialHref(row.id)}/edit`)}>
                         <Pencil className="mr-2 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
                         Edit
                       </DropdownMenuItem>
                     )}
                     {showArchive && (
-                      <DropdownMenuItem disabled={busy === String(row.id)} onClick={() => setArchiveTarget(row)}>
+                      <DropdownMenuItem disabled={busy === row.id} onClick={() => setArchiveTarget(row)}>
                         <Archive className="mr-2 h-3.5 w-3.5 text-[#64748B]" aria-hidden="true" />
                         Archive
                       </DropdownMenuItem>
                     )}
                     {showDelete &&
-                      (deleteBlocked ? (
+                      (row.inUse ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            {/* A disabled item takes no pointer events, so the span carries the hover for the tooltip. */}
                             <span tabIndex={0} className="block cursor-not-allowed rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DE896A]">
                               <DropdownMenuItem disabled className="text-red-600">
                                 <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
@@ -754,7 +521,7 @@ export default function MaterialsPage() {
                         </Tooltip>
                       ) : (
                         <DropdownMenuItem
-                          disabled={busy === String(row.id)}
+                          disabled={busy === row.id}
                           onClick={() => setDeleteTarget(row)}
                           className="text-red-600 focus:bg-red-50 focus:text-red-600"
                         >
@@ -764,8 +531,7 @@ export default function MaterialsPage() {
                       ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
-              ) : !isOwnBatchMaterial ? (
-                // No actions on shared / someone else's material: say why instead of leaving an unexplained gap.
+              ) : !row.canManage ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span
@@ -795,9 +561,9 @@ export default function MaterialsPage() {
           if (!next) setArchiveTarget(null);
         }}
         title="Archive material?"
-        description={`Archive "${String(archiveTarget?.title ?? "")}"? Trainees will no longer see it. You can reactivate it later from Edit.`}
+        description={`Archive "${archiveTarget?.title ?? ""}"? Trainees will no longer see it. You can reactivate it later from Edit.`}
         confirmLabel="Archive"
-        busy={Boolean(archiveTarget && busy === String(archiveTarget.id))}
+        busy={Boolean(archiveTarget && busy === archiveTarget.id)}
         onConfirm={confirmArchive}
       />
 
@@ -807,10 +573,10 @@ export default function MaterialsPage() {
           if (!next) setDeleteTarget(null);
         }}
         title="Delete material?"
-        description={`Delete "${String(deleteTarget?.title ?? "")}" permanently? Its file is removed too. This cannot be undone.`}
+        description={`Delete "${deleteTarget?.title ?? ""}" permanently? Its file is removed too. This cannot be undone.`}
         confirmLabel="Delete"
         variant="destructive"
-        busy={Boolean(deleteTarget && busy === String(deleteTarget.id))}
+        busy={Boolean(deleteTarget && busy === deleteTarget.id)}
         onConfirm={confirmDelete}
       />
     </div>

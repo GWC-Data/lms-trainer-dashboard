@@ -1,11 +1,9 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { deduplicatedGet } from "@/services/api/apiClient";
-import { parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import type { Envelope } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { useAppSelector } from "@/store/hooks";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -17,38 +15,16 @@ import { formatValue, type ColumnKind } from "./columns";
 export interface SummaryField { key: string; label: string; kind?: ColumnKind; suffix?: string }
 export interface DetailTab { id: string; label: string; permission?: string; content: ReactNode }
 
-/**
- * Shared detail shell: loads one record (GET {path}/{id}), publishes its name for the breadcrumb, shows a
- * grouped summary and the related-record tabs the user may read. Ids stay in the URL and requests only.
- */
-export default function RecordDetail({ path, id, backHref, backLabel, titleKey, subtitleKeys, fields, tabs, resourceLabel = "record" }: {
-  path: string; id: string; backHref: string; backLabel: string; titleKey: string; subtitleKeys?: string[];
+export default function RecordDetail({ endpoint, id, backHref, backLabel, titleKey, subtitleKeys, fields, tabs, resourceLabel = "record" }: {
+  endpoint: string; id: string; backHref: string; backLabel: string; titleKey: string; subtitleKeys?: string[];
   fields: SummaryField[]; tabs: DetailTab[]; resourceLabel?: string;
 }) {
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
-  const [row, setRow] = useState<Row | null>(null);
-  const [error, setError] = useState("");
-  const [errorStatus, setErrorStatus] = useState<number | null>(null);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setRow(null); setError(""); setErrorStatus(null);
-    deduplicatedGet<Envelope<Row>>(`${path}/${encodeURIComponent(id)}`)
-      .then((env) => { if (!cancelled) setRow(env.data); })
-      .catch((cause) => {
-        if (!cancelled) {
-          const parsed = parseApiError(cause, `Unable to load this ${resourceLabel}.`);
-          setErrorStatus(parsed.status);
-          setError(
-            parsed.status === 400 || parsed.status === 404
-              ? `This ${resourceLabel} was not found, or you are not assigned to it.`
-              : parsed.message
-          );
-        }
-      });
-    return () => { cancelled = true; };
-  }, [path, id, tick, resourceLabel]);
+  const detail = usePageView<Row>(endpoint, { view: "detail", id });
+  const row = detail.data;
+  const errorStatus = detail.errorStatus;
+  const notFound = errorStatus === 400 || errorStatus === 404;
+  const error = detail.error ? (notFound ? `This ${resourceLabel} was not found, or you are not assigned to it.` : detail.error) : "";
 
   usePublishCrumbTitle(id, row ? String(row[titleKey] ?? "") : undefined);
 
@@ -59,8 +35,8 @@ export default function RecordDetail({ path, id, backHref, backLabel, titleKey, 
         {back}
         <div role="alert" className="flex flex-col items-start gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-5">
           <p className="text-[13px] text-destructive">{error}</p>
-          {errorStatus !== 400 && errorStatus !== 404 && (
-            <Button variant="outline" size="sm" onClick={() => setTick((v) => v + 1)}>Try again</Button>
+          {!notFound && (
+            <Button variant="outline" size="sm" onClick={() => detail.reload()}>Try again</Button>
           )}
         </div>
       </div>

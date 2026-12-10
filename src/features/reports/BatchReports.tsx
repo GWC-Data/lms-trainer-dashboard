@@ -1,44 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Award,
-  RefreshCw,
-  SearchX,
-  UserCheck,
-  UserX,
-  Users,
-} from "lucide-react";
-import { toast } from "sonner";
+import { ArrowUpRight, Award, SearchX, UserCheck, UserX, Users } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { formatPercent } from "@/features/detail/columns";
-import { downloadAuthenticatedFile } from "@/features/workspace/api";
-import { apiErrorMessage } from "@/lib/apiErrors";
-import { isBatchCompleted, isBatchLiveOrPast } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
-import type { Row } from "@/features/workspace/resources";
 import {
   certificatesExportPath,
-  getCertificateReport,
-  getProgressReport,
   progressExportPath,
-  type CertificateReport,
   type CertificateReportRow,
-  type ProgressReport,
+  type CertificateReportSummary,
   type ProgressReportRow,
-} from "@/services/api/batchReportsApi";
+  type ProgressReportSummary,
+} from "@/services/pages/reports";
 import {
   AcademicScopeFields,
   DownloadReportButton,
   ReportFilterCard,
-  useAcademicBatchScope,
+  ReportTableToolbar,
+  RetryBatchesNote,
+  useReportDownload,
+  useReportPage,
 } from "./ReportFilterLayout";
 import { ReportKpiStrip } from "./ReportKpiStrip";
 
@@ -63,230 +48,15 @@ const formatBatchStatuses = (batches: Array<{ status: string }>): string => {
   return labels.join(", ");
 };
 
-function useBatchReport<T>(
-  fetcher: (batchId: string, signal: AbortSignal) => Promise<T>,
-  batchId: string,
-  refreshKey: number,
-  failure: string
-) {
-  const [state, setState] = useState<{
-    batchId: string;
-    data: T | null;
-    error: string;
-    loading: boolean;
-  }>({
-    batchId: "",
-    data: null,
-    error: "",
-    loading: false,
+export function ProgressReportPanel() {
+  const report = useReportPage<ProgressReportRow, ProgressReportSummary>("progress", {
+    prefix: "prog.",
+    filterKeys: ["status"],
   });
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    if (!batchId) return;
-    const controller = new AbortController();
-    setState((s) => ({
-      batchId,
-      data: s.batchId === batchId ? s.data : null,
-      error: "",
-      loading: true,
-    }));
-    fetcher(batchId, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({ batchId, data, error: "", loading: false });
-        }
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        setState({
-          batchId,
-          data: null,
-          error: apiErrorMessage(cause, failure),
-          loading: false,
-        });
-      });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchId, tick, refreshKey]);
-
-  const current = batchId && state.batchId === batchId ? state : null;
-  return {
-    data: current?.data ?? null,
-    error: current?.error ?? "",
-    loading: Boolean(batchId) && (current === null || current.loading),
-    reload: () => setTick((n) => n + 1),
-  };
-}
-
-function useDownload(label: string) {
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const run = useCallback(
-    async (path: string, fallbackName: string) => {
-      if (lock.current) return;
-      lock.current = true;
-      setBusy(true);
-      try {
-        await downloadAuthenticatedFile(path, fallbackName);
-        toast.success(`${label} downloaded`);
-      } catch (cause) {
-        toast.error(`The ${label.toLowerCase()} could not be generated`, {
-          description: apiErrorMessage(cause),
-        });
-      } finally {
-        lock.current = false;
-        setBusy(false);
-      }
-    },
-    [label]
-  );
-  return { busy, run };
-}
-
-function TableToolbar({
-  id,
-  placeholder,
-  search,
-  onSearch,
-  disabled,
-  loading,
-  onRefresh,
-  filters,
-  caption,
-}: {
-  id: string;
-  placeholder: string;
-  search: string;
-  onSearch: (value: string) => void;
-  disabled: boolean;
-  loading: boolean;
-  onRefresh: () => void;
-  filters?: React.ReactNode;
-  caption: string;
-}) {
-  return (
-    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 flex-1 sm:max-w-[320px]">
-        <label htmlFor={id} className="sr-only">
-          {placeholder}
-        </label>
-        <Input
-          id={id}
-          type="search"
-          placeholder={placeholder}
-          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-          disabled={disabled}
-          value={search}
-          onChange={(event) => onSearch(event.target.value)}
-        />
-      </div>
-      <div className="flex items-center gap-2">
-        {filters}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
-              onClick={onRefresh}
-              disabled={disabled || loading}
-              aria-label={`Refresh ${caption.toLowerCase()}`}
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${
-                  loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]"
-                }`}
-                aria-hidden="true"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh {caption.toLowerCase()}</TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
-  );
-}
-
-function usePaging(total: number, resetKey: string) {
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  useEffect(() => setPage(1), [resetKey, size]);
-  const totalPages = Math.max(1, Math.ceil(total / size));
-  const safePage = Math.min(page, totalPages);
-  return {
-    page: safePage,
-    size,
-    totalPages,
-    setPage,
-    setSize,
-    from: (safePage - 1) * size,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Progress
-// ---------------------------------------------------------------------------
-
-export function ProgressReportPanel({
-  batches,
-  batchesLoaded,
-  batchesError = "",
-  onRetryBatches,
-  refreshKey,
-}: {
-  batches: Row[];
-  batchesLoaded: boolean;
-  batchesError?: string;
-  onRetryBatches?: () => void;
-  refreshKey: number;
-}) {
-  const [institutionId, setInstitutionId] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-
-  const filterProgressBatches = useCallback(
-    (b: { status: string }) => isBatchLiveOrPast(b),
-    []
-  );
-
-  const scope = useAcademicBatchScope({
-    batches,
-    filterBatch: filterProgressBatches,
-    institutionId,
-    courseId,
-    batchId,
-  });
-
-  const { allBatches, eligible, institutions, institutionEff, courses, courseEff, scopedBatches, batchEff } =
-    scope;
-
-  const report = useBatchReport<ProgressReport>(
-    getProgressReport,
-    batchEff,
-    refreshKey,
-    "The progress report could not be loaded."
-  );
-  const download = useDownload("Progress report");
-
-  const needle = search.trim().toLowerCase();
-  const filtered = useMemo(
-    () =>
-      (report.data?.rows ?? []).filter(
-        (r) =>
-          (!status || r.status.toUpperCase() === status) &&
-          (!needle ||
-            r.name.toLowerCase().includes(needle) ||
-            r.registrationNumber.toLowerCase().includes(needle))
-      ),
-    [report.data, status, needle]
-  );
-  const paging = usePaging(filtered.length, `${batchEff}|${needle}|${status}`);
-  const pageRows = filtered.slice(paging.from, paging.from + paging.size);
-  const hasFilters = Boolean(needle || status);
+  const { query, summary: data, batchEff, allBatches, eligible, batchesLoaded, batchesError } = report;
+  const loading = Boolean(batchEff) && report.loading;
+  const download = useReportDownload("Progress report");
+  const hasFilters = report.hasFilters;
 
   const columns: Column<ProgressReportRow>[] = [
     {
@@ -389,6 +159,7 @@ export function ProgressReportPanel({
       };
 
   const noEligibleBatches = batchesLoaded && allBatches.length > 0 && eligible.length === 0;
+  const tableError = batchEff ? report.error : "";
 
   return (
     <div className="space-y-3.5">
@@ -396,44 +167,14 @@ export function ProgressReportPanel({
         ariaLabel="Progress report selection"
         hint="Progress and attendance metrics reflect the selected active, ended, or completed batch."
         tooltip="Search and trainee status narrow the on-screen table only. The Excel download includes the complete batch roster."
-        actionNote={
-          batchesError && onRetryBatches ? (
-            <button
-              type="button"
-              className="font-medium text-[#8C4438] underline"
-              onClick={onRetryBatches}
-            >
-              Retry loading batches
-            </button>
-          ) : undefined
-        }
+        actionNote={<RetryBatchesNote report={report} />}
       >
         <div className="flex flex-1 flex-wrap items-end gap-3">
           <AcademicScopeFields
+            report={report}
             idPrefix="prog"
-            batchesLoaded={batchesLoaded}
-            emptyInstitutionPlaceholder={
-              noEligibleBatches ? "No eligible batches" : "No batches assigned"
-            }
-            emptyBatchPlaceholder={
-              noEligibleBatches ? "No eligible batches" : "No eligible batches"
-            }
-            institutionValue={institutionEff}
-            institutions={institutions}
-            onInstitutionChange={(val) => {
-              setInstitutionId(val);
-              setCourseId("");
-              setBatchId("");
-            }}
-            courseValue={courseEff}
-            courses={courses}
-            onCourseChange={(val) => {
-              setCourseId(val);
-              setBatchId("");
-            }}
-            batchValue={batchEff}
-            batches={scopedBatches}
-            onBatchChange={setBatchId}
+            emptyInstitutionPlaceholder={noEligibleBatches ? "No eligible batches" : "No batches assigned"}
+            emptyBatchPlaceholder="No eligible batches"
           />
 
           <DownloadReportButton
@@ -445,19 +186,19 @@ export function ProgressReportPanel({
       </ReportFilterCard>
 
       <ReportKpiStrip
-        loading={Boolean(batchEff) && report.loading && !report.data}
+        loading={loading && !data}
         items={
-          batchEff && (report.data || report.loading)
+          batchEff && (data || loading)
             ? [
                 {
                   label: "Total trainees",
-                  value: report.data?.summary.totalTrainees ?? 0,
+                  value: data?.totalTrainees ?? 0,
                   icon: Users,
                   iconClass: "text-[#DE896A]",
                 },
                 {
                   label: "Average attendance",
-                  value: formatPercent(report.data?.summary.averageAttendancePct) || "—",
+                  value: formatPercent(data?.averageAttendancePct) || "—",
                   icon: UserCheck,
                   iconClass: "text-[#10B981]",
                 },
@@ -469,22 +210,22 @@ export function ProgressReportPanel({
       <DataTable<ProgressReportRow>
         caption="Trainee progress"
         columns={columns}
-        rows={batchEff ? pageRows : []}
-        rowKey={(r) => r.traineeId}
+        rows={batchEff ? report.rows : []}
+        rowKey={(r) => r.id}
         rowHeight={46}
         actionsWidth={124}
         actionsHeaderClass="[&_.ag-header-cell-label]:justify-end"
         containerClassName={gridContainerClass}
         footerClassName="min-h-[44px] px-3 py-2"
         toolbar={
-          <TableToolbar
+          <ReportTableToolbar
             id="prog-search"
             placeholder="Search name or registration no."
-            search={search}
-            onSearch={setSearch}
+            search={query.searchInput}
+            onSearch={query.setSearchInput}
             disabled={!batchEff}
-            loading={report.loading}
-            onRefresh={report.reload}
+            loading={loading}
+            onRefresh={report.retry}
             caption="progress report"
             filters={
               <div className="w-[136px]">
@@ -492,8 +233,8 @@ export function ProgressReportPanel({
                   className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
                   aria-label="Status filter"
                   disabled={!batchEff}
-                  value={status}
-                  onValueChange={setStatus}
+                  value={report.status}
+                  onValueChange={report.setStatus}
                   placeholder="All statuses"
                   options={TRAINEE_STATUS_OPTIONS}
                 />
@@ -501,36 +242,29 @@ export function ProgressReportPanel({
             }
           />
         }
-        loading={report.loading && !report.data}
-        error={batchEff ? report.error : ""}
-        onRetry={report.reload}
+        loading={loading && !data}
+        error={tableError}
+        onRetry={report.retry}
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={hasFilters && batchEff ? SearchX : Users}
         emptyAction={
-          batchesError && onRetryBatches ? (
-            <Button variant="outline" size="sm" onClick={onRetryBatches}>
+          batchesError ? (
+            <Button variant="outline" size="sm" onClick={report.retry}>
               Try again
             </Button>
           ) : hasFilters && batchEff ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSearch("");
-                setStatus("");
-              }}
-            >
+            <Button variant="outline" size="sm" onClick={report.clearFilters}>
               Clear filters
             </Button>
           ) : undefined
         }
-        page={paging.page}
-        totalPages={paging.totalPages}
-        totalRecords={filtered.length}
-        onPage={paging.setPage}
-        pageSize={paging.size}
-        onPageSize={paging.setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         actions={(r) => (
           <Button
             asChild
@@ -549,62 +283,12 @@ export function ProgressReportPanel({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Certificates
-// ---------------------------------------------------------------------------
-
-export function CertificatesReportPanel({
-  batches,
-  batchesLoaded,
-  batchesError = "",
-  onRetryBatches,
-  refreshKey,
-}: {
-  batches: Row[];
-  batchesLoaded: boolean;
-  batchesError?: string;
-  onRetryBatches?: () => void;
-  refreshKey: number;
-}) {
-  const [institutionId, setInstitutionId] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [search, setSearch] = useState("");
-
-  const filterCompleted = useCallback((b: { status: string }) => isBatchCompleted(b), []);
-
-  const scope = useAcademicBatchScope({
-    batches,
-    filterBatch: filterCompleted,
-    institutionId,
-    courseId,
-    batchId,
-  });
-
-  const { allBatches, eligible, institutions, institutionEff, courses, courseEff, scopedBatches, batchEff } =
-    scope;
-
-  const report = useBatchReport<CertificateReport>(
-    getCertificateReport,
-    batchEff,
-    refreshKey,
-    "The certificate report could not be loaded."
-  );
-  const download = useDownload("Certificate report");
-
-  const needle = search.trim().toLowerCase();
-  const filtered = useMemo(
-    () =>
-      (report.data?.rows ?? []).filter(
-        (r) =>
-          !needle ||
-          r.name.toLowerCase().includes(needle) ||
-          r.registrationNumber.toLowerCase().includes(needle)
-      ),
-    [report.data, needle]
-  );
-  const paging = usePaging(filtered.length, `${batchEff}|${needle}`);
-  const pageRows = filtered.slice(paging.from, paging.from + paging.size);
+export function CertificatesReportPanel() {
+  const report = useReportPage<CertificateReportRow, CertificateReportSummary>("certificates", { prefix: "cert." });
+  const { query, summary: data, batchEff, allBatches, eligible, batchesLoaded, batchesError } = report;
+  const loading = Boolean(batchEff) && report.loading;
+  const download = useReportDownload("Certificate report");
+  const needle = query.search;
 
   const columns: Column<CertificateReportRow>[] = [
     {
@@ -689,43 +373,15 @@ export function CertificatesReportPanel({
         ariaLabel="Certificate report selection"
         hint="Includes every applicable trainee for the selected completed batch."
         tooltip="The Excel export includes every trainee of the selected completed batch, regardless of table search."
-        actionNote={
-          batchesError && onRetryBatches ? (
-            <button
-              type="button"
-              className="font-medium text-[#8C4438] underline"
-              onClick={onRetryBatches}
-            >
-              Retry loading batches
-            </button>
-          ) : undefined
-        }
+        actionNote={<RetryBatchesNote report={report} />}
       >
         <div className="flex flex-1 flex-wrap items-end gap-3">
           <AcademicScopeFields
+            report={report}
             idPrefix="cert"
             batchLabel="Completed batch"
-            batchesLoaded={batchesLoaded}
-            emptyInstitutionPlaceholder={
-              noCompleted ? "No completed batches" : "No batches assigned"
-            }
+            emptyInstitutionPlaceholder={noCompleted ? "No completed batches" : "No batches assigned"}
             emptyBatchPlaceholder="No completed batches"
-            institutionValue={institutionEff}
-            institutions={institutions}
-            onInstitutionChange={(val) => {
-              setInstitutionId(val);
-              setCourseId("");
-              setBatchId("");
-            }}
-            courseValue={courseEff}
-            courses={courses}
-            onCourseChange={(val) => {
-              setCourseId(val);
-              setBatchId("");
-            }}
-            batchValue={batchEff}
-            batches={scopedBatches}
-            onBatchChange={setBatchId}
           />
 
           <DownloadReportButton
@@ -737,25 +393,25 @@ export function CertificatesReportPanel({
       </ReportFilterCard>
 
       <ReportKpiStrip
-        loading={Boolean(batchEff) && report.loading && !report.data}
+        loading={loading && !data}
         items={
-          batchEff && (report.data || report.loading)
+          batchEff && (data || loading)
             ? [
                 {
                   label: "Total trainees",
-                  value: report.data?.summary.totalTrainees ?? 0,
+                  value: data?.totalTrainees ?? 0,
                   icon: Users,
                   iconClass: "text-[#DE896A]",
                 },
                 {
                   label: "Certificates issued",
-                  value: report.data?.summary.issued ?? 0,
+                  value: data?.issued ?? 0,
                   icon: Award,
                   iconClass: "text-[#10B981]",
                 },
                 {
                   label: "Not issued",
-                  value: report.data?.summary.notIssued ?? 0,
+                  value: data?.notIssued ?? 0,
                   icon: UserX,
                   iconClass: "text-[#F59E0B]",
                 },
@@ -767,46 +423,46 @@ export function CertificatesReportPanel({
       <DataTable<CertificateReportRow>
         caption="Certificate status"
         columns={columns}
-        rows={batchEff ? pageRows : []}
-        rowKey={(r) => r.registrationNumber}
+        rows={batchEff ? report.rows : []}
+        rowKey={(r) => r.id}
         rowHeight={46}
         containerClassName={gridContainerClass}
         footerClassName="min-h-[44px] px-3 py-2"
         toolbar={
-          <TableToolbar
+          <ReportTableToolbar
             id="cert-search"
             placeholder="Search name or registration no."
-            search={search}
-            onSearch={setSearch}
+            search={query.searchInput}
+            onSearch={query.setSearchInput}
             disabled={!batchEff}
-            loading={report.loading}
-            onRefresh={report.reload}
+            loading={loading}
+            onRefresh={report.retry}
             caption="certificate report"
           />
         }
-        loading={report.loading && !report.data}
+        loading={loading && !data}
         error={batchEff ? report.error : ""}
-        onRetry={report.reload}
+        onRetry={report.retry}
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={needle && batchEff ? SearchX : Award}
         emptyAction={
-          batchesError && onRetryBatches ? (
-            <Button variant="outline" size="sm" onClick={onRetryBatches}>
+          batchesError ? (
+            <Button variant="outline" size="sm" onClick={report.retry}>
               Try again
             </Button>
           ) : needle && batchEff ? (
-            <Button variant="outline" size="sm" onClick={() => setSearch("")}>
+            <Button variant="outline" size="sm" onClick={query.clearSearch}>
               Clear search
             </Button>
           ) : undefined
         }
-        page={paging.page}
-        totalPages={paging.totalPages}
-        totalRecords={filtered.length}
-        onPage={paging.setPage}
-        pageSize={paging.size}
-        onPageSize={paging.setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
       />
     </div>
   );

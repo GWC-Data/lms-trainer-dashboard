@@ -12,20 +12,14 @@ import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { TimeInput } from "@/components/ui/time-input";
 import { BatchPicker } from "./BatchPicker";
 import { MarkdownEditor } from "./MarkdownEditor";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { usePageView } from "@/hooks/usePageQuery";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { cn } from "@/lib/utils";
 import { isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
-import { emitDataChanged } from "@/lib/dataEvents";
 import { APP_TIME_ZONE, dateOnly } from "@/lib/dateOnly";
 import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
-import {
-  createProjectAssignment,
-  updateProjectAssignment,
-  type ProjectAssignment,
-  type ProjectAssignmentDetail,
-} from "@/services/api/projectsApi";
+import { createProjectAssignment, updateProjectAssignment } from "@/services/api/projectsApi";
+import { PROJECTS_PAGE, type ProjectAssignmentDetail, type ProjectBatchOption } from "@/services/pages/projects";
 
 const TITLE_MAX = 200;
 const TITLE_COUNTER_FROM = 150;
@@ -36,7 +30,6 @@ const MAX_MARKS_LIMIT = 99999.99;
 const timeInZone = new Intl.DateTimeFormat("en-GB", { timeZone: APP_TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false });
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: APP_TIME_ZONE });
 
-/** The deadline as Asia/Kolkata wall-clock parts, which is how the API reads and writes it. */
 const splitDeadline = (iso: string): { date: string; time: string } => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { date: "", time: "" };
@@ -53,11 +46,15 @@ const formatBatchDate = (value: unknown): string => {
 };
 
 const STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", PLANNED: "Planned", ENDED: "Ended", COMPLETED: "Completed", CANCELLED: "Cancelled" };
-/** Only batches that are running or upcoming can receive a NEW project (same rule as the server). */
-const isEligible = isBatchEligibleForNewContent;
-const batchStart = (row: Row) => row.startDate ?? row.start_date;
-const batchEnd = (row: Row) => row.endDate ?? row.end_date;
-const batchName = (row: Row) => String(row.name ?? row.batchName ?? "Batch");
+const BATCHES_VIEW = { view: "batches" };
+const NO_BATCHES: ProjectBatchOption[] = [];
+const batchName = (row: ProjectBatchOption) => row.name || "Batch";
+const toOption = (b: ProjectBatchOption) => ({
+  value: b.id,
+  label: batchName(b),
+  trainees: Number(b.enrolledCount) || 0,
+  status: STATUS_LABEL[resolveBatchStatus(b)] ?? undefined,
+});
 
 function SectionTitle({ icon: Icon, children }: { icon: typeof FileText; children: React.ReactNode }) {
   return (
@@ -68,7 +65,6 @@ function SectionTitle({ icon: Icon, children }: { icon: typeof FileText; childre
   );
 }
 
-/** Label (13px, semibold unless `plain`) + control + hint / error, wired with aria-describedby. */
 function Block({
   id,
   label,
@@ -112,25 +108,19 @@ function Block({
 
 const inputClass = "h-[38px] rounded-[6px] text-[13px] placeholder:text-[#9CA3AF]";
 
-/**
- * Assign a project (or edit one). Left: name and plain-text use case. Right: Institution -> Course -> Batches and the
- * Asia/Kolkata deadline. Only ACTIVE / upcoming batches can be added (the server enforces it too); on edit, batches already
- * on the assignment that have since ended stay visible as chips. Validation messages appear as fields are touched.
- */
 export function AssignmentFormDialog({
   open,
   onOpenChange,
   assignment,
-  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  assignment?: ProjectAssignment | ProjectAssignmentDetail | null;
-  onSaved: (saved: ProjectAssignmentDetail) => void;
+  assignment?: ProjectAssignmentDetail | null;
 }) {
   const editing = Boolean(assignment);
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [batchesState, setBatchesState] = useState<"loading" | "error" | "ready">("loading");
+  const batchesView = usePageView<ProjectBatchOption[]>(PROJECTS_PAGE, BATCHES_VIEW, open);
+  const batches = batchesView.data ?? NO_BATCHES;
+  const batchesState: "loading" | "error" | "ready" = batchesView.data ? "ready" : batchesView.error ? "error" : "loading";
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [date, setDate] = useState("");
@@ -149,7 +139,6 @@ export function AssignmentFormDialog({
   const touch = (key: string) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
   const snapshot = (parts: unknown[]) => JSON.stringify(parts);
 
-  // Reset from the record each time the dialog opens.
   useEffect(() => {
     if (!open) return;
     const split = assignment ? splitDeadline(assignment.deadline) : { date: "", time: "" };
@@ -161,7 +150,6 @@ export function AssignmentFormDialog({
     setCourseId(assignment?.courseId ?? "");
     setInstitutionId("");
     setBatchIds(ids);
-    // Maximum marks are required: a new project starts at 100; an old ungraded project must be given a value.
     const marks = assignment ? (assignment.maxMarks != null ? String(assignment.maxMarks) : "") : "100";
     setMaxMarks(marks);
     setTouched({});
@@ -171,30 +159,11 @@ export function AssignmentFormDialog({
     initial.current = snapshot([assignment?.title ?? "", assignment?.description ?? "", split.date, split.time, assignment?.courseId ?? "", [...ids].sort(), marks]);
   }, [open, assignment]);
 
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    setBatchesState("loading");
-    listAll("/batches")
-      .then((list) => {
-        if (cancelled) return;
-        setBatches(list);
-        setBatchesState("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setBatchesState("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open]);
+  const byId = useMemo(() => new Map(batches.map((b) => [b.id, b])), [batches]);
 
-  const byId = useMemo(() => new Map(batches.map((b) => [String(b.id), b])), [batches]);
-
-  // Institutions / courses come from the trainer's own batches (any status, so an empty course can explain itself).
   const institutions = useMemo(
     () =>
-      Array.from(new Map(batches.map((b) => [String(b.institutionId ?? ""), String(b.institutionName ?? "Institution")])))
+      Array.from(new Map(batches.map((b) => [b.institutionId ?? "", b.institutionName || "Institution"])))
         .map(([value, label]) => ({ value, label }))
         .filter((i) => i.value)
         .sort((x, y) => x.label.localeCompare(y.label)),
@@ -202,28 +171,25 @@ export function AssignmentFormDialog({
   );
   const courses = useMemo(
     () =>
-      Array.from(new Map(batches.filter((b) => String(b.institutionId) === institutionId).map((b) => [String(b.courseId ?? ""), String(b.courseName ?? "Course")])))
+      Array.from(new Map(batches.filter((b) => b.institutionId === institutionId).map((b) => [b.courseId ?? "", b.courseName || "Course"])))
         .map(([value, label]) => ({ value, label }))
         .filter((c) => c.value)
         .sort((x, y) => x.label.localeCompare(y.label)),
     [batches, institutionId]
   );
 
-  // Editing a project whose batches span two or more institutions: no single institution is forced, every batch is
-  // shown under its own institution. (Creating always stays institution -> course -> batches.)
   const multiEdit = useMemo(() => {
     if (!editing || !assignment) return false;
     const ids = new Set(assignment.batches.map((b) => String(b.institutionId ?? byId.get(b.id)?.institutionId ?? "")).filter(Boolean));
     return ids.size > 1;
   }, [editing, assignment, byId]);
 
-  // Editing: the institution follows the assignment's batches. Creating: a lone institution / course is picked for the trainer.
   useEffect(() => {
     if (!open || batchesState !== "ready") return;
     if (multiEdit) return;
     if (editing && !institutionId) {
       const first = batchIds.map((id) => byId.get(id)).find(Boolean);
-      if (first) setInstitutionId(String(first.institutionId ?? ""));
+      if (first) setInstitutionId(first.institutionId ?? "");
       return;
     }
     if (!editing && !institutionId && institutions.length === 1) setInstitutionId(institutions[0].value);
@@ -236,38 +202,25 @@ export function AssignmentFormDialog({
   const eligibleBatches = useMemo(
     () =>
       batches.filter(
-        (b) => (multiEdit || String(b.institutionId) === institutionId) && String(b.courseId) === courseId && isEligible(b)
+        (b) => (multiEdit || b.institutionId === institutionId) && b.courseId === courseId && isBatchEligibleForNewContent(b)
       ),
     [batches, institutionId, courseId, multiEdit]
   );
-  const toOption = (b: Row) => ({
-    value: String(b.id),
-    label: batchName(b),
-    trainees: Number(b.enrolledCount) || 0,
-    status: STATUS_LABEL[resolveBatchStatus(b)] ?? undefined,
-  });
-  const batchOptions = useMemo(
-    () => eligibleBatches.map(toOption).sort((x, y) => x.label.localeCompare(y.label)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligibleBatches]
-  );
-  // Multi-institution edit: the eligible batches of the course grouped under their institution.
+  const batchOptions = useMemo(() => eligibleBatches.map(toOption).sort((x, y) => x.label.localeCompare(y.label)), [eligibleBatches]);
   const batchGroups = useMemo(() => {
     if (!multiEdit) return [];
     const groups = new Map<string, { name: string; options: ReturnType<typeof toOption>[] }>();
     for (const b of eligibleBatches) {
-      const key = String(b.institutionId ?? "");
-      const group = groups.get(key) ?? { name: String(b.institutionName ?? "Institution"), options: [] };
+      const key = b.institutionId ?? "";
+      const group = groups.get(key) ?? { name: b.institutionName || "Institution", options: [] };
       group.options.push(toOption(b));
       groups.set(key, group);
     }
     return Array.from(groups, ([key, g]) => ({ key, name: g.name, options: g.options.sort((x, y) => x.label.localeCompare(y.label)) })).sort((x, y) =>
       x.name.localeCompare(y.name)
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multiEdit, eligibleBatches]);
-  const eligibleIds = useMemo(() => new Set(eligibleBatches.map((b) => String(b.id))), [eligibleBatches]);
-  // On edit, batches already on the assignment that are no longer eligible stay as chips (the server decides if they can go).
+  const eligibleIds = useMemo(() => new Set(eligibleBatches.map((b) => b.id)), [eligibleBatches]);
   const lockedBatches = useMemo(
     () =>
       editing
@@ -279,7 +232,7 @@ export function AssignmentFormDialog({
               return {
                 id,
                 name: row ? batchName(row) : fromAssignment?.name ?? "Batch",
-                institutionName: String(row?.institutionName ?? fromAssignment?.institutionName ?? ""),
+                institutionName: row?.institutionName ?? fromAssignment?.institutionName ?? "",
                 status: row ? STATUS_LABEL[resolveBatchStatus(row)] ?? "Ended" : "Ended",
               };
             })
@@ -293,12 +246,12 @@ export function AssignmentFormDialog({
     if (Number.isNaN(deadlineMs)) return [] as string[];
     return batchIds
       .map((id) => byId.get(id))
-      .filter((b): b is Row => Boolean(b))
+      .filter((b): b is ProjectBatchOption => Boolean(b))
       .filter((b) => {
-        const end = dateOnly(batchEnd(b));
+        const end = dateOnly(b.endDate);
         return end && date > end;
       })
-      .map((b) => `Deadline is after ${batchName(b)}'s end date (${formatBatchDate(batchEnd(b))}).`);
+      .map((b) => `Deadline is after ${batchName(b)}'s end date (${formatBatchDate(b.endDate)}).`);
   }, [deadlineMs, batchIds, byId, date]);
   const trainees = batchIds.reduce((sum, id) => sum + (Number(byId.get(id)?.enrolledCount) || 0), 0);
 
@@ -323,7 +276,6 @@ export function AssignmentFormDialog({
   const valid = Object.keys(clientErrors).length === 0 && batchesState === "ready";
   const dirty = snapshot([title, description, date, time, courseId, [...batchIds].sort(), maxMarks]) !== initial.current;
 
-  // A server-side deadline error was raised for the date and time it was sent with; clear it once either changes.
   useEffect(() => {
     setServerErrors((prev) => {
       if (!prev.deadline && !prev.date && !prev.time) return prev;
@@ -361,10 +313,9 @@ export function AssignmentFormDialog({
       maxMarks: marksValue,
     };
     try {
-      const saved = assignment ? await updateProjectAssignment(assignment.id, input) : await createProjectAssignment(input);
-      emitDataChanged("/project-assignments");
+      if (assignment) await updateProjectAssignment(assignment.id, input);
+      else await createProjectAssignment(input);
       toast.success(assignment ? "Project updated." : "Project assigned.");
-      onSaved(saved);
       onOpenChange(false);
     } catch (cause) {
       const parsed = parseApiError(cause);
@@ -376,12 +327,11 @@ export function AssignmentFormDialog({
   };
 
   const today = dateOnly(new Date());
-  // The deadline can only fall inside the chosen batches' dates.
   const batchWindow = intersectBatchWindows(
-    batchIds
-      .map((id) => byId.get(id))
-      .filter((b): b is Row => Boolean(b))
-      .map((b) => ({ start: dateOnly(batchStart(b)), end: dateOnly(batchEnd(b)) }))
+    batchIds.flatMap((id) => {
+      const b = byId.get(id);
+      return b ? [{ start: dateOnly(b.startDate), end: dateOnly(b.endDate) }] : [];
+    })
   );
   const minDate = latestDate(today, batchWindow.start) ?? today;
   const maxDate = batchWindow.end || undefined;

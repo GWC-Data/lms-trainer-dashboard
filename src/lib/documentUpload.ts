@@ -1,7 +1,6 @@
 import { File as FileIcon, FileText, Image as ImageIcon, Presentation } from "lucide-react";
 import { formatFileSize } from "@/components/ui/FileDropzone";
 
-/** Matches backend `DOCUMENT_MIME_TYPES` & `EXTENSION_MIME_MAP` in `src/middleware/uploadConfig.ts`. */
 export const DOCUMENT_MIME_TO_EXT: Record<string, string[]> = {
   "application/pdf": [".pdf"],
   "application/msword": [".doc"],

@@ -21,11 +21,11 @@ import {
 import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { listAll, mutate } from "@/features/workspace/api";
+import { mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
-import { onDataChanged } from "@/lib/dataEvents";
+import { usePageQuery } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
+import { MODULES_PAGE, type ModuleFilterOptions, type ModuleRow } from "@/services/pages/modules";
 import { useAppSelector } from "@/store/hooks";
 import {
   CustomizeModuleDialog,
@@ -42,6 +42,7 @@ import {
   toBatchRefs,
   type BatchRef,
 } from "./moduleOverrides";
+import { readStoredInstitution, writeStoredInstitution } from "./storedInstitution";
 import styles from "./ModulesView.module.css";
 
 type RowAction = "edit" | "hide" | "reset" | "delete";
@@ -49,7 +50,6 @@ type RowAction = "edit" | "hide" | "reset" | "delete";
 const BADGE_TEXT = { admin: "Admin version", customised: "Customised for this batch", trainer: "Trainer created" } as const;
 const chip = "inline-flex max-w-full items-center rounded-[5px] px-2 py-0.5 text-[11.5px] font-medium leading-4";
 
-/** Opens the dialog for one row action; the trainer's batches of the row's course load only while it is open. */
 function RowActionDialogs({
   state,
   scopeBatchId,
@@ -58,7 +58,6 @@ function RowActionDialogs({
 }: {
   state: { row: Row; action: RowAction } | null;
   scopeBatchId: string;
-  /** Institution the list is filtered to ("" = All): only that institution's batches are preselected in the dialogs. */
   institutionId: string;
   onClose: () => void;
 }) {
@@ -72,7 +71,6 @@ function RowActionDialogs({
   if (!shown) return null;
 
   const resetBatches: BatchRef[] = resettableBatches(shown.row).filter((b) => !scopeBatchId || b.batchId === scopeBatchId);
-  // A customised copy is one batch's module: removing it only concerns that batch.
   const hideBatches: BatchRef[] = isCustomisedCopy(shown.row)
     ? [{ batchId: String(shown.row.batchId), batchName: String(shown.row.batchName ?? "Batch") }]
     : batches;
@@ -111,30 +109,14 @@ function RowActionDialogs({
   );
 }
 
-const ALL_COURSES = "ALL";
-const ALL_SCOPES = "ALL";
-const MODULE_FETCH_BATCH_SIZE = 6;
 const INSTITUTION_STORAGE_KEY = "trainer.modules.institutionId";
+const FILTER_KEYS = ["institutionId", "courseId", "batchId"] as const;
 
 const moduleHref = (row: Row) =>
   `/trainer/content/modules/${encodeURIComponent(String(row.id))}`;
 
-const readStoredInstitution = (): string => {
-  try {
-    return sessionStorage.getItem(INSTITUTION_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-};
-
-const writeStoredInstitution = (institutionId: string) => {
-  try {
-    if (institutionId) sessionStorage.setItem(INSTITUTION_STORAGE_KEY, institutionId);
-    else sessionStorage.removeItem(INSTITUTION_STORAGE_KEY);
-  } catch {
-    /* ignore storage errors */
-  }
-};
+const scopeLabel = (row: Row, showInstitution: boolean) =>
+  `${String(row.batchName ?? "Batch")}${showInstitution && row.institutionName ? ` · ${String(row.institutionName)}` : ""}`;
 
 export function ModulesPage() {
   const router = useRouter();
@@ -145,301 +127,59 @@ export function ModulesPage() {
   const canCreateModules = permissions.includes("module:create");
   const canUpdateModules = permissions.includes("module:update");
   const canDeleteModules = permissions.includes("module:delete");
-  const currentUserId = String(useAppSelector((state) => state.auth.user?.id ?? ""));
   const [rowAction, setRowAction] = useState<{ row: Row; action: RowAction } | null>(null);
-  const [batchModules, setBatchModules] = useState<Row[] | null>(null);
+  const [storedInstitution] = useState(() => readStoredInstitution(INSTITUTION_STORAGE_KEY));
 
-  const [courses, setCourses] = useState<Row[]>([]);
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [allModules, setAllModules] = useState<Row[]>([]);
+  const query = usePageQuery<ModuleRow, never, ModuleFilterOptions>(MODULES_PAGE, {
+    filterKeys: FILTER_KEYS,
+    defaultFilters: storedInstitution ? { institutionId: storedInstitution } : {},
+    enabled: canReadModules && canReadCourses,
+  });
+  const { setFilter, setFilterValues } = query;
 
-  const [institutionPick, setInstitutionPick] = useState<string>(() => readStoredInstitution());
-  const [coursePick, setCoursePick] = useState(ALL_COURSES);
-  const [scopePick, setScopePick] = useState(ALL_SCOPES);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const courses = useMemo(() => query.options?.courses ?? [], [query.options]);
+  const batches = useMemo(() => query.options?.batches ?? [], [query.options]);
+  const institutions = useMemo(() => query.options?.institutions ?? [], [query.options]);
+  const optionsLoaded = query.options !== null;
 
-  const [coursesLoading, setCoursesLoading] = useState(true);
-  const [modulesLoading, setModulesLoading] = useState(false);
-  const [coursesError, setCoursesError] = useState("");
-  const [modulesError, setModulesError] = useState("");
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const forceNextFetchRef = useRef(false);
-
-  useEffect(() => {
-    const bump = () => {
-      forceNextFetchRef.current = true;
-      setReloadNonce((n) => n + 1);
-    };
-    const offCourses = onDataChanged(bump, "/courses");
-    const offModules = onDataChanged(bump, "/modules");
-    const offBatches = onDataChanged(bump, "/batches");
-    return () => {
-      offCourses();
-      offModules();
-      offBatches();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!canReadModules || !canReadCourses) {
-      setCourses([]);
-      setBatches([]);
-      setAllModules([]);
-      setCoursesLoading(false);
-      setModulesLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    const force = forceNextFetchRef.current;
-    forceNextFetchRef.current = false;
-
-    setCoursesLoading(true);
-    setCoursesError("");
-    setModulesError("");
-
-    const loadBatches = canReadBatches
-      ? listAll("/batches", {}, force).catch(() => [])
-      : Promise.resolve([]);
-
-    Promise.all([listAll("/courses", {}, force), loadBatches])
-      .then(async ([courseRows, batchRows]) => {
-        if (cancelled) return;
-        const activeBatches = batchRows.filter((b) => !isBatchCancelled(b));
-        setCourses(courseRows);
-        setBatches(activeBatches);
-
-        if (courseRows.length === 0) {
-          setAllModules([]);
-          return;
-        }
-
-        setModulesLoading(true);
-        try {
-          const collectedById = new Map<string, Row>();
-          for (let i = 0; i < courseRows.length; i += MODULE_FETCH_BATCH_SIZE) {
-            const chunk = courseRows.slice(i, i + MODULE_FETCH_BATCH_SIZE);
-            const batchResults = await Promise.all(
-              chunk.map(async (course) => {
-                const cId = String(course.id);
-                const cName = String(course.name ?? "—");
-                const rows = await listAll(
-                  `/courses/${encodeURIComponent(cId)}/modules`,
-                  {},
-                  force
-                );
-                return rows.map((mod): Row => ({
-                  ...mod,
-                  courseId: mod.courseId ? String(mod.courseId) : cId,
-                  courseName: cName,
-                }));
-              })
-            );
-            for (const list of batchResults) {
-              for (const mod of list) {
-                const modId = String(mod.id ?? "");
-                if (modId && !collectedById.has(modId)) {
-                  collectedById.set(modId, mod);
-                }
-              }
-            }
-          }
-          if (!cancelled) setAllModules(Array.from(collectedById.values()));
-        } catch (cause) {
-          if (!cancelled) {
-            setAllModules([]);
-            setModulesError(parseApiError(cause, "Unable to load modules.").message);
-          }
-        } finally {
-          if (!cancelled) setModulesLoading(false);
-        }
-      })
-      .catch((cause) => {
-        if (!cancelled) {
-          setCourses([]);
-          setBatches([]);
-          setAllModules([]);
-          setCoursesError(parseApiError(cause, "Unable to load courses.").message);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setCoursesLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [canReadModules, canReadCourses, canReadBatches, reloadNonce]);
-
-  // Authorized institutions derived dynamically from assigned batches; selects first eligible institution.
-  const institutions = useMemo(
-    () =>
-      Array.from(
-        batches.reduce((map, b) => {
-          const id = String(b.institutionId ?? "");
-          if (id) map.set(id, String(b.institutionName ?? "Institution"));
-          return map;
-        }, new Map<string, string>())
-      )
-        .map(([id, name]) => ({ id, name }))
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [batches]
-  );
-
-  // "" = All institutions (the default, and the fallback for a stale saved value).
-  const institutionFilter = institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
-  // The only institution, for the dialogs: with "All" selected they still preselect it.
+  const institutionPick = query.filters.institutionId ?? "";
+  const pickIsKnown = institutions.some((i) => i.id === institutionPick);
+  const institutionFilter = pickIsKnown ? institutionPick : "";
   const dialogInstitutionId = institutionFilter || (institutions.length === 1 ? institutions[0].id : "");
   const showInstitution = !institutionFilter && institutions.length > 1;
-  // Batch id -> institution name, so a batch-scoped module can say which institution its batch belongs to.
-  const batchInstitution = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const b of batches) if (b.id && b.institutionName) map.set(String(b.id), String(b.institutionName));
-    return map;
-  }, [batches]);
 
   useEffect(() => {
-    if (institutions.length > 0) writeStoredInstitution(institutionFilter);
-  }, [institutionFilter, institutions.length]);
+    if (optionsLoaded && institutionPick && !pickIsKnown) setFilterValues({ institutionId: "", courseId: "", batchId: "" });
+  }, [optionsLoaded, institutionPick, pickIsKnown, setFilterValues]);
 
-  const institutionCourses = useMemo(() => {
-    const sorted = [...courses].sort((a, b) =>
-      String(a.name ?? "").localeCompare(String(b.name ?? ""))
-    );
-    if (institutions.length === 0 || !institutionFilter) return sorted;
+  useEffect(() => {
+    if (optionsLoaded) writeStoredInstitution(INSTITUTION_STORAGE_KEY, institutionFilter);
+  }, [institutionFilter, optionsLoaded]);
 
-    const allowedCourseIds = new Set<string>();
-    for (const b of batches) {
-      if (String(b.institutionId ?? "") !== institutionFilter) continue;
-      const cId = String(b.courseId ?? "");
-      if (cId) allowedCourseIds.add(cId);
-    }
-    return sorted.filter((c) => allowedCourseIds.has(String(c.id)));
-  }, [courses, batches, institutions.length, institutionFilter]);
-
-  const institutionCourseIdSet = useMemo(
-    () => new Set(institutionCourses.map((c) => String(c.id))),
-    [institutionCourses]
+  const institutionCourses = useMemo(
+    () => (institutionFilter ? courses.filter((c) => c.institutionIds.includes(institutionFilter)) : courses),
+    [courses, institutionFilter]
   );
 
-  const courseFilter =
-    coursePick === ALL_COURSES || institutionCourseIdSet.has(coursePick)
-      ? coursePick
-      : ALL_COURSES;
+  const courseFilter = query.filters.courseId ?? "";
+  const scopeFilter = query.filters.batchId ?? "";
 
   const scopeBatches = useMemo(
     () =>
-      batches
-        .filter((b) => {
-          if (institutionFilter && String(b.institutionId ?? "") !== institutionFilter) return false;
-          if (courseFilter !== ALL_COURSES && String(b.courseId ?? "") !== courseFilter) return false;
-          return true;
-        })
-        .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? ""))),
+      batches.filter(
+        (b) => (!institutionFilter || b.institutionId === institutionFilter) && (!courseFilter || b.courseId === courseFilter)
+      ),
     [batches, institutionFilter, courseFilter]
   );
 
-  const scopeFilter =
-    scopePick === ALL_SCOPES || scopeBatches.some((b) => String(b.id) === scopePick)
-      ? scopePick
-      : ALL_SCOPES;
-
-  // With one batch chosen the list is that batch's EFFECTIVE view (admin version, its own copy, its own modules and,
-  // greyed, the admin modules it removed) instead of the raw rows of the course.
-  const scopeBatch = useMemo(() => batches.find((b) => String(b.id) === scopeFilter) ?? null, [batches, scopeFilter]);
   useEffect(() => {
-    if (!scopeBatch || !canReadModules) {
-      setBatchModules(null);
-      return;
-    }
-    let cancelled = false;
-    const courseId = String(scopeBatch.courseId ?? "");
-    const course = courses.find((c) => String(c.id) === courseId);
-    listAll(`/courses/${encodeURIComponent(courseId)}/modules`, { batchId: String(scopeBatch.id), includeHidden: "true" }, reloadNonce > 0)
-      .then((rows) => {
-        if (!cancelled) setBatchModules(rows.map((mod): Row => ({ ...mod, courseId, courseName: String(course?.name ?? "—") })));
-      })
-      .catch((cause) => {
-        if (!cancelled) {
-          setBatchModules([]);
-          setModulesError(parseApiError(cause, "Unable to load modules.").message);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [scopeBatch, courses, canReadModules, reloadNonce]);
-
-  const searchTerm = search.trim().toLowerCase();
-
-  // Filter strictly before pagination while preserving shared + batch-specific visibility.
-  const filteredModules = useMemo(() => {
-    const list = (scopeBatch && batchModules ? batchModules : allModules).filter((mod) => {
-      const modCourseId = String(mod.courseId ?? "");
-      if (institutions.length > 0 && !institutionCourseIdSet.has(modCourseId)) {
-        return false;
-      }
-      if (courseFilter !== ALL_COURSES && modCourseId !== courseFilter) {
-        return false;
-      }
-      const modBatchId = String(mod.batchId ?? "");
-      if (scopeFilter !== ALL_SCOPES && modBatchId && modBatchId !== scopeFilter) return false;
-      if (
-        modBatchId &&
-        institutionFilter &&
-        !batches.some(
-          (b) => String(b.id) === modBatchId && String(b.institutionId ?? "") === institutionFilter
-        )
-      ) {
-        return false;
-      }
-      if (searchTerm) {
-        const title = String(mod.title ?? "").toLowerCase();
-        const desc = String(mod.description ?? "").toLowerCase();
-        if (!title.includes(searchTerm) && !desc.includes(searchTerm)) {
-          return false;
-        }
-      }
-      return true;
-    });
-
-    return list.sort((a, b) => {
-      const courseCmp = String(a.courseName ?? "").localeCompare(String(b.courseName ?? ""));
-      if (courseCmp !== 0) return courseCmp;
-      const scopeCmp = Number(Boolean(a.batchId)) - Number(Boolean(b.batchId));
-      if (scopeCmp !== 0) return scopeCmp;
-      const batchCmp = String(a.batchName ?? "").localeCompare(String(b.batchName ?? ""));
-      if (batchCmp !== 0) return batchCmp;
-      return Number(a.sequence ?? 0) - Number(b.sequence ?? 0);
-    });
-  }, [
-    allModules,
-    batchModules,
-    scopeBatch,
-    batches,
-    institutionFilter,
-    institutions.length,
-    institutionCourseIdSet,
-    courseFilter,
-    scopeFilter,
-    searchTerm,
-  ]);
-
-  const totalRecords = filteredModules.length;
-  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pagedModules = useMemo(
-    () => filteredModules.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [filteredModules, safePage, pageSize]
-  );
+    if (!optionsLoaded || (institutionPick && !pickIsKnown)) return;
+    if (courseFilter && !institutionCourses.some((c) => c.id === courseFilter)) setFilterValues({ courseId: "", batchId: "" });
+    else if (scopeFilter && !scopeBatches.some((b) => b.id === scopeFilter)) setFilter("batchId", "");
+  }, [optionsLoaded, institutionPick, pickIsKnown, courseFilter, scopeFilter, institutionCourses, scopeBatches, setFilterValues, setFilter]);
 
   const selectedCourse = useMemo(
-    () =>
-      courseFilter === ALL_COURSES
-        ? null
-        : institutionCourses.find((c) => String(c.id) === courseFilter) ?? null,
+    () => (courseFilter ? institutionCourses.find((c) => c.id === courseFilter) ?? null : null),
     [institutionCourses, courseFilter]
   );
 
@@ -521,18 +261,12 @@ export function ModulesPage() {
         header: "Scope",
         minWidth: 150,
         flex: 1.1,
-        tooltipValue: (row) =>
-          row.batchId
-            ? `Batch-specific: ${String(row.batchName ?? "")}${showInstitution && batchInstitution.get(String(row.batchId)) ? ` · ${batchInstitution.get(String(row.batchId))}` : ""}`
-            : "Shared across all batches",
+        tooltipValue: (row) => (row.batchId ? `Batch-specific: ${scopeLabel(row, showInstitution)}` : "Shared across all batches"),
         cell: (row) =>
           row.batchId ? (
             <span className="inline-flex max-w-full items-center gap-1.5 rounded-[5px] border border-[#F5D0C5] bg-[#FDF3F0] px-2 py-0.5 text-[12px] font-medium text-[#8C4438]">
               <Users className="h-3 w-3 shrink-0 text-[#DE896A]" aria-hidden="true" />
-              <span className="truncate">
-                {String(row.batchName ?? "Batch")}
-                {showInstitution && batchInstitution.get(String(row.batchId)) ? ` · ${batchInstitution.get(String(row.batchId))}` : ""}
-              </span>
+              <span className="truncate">{scopeLabel(row, showInstitution)}</span>
             </span>
           ) : (
             <Tooltip>
@@ -613,7 +347,7 @@ export function ModulesPage() {
         },
       },
     ],
-    [showInstitution, batchInstitution]
+    [showInstitution]
   );
 
   if (!canReadModules) {
@@ -627,28 +361,18 @@ export function ModulesPage() {
     );
   }
 
-  const isLoading = coursesLoading || modulesLoading;
-  const noAssignedCourses = !coursesLoading && !coursesError && courses.length === 0;
-  const activeError = coursesError || modulesError;
-  const hasSearchOrCourseFilter =
-    Boolean(searchTerm) || courseFilter !== ALL_COURSES || scopeFilter !== ALL_SCOPES;
-
-  const handleRefresh = () => {
-    forceNextFetchRef.current = true;
-    setReloadNonce((n) => n + 1);
-  };
+  const isLoading = query.loading;
+  const noAssignedCourses = !canReadCourses || (optionsLoaded && !query.error && courses.length === 0);
+  const hasSearchOrCourseFilter = Boolean(query.search || courseFilter || scopeFilter);
 
   const clearFilters = () => {
-    setSearch("");
-    setCoursePick(ALL_COURSES);
-    setScopePick(ALL_SCOPES);
-    setPage(1);
+    setFilterValues({ courseId: "", batchId: "" });
+    query.clearSearch();
   };
 
   const activeInstitutionName =
     institutions.find((i) => i.id === institutionFilter)?.name ?? "";
 
-  // Order: Search -> Institution -> Course -> Batch -> Refresh
   const toolbar = (
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
       <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
@@ -659,17 +383,14 @@ export function ModulesPage() {
           id="modules-search"
           type="search"
           placeholder="Search modules..."
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setPage(1);
-          }}
+          value={query.searchInput}
+          onChange={(event) => query.setSearchInput(event.target.value)}
           className="h-11 max-sm:min-h-11 rounded-[6px] text-[13px]"
         />
       </div>
 
       <ResponsiveFilters
-        activeCount={[courseFilter !== ALL_COURSES, scopeFilter !== ALL_SCOPES].filter(Boolean).length}
+        activeCount={[courseFilter, scopeFilter].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -677,7 +398,7 @@ export function ModulesPage() {
                 type="button"
                 variant="outline"
                 size="icon"
-                onClick={handleRefresh}
+                onClick={() => query.reload()}
                 disabled={isLoading}
                 aria-label="Refresh modules"
                 className="ml-auto h-11 w-11 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px]"
@@ -699,12 +420,7 @@ export function ModulesPage() {
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
-              onValueChange={(nextInst) => {
-                setInstitutionPick(nextInst);
-                setCoursePick(ALL_COURSES);
-                setScopePick(ALL_SCOPES);
-                setPage(1);
-              }}
+              onValueChange={(nextInst) => setFilterValues({ institutionId: nextInst, courseId: "", batchId: "" })}
               placeholder="All institutions"
               options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
               className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
@@ -714,31 +430,21 @@ export function ModulesPage() {
 
         <div
           className="w-full sm:w-[170px] sm:shrink-0 xl:shrink xl:min-w-[130px]"
-          title={selectedCourse ? String(selectedCourse.name ?? "") : undefined}
+          title={selectedCourse?.name}
         >
           <DropdownSelect
             id="m-course-select"
             aria-label="Course filter"
             value={courseFilter}
-            onValueChange={(nextId) => {
-              setCoursePick(nextId);
-              setScopePick(ALL_SCOPES);
-              setPage(1);
-            }}
-            disabled={coursesLoading || institutionCourses.length === 0}
-            placeholder={
-              coursesLoading
-                ? "Loading courses…"
-                : institutionCourses.length === 0
-                  ? "No courses"
-                  : "All courses"
-            }
+            onValueChange={(nextId) => setFilterValues({ courseId: nextId, batchId: "" })}
+            disabled={!optionsLoaded || institutionCourses.length === 0}
+            placeholder={!optionsLoaded ? "Loading courses…" : institutionCourses.length === 0 ? "No courses" : "All courses"}
             options={[
-              { value: ALL_COURSES, label: "All courses" },
+              { value: "", label: "All courses" },
               ...institutionCourses.map((c) => ({
-                value: String(c.id),
-                label: String(c.name ?? "Course"),
-                description: c.code ? String(c.code) : undefined,
+                value: c.id,
+                label: c.name || "Course",
+                description: c.code ?? undefined,
               })),
             ]}
             className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
@@ -750,18 +456,15 @@ export function ModulesPage() {
             id="m-batch-select"
             aria-label="Batch filter"
             value={scopeFilter}
-            onValueChange={(next) => {
-              setScopePick(next);
-              setPage(1);
-            }}
-            disabled={coursesLoading || scopeBatches.length === 0}
+            onValueChange={(next) => setFilter("batchId", next)}
+            disabled={!optionsLoaded || scopeBatches.length === 0}
             placeholder="All batches"
             options={[
-              { value: ALL_SCOPES, label: "All batches" },
+              { value: "", label: "All batches" },
               ...scopeBatches.map((b) => ({
-                value: String(b.id),
-                label: String(b.name ?? "Batch"),
-                description: b.code ? String(b.code) : undefined,
+                value: b.id,
+                label: b.name || "Batch",
+                description: b.code ?? undefined,
               })),
             ]}
             className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
@@ -777,7 +480,7 @@ export function ModulesPage() {
   const emptyModulesHint = hasSearchOrCourseFilter
     ? "Try adjusting your search or clearing the active filters."
     : selectedCourse
-      ? `No modules are available for ${String(selectedCourse.name ?? "this course")} yet.`
+      ? `No modules are available for ${selectedCourse.name || "this course"} yet.`
       : "Modules for your assigned courses will appear here once published.";
 
   const emptyState = (
@@ -817,12 +520,12 @@ export function ModulesPage() {
               onClick={() => {
                 const params = new URLSearchParams();
                 if (institutionFilter) params.set("institutionId", institutionFilter);
-                if (courseFilter !== ALL_COURSES) params.set("courseId", courseFilter);
-                if (scopeFilter !== ALL_SCOPES) params.set("batchId", scopeFilter);
-                const query = params.toString();
-                router.push(`/trainer/content/modules/create${query ? `?${query}` : ""}`);
+                if (courseFilter) params.set("courseId", courseFilter);
+                if (scopeFilter) params.set("batchId", scopeFilter);
+                const search = params.toString();
+                router.push(`/trainer/content/modules/create${search ? `?${search}` : ""}`);
               }}
-              disabled={coursesLoading || courses.length === 0}
+              disabled={!optionsLoaded || courses.length === 0}
               className="h-9 gap-1.5 rounded-[6px] px-3.5 text-[13px] font-medium"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
@@ -848,14 +551,14 @@ export function ModulesPage() {
         <SharedDataGrid
           caption="Modules"
           columns={moduleColumns}
-          rows={pagedModules}
+          rows={query.rows}
           rowKey={(row) => String(row.id)}
           headerHeight={40}
           rowHeight={56}
           toolbar={toolbar}
           loading={isLoading}
-          error={activeError}
-          onRetry={handleRefresh}
+          error={query.error}
+          onRetry={() => query.reload()}
           emptyTitle={emptyModulesTitle}
           emptyHint={emptyModulesHint}
           emptyIcon={Boxes}
@@ -870,13 +573,13 @@ export function ModulesPage() {
           actions={(row) => {
             const shared = isSharedModule(row);
             const copy = isCustomisedCopy(row);
-            const own = !shared && !copy && String(row.createdBy ?? "") === currentUserId;
+            const own = !shared && !copy && Boolean(row.isMine);
             const hidden = Boolean(row.isHiddenForBatch);
             const canEdit = canUpdateModules && !hidden && (shared || copy ? true : own);
             const canRemove = canDeleteModules && !hidden && (shared || copy ? true : own);
             const canReset =
               canUpdateModules &&
-              resettableBatches(row).filter((b) => !scopeFilter || scopeFilter === ALL_SCOPES || b.batchId === scopeFilter).length > 0;
+              resettableBatches(row).filter((b) => !scopeFilter || b.batchId === scopeFilter).length > 0;
             const label = String(row.title ?? "");
             return (
               <div className="flex items-center justify-end gap-0.5">
@@ -940,20 +643,17 @@ export function ModulesPage() {
               </div>
             );
           }}
-          page={safePage}
-          totalPages={totalPages}
-          totalRecords={totalRecords}
-          onPage={setPage}
-          pageSize={pageSize}
-          onPageSize={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
+          page={query.page}
+          totalPages={Math.max(1, query.meta.totalPages)}
+          totalRecords={query.meta.totalRecords}
+          onPage={query.setPage}
+          pageSize={query.limit}
+          onPageSize={query.setLimit}
         />
       )}
       <RowActionDialogs
         state={rowAction}
-        scopeBatchId={scopeFilter === ALL_SCOPES ? "" : scopeFilter}
+        scopeBatchId={scopeFilter}
         institutionId={dialogInstitutionId}
         onClose={() => setRowAction(null)}
       />

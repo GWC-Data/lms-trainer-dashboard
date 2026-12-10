@@ -17,11 +17,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { TimeInput } from "@/components/ui/time-input";
 import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
 import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { useLookups } from "@/hooks/useLookups";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { NO_ELIGIBLE_BATCHES_TEXT, isBatchEligibleForNewContent, resolveBatchStatus } from "@/lib/batchStatus";
+import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import {
@@ -29,13 +29,13 @@ import {
   distributeAssignments,
   updateAssignment,
   type AssignmentFormValues,
-  type AssignmentRecord,
 } from "@/services/api/assignmentsApi";
+import type { AssignmentFormBatch, AssignmentFormRecord } from "@/services/pages/assignments";
 
-/** Mirrors the backend ATTACHMENT_MIME_BY_EXT and MAX_ATTACHMENT_MB (assignments.service.ts). */
 const ATTACHMENT_EXTENSIONS = [".pdf", ".doc", ".docx", ".txt"];
 const ATTACHMENT_FORMATS = "PDF, Word (.doc, .docx) or Text (.txt)";
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const NO_BATCHES: AssignmentFormBatch[] = [];
 
 const makeClientRequestId = (): string => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -70,7 +70,7 @@ interface Initial {
   endTime: string;
 }
 
-const initialOf = (a?: AssignmentRecord | null): Initial => {
+const initialOf = (a?: AssignmentFormRecord | null): Initial => {
   const from = splitLocal(toLocalInput(a?.scheduledStart));
   const to = splitLocal(toLocalInput(a?.scheduledEnd));
   return {
@@ -85,21 +85,15 @@ const initialOf = (a?: AssignmentRecord | null): Initial => {
 };
 
 export interface AssignmentFormProps {
-  /** Present when editing. */
-  assignment?: AssignmentRecord | null;
+  assignment?: AssignmentFormRecord | null;
+  editBatches?: AssignmentFormBatch[];
   defaultBatchId?: string;
   onCancel: () => void;
-  onSaved: (result: { single?: AssignmentRecord; distributed?: boolean }) => void;
-  /** Must be referentially stable. */
+  onSaved: (result: { single?: { id: string }; distributed?: boolean }) => void;
   onDirtyChange?: (dirty: boolean) => void;
-  /** When given, the action buttons render into the PageHeader slot instead of inline. */
   actionsContainer?: HTMLElement | null;
 }
 
-/**
- * Page-level Create / Edit form for classroom assignments using a 55:45 balanced layout and
- * Course -> Institutions -> Batches multi-institution distribution.
- */
 export function AssignmentForm({
   assignment,
   defaultBatchId,
@@ -107,6 +101,7 @@ export function AssignmentForm({
   onSaved,
   onDirtyChange,
   actionsContainer,
+  editBatches = NO_BATCHES,
 }: AssignmentFormProps) {
   const editing = Boolean(assignment);
   const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
@@ -114,46 +109,27 @@ export function AssignmentForm({
   const presetAppliedRef = useRef(false);
   const clientRequestIdRef = useRef<string>(makeClientRequestId());
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingBatches, setLoadingBatches] = useState(true);
-  const [batchesError, setBatchesError] = useState("");
-  const [batchesTick, setBatchesTick] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingBatches(true);
-    setBatchesError("");
-    listAll("/batches")
-      .then((rows) => !cancelled && setBatches(rows))
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setBatchesError(apiErrorMessage(cause, "Unable to load your assigned batches."));
-      })
-      .finally(() => !cancelled && setLoadingBatches(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [batchesTick]);
+  const lookups = useLookups(["batches"], {}, !editing);
+  const batches = editing ? editBatches : lookups.batches;
+  const loadingBatches = !editing && lookups.loading;
+  const batchesError = editing ? "" : lookups.error;
 
   const initialScopeBatches = useMemo(() => {
     if (!assignment) return [];
-    if (Array.isArray(assignment.scopeBatches) && assignment.scopeBatches.length > 0) {
-      return assignment.scopeBatches;
-    }
-    return assignment.batchId
-      ? [
-          {
-            id: assignment.id,
-            batchId: assignment.batchId,
-            batchName: assignment.batchName,
-            institutionId: assignment.institutionId,
-            institutionName: assignment.institutionName,
-            status: assignment.status,
-            hasActivity: Boolean(assignment.hasActivity),
-          },
-        ]
-      : [];
+    if (assignment.scopeBatches.length > 0) return assignment.scopeBatches;
+    return [
+      {
+        id: assignment.id,
+        batchId: assignment.batchId,
+        batchName: assignment.batchName,
+        institutionId: assignment.institutionId,
+        institutionName: assignment.institutionName,
+        status: assignment.status,
+        startDate: null,
+        endDate: null,
+        hasActivity: false,
+      },
+    ];
   }, [assignment]);
 
   const lockedBatchIds = useMemo(
@@ -191,18 +167,17 @@ export function AssignmentForm({
       }
     >();
     for (const b of batches) {
-      const id = String(b.id ?? "");
       const status = resolveBatchStatus(b);
-      if (!id || !isBatchEligibleForNewContent({ effectiveStatus: status })) continue;
-      byId.set(id, {
-        id,
-        name: String(b.name ?? "Batch"),
-        code: b.code ? String(b.code) : undefined,
+      if (!b.id || !isBatchEligibleForNewContent({ effectiveStatus: status })) continue;
+      byId.set(b.id, {
+        id: b.id,
+        name: b.name || "Batch",
+        code: b.code ?? undefined,
         status,
-        institutionId: String(b.institutionId ?? ""),
-        institutionName: String(b.institutionName ?? "Institution"),
-        courseId: String(b.courseId ?? ""),
-        courseName: String(b.courseName ?? "Course"),
+        institutionId: b.institutionId ?? "",
+        institutionName: b.institutionName || "Institution",
+        courseId: b.courseId ?? "",
+        courseName: b.courseName || "Course",
         startDate: dateOnly(b.startDate),
         endDate: dateOnly(b.endDate),
       });
@@ -219,8 +194,8 @@ export function AssignmentForm({
             institutionName: s.institutionName ?? "Institution",
             courseId: assignment.courseId,
             courseName: assignment.courseName,
-            startDate: "",
-            endDate: "",
+            startDate: dateOnly(s.startDate),
+            endDate: dateOnly(s.endDate),
           });
         }
       }
@@ -251,7 +226,6 @@ export function AssignmentForm({
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
 
-  // Pre-seed scope cleanly if navigated with ?batchId=... (does not mark form dirty).
   useEffect(() => {
     if (editing || presetAppliedRef.current || !defaultBatchId || eligible.length === 0) return;
     const match = eligible.find((b) => b.id === defaultBatchId);
@@ -277,7 +251,6 @@ export function AssignmentForm({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  // Courses taught by this trainer (strictly keyed by courseId).
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of eligible) {
@@ -287,12 +260,11 @@ export function AssignmentForm({
   }, [eligible]);
 
   const activeCourseId = useMemo(() => {
-    if (editing) return assignment!.courseId;
+    if (editing) return courseId;
     if (courseOptions.length === 1) return courseOptions[0].id;
     return courseOptions.some((c) => c.id === courseId) ? courseId : "";
-  }, [editing, assignment, courseOptions, courseId]);
+  }, [editing, courseOptions, courseId]);
 
-  // Institutions offering activeCourseId, with eligible batches grouped underneath.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
@@ -310,7 +282,6 @@ export function AssignmentForm({
     return groups;
   }, [eligible, activeCourseId]);
 
-  // Automatically pick sole institution when only 1 exists for the course.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -332,7 +303,6 @@ export function AssignmentForm({
     [selectedBatchIds, eligibleBatchIds, addedBatchIds]
   );
 
-  // Auto-select sole eligible batch when the course has only one batch total (does not trigger dirty).
   useEffect(() => {
     const allIds = courseInstitutions.flatMap((i) => i.batches.map((b) => b.id));
     if (editing || allIds.length !== 1) return;
@@ -420,7 +390,6 @@ export function AssignmentForm({
     setError("");
   };
 
-  // Same checks as the shared dropzone had: non-empty, within the size limit, allowed extension.
   const handleFileCandidate = (candidate: File | null) => {
     if (!candidate) return;
     if (candidate.size === 0) return setFileError("This file appears to be empty. Choose a non-empty file.");
@@ -444,7 +413,6 @@ export function AssignmentForm({
         : "ready";
 
   const hasContent = Boolean(description.trim()) || Boolean(file) || Boolean(assignment?.attachmentName);
-  // Backend contract: decimal 0.01–100000, stored as NUMERIC(7,2), so at most 2 decimal places.
   const marksLockedOrIdle = editing && (assignment!.evaluatedCount ?? 0) > 0;
   const marksText = maxMarks.trim();
   const marksNumber = Number(marksText);
@@ -459,19 +427,12 @@ export function AssignmentForm({
     if (marksNumber > 100000) return "Maximum marks cannot exceed 100,000.";
     return undefined;
   })();
-  // The dates of the chosen batches: the assignment can only open on or after the latest start and on or before the
-  // earliest end (batches without known dates, e.g. ones kept from an earlier save, do not narrow it).
-  const batchWindow = (() => {
-    let start = "";
-    let end = "";
-    for (const id of selectedBatchIds) {
+  const batchWindow = intersectBatchWindows(
+    selectedBatchIds.flatMap((id) => {
       const row = eligible.find((b) => b.id === id);
-      if (!row) continue;
-      if (row.startDate && row.startDate > start) start = row.startDate;
-      if (row.endDate && (!end || row.endDate < end)) end = row.endDate;
-    }
-    return { start, end };
-  })();
+      return row ? [{ start: row.startDate, end: row.endDate }] : [];
+    })
+  );
   const startError = !startDate
     ? undefined
     : batchWindow.start && startDate < batchWindow.start
@@ -501,7 +462,6 @@ export function AssignmentForm({
     if (startError) return setError(startError);
     if (!datesValid) return setError("The due date cannot be earlier than the availability date.");
     if (status === "PUBLISHED" && !hasContent) {
-      // Shown on the content group itself, where the two fields are, rather than in the page-level banner.
       setContentTried(true);
       document.getElementById("asg-desc")?.focus();
       return;
@@ -644,7 +604,6 @@ export function AssignmentForm({
     </>
   );
 
-  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
   const twoColumn = layoutWidth >= 960;
 
   const scopeError = (message?: string) =>
@@ -843,7 +802,7 @@ export function AssignmentForm({
               }}
               placeholder="Select a date"
               clearable
-              min={[startDate, batchWindow.start].filter(Boolean).sort().pop() || undefined}
+              min={latestDate(startDate, batchWindow.start)}
               max={batchWindow.end || undefined}
               invalid={!datesValid}
               disabled={saving}
@@ -986,7 +945,7 @@ export function AssignmentForm({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setBatchesTick((n) => n + 1)}
+              onClick={lookups.reload}
               className="shrink-0 gap-1 px-2.5"
             >
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
@@ -1004,7 +963,6 @@ export function AssignmentForm({
           </div>
         )}
 
-        {/* 55:45 on wide content, stacked otherwise; cards keep their natural heights. */}
         <div
           ref={layoutRef}
           className={cn("grid items-start gap-4", twoColumn ? "grid-cols-[minmax(0,11fr)_minmax(0,9fr)]" : "grid-cols-1")}

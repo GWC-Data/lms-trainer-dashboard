@@ -1,6 +1,5 @@
 "use client";
 
-import { MarkdownText } from "./MarkdownText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock, LockOpen, Pencil } from "lucide-react";
@@ -8,67 +7,33 @@ import { toast } from "sonner";
 import { StatusBadge } from "@/components/data/StatusBadge";
 import { Button } from "@/components/ui/Button";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
-import { emitDataChanged, onDataChanged } from "@/lib/dataEvents";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import {
-  ASSIGNMENTS_UNAVAILABLE_MESSAGE,
-  getProjectAssignment,
-  isAssignmentsUnavailable,
-  projectStatusCode,
-  setProjectAssignmentStatus,
-  type ProjectAssignmentDetail,
-} from "@/services/api/projectsApi";
+import { ASSIGNMENTS_UNAVAILABLE_MESSAGE, setProjectAssignmentStatus } from "@/services/api/projectsApi";
+import { PROJECTS_PAGE, type ProjectAssignmentDetail } from "@/services/pages/projects";
 import { AssignmentFormDialog } from "./AssignmentFormDialog";
 import { DeadlineCell } from "./AssignedProjectsPanel";
+import { MarkdownText } from "./MarkdownText";
 import { ProjectMarksRegisterCard } from "./ProjectMarksRegister";
 
 const BACK = "/trainer/projects";
 
-/**
- * /trainer/projects/assignments/[assignmentId]: project brief, assigned batches, counts and the inline Marks register.
- */
 export default function ProjectAssignmentDetailPage({ assignmentId }: { assignmentId: string }) {
-  const [detail, setDetail] = useState<ProjectAssignmentDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean; unavailable?: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<ProjectAssignmentDetail>(PROJECTS_PAGE, { view: "detail", id: assignmentId });
+  const detail = view.data;
+  const unavailable = view.errorStatus === 503;
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
   const [editOpen, setEditOpen] = useState(false);
-  // ?edit=1 (the "Edit project to set max marks" links) opens the edit dialog once the page has loaded.
   const editRequested = useRef(false);
   useEffect(() => {
-    if (!detail || editRequested.current || typeof window === "undefined") return;
+    if (!detail || editRequested.current) return;
     editRequested.current = true;
     if (new URLSearchParams(window.location.search).get("edit") === "1") setEditOpen(true);
   }, [detail]);
   const [statusBusy, setStatusBusy] = useState(false);
 
   usePublishCrumbTitle(assignmentId, detail?.title);
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/project-assignments"), []);
-  useEffect(() => onDataChanged(() => setTick((n) => n + 1), "/projects"), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(null);
-    getProjectAssignment(assignmentId, controller.signal)
-      .then((record) => {
-        if (!controller.signal.aborted) setDetail(record);
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = projectStatusCode(cause);
-        setDetail(null);
-        if (isAssignmentsUnavailable(cause)) {
-          setError({ message: ASSIGNMENTS_UNAVAILABLE_MESSAGE, notFound: false, unavailable: true });
-          return;
-        }
-        setError({ message: parseApiError(cause, "The project could not be loaded.").message, notFound: status === 404 || status === 400 });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [assignmentId, tick]);
 
   const toggleStatus = useCallback(async () => {
     if (!detail || statusBusy) return;
@@ -77,7 +42,6 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
       const closing = detail.status === "PUBLISHED";
       await setProjectAssignmentStatus(detail.id, closing ? "close" : "reopen");
       toast.success(closing ? "Project closed. No new submissions are accepted." : "Project reopened.");
-      emitDataChanged("/project-assignments");
     } catch (cause) {
       toast.error(apiErrorMessage(cause, "The project status could not be changed."));
     } finally {
@@ -95,7 +59,7 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     </Link>
   );
 
-  if (loading) {
+  if (!detail && view.loading) {
     return (
       <div className="flex min-w-0 flex-col gap-4" role="status" aria-label="Loading project">
         {backLink}
@@ -106,17 +70,17 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     );
   }
 
-  if (error || !detail) {
+  if (!detail) {
     return (
       <div className="space-y-4">
         {backLink}
-        <div role={error?.unavailable ? "status" : "alert"} className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
-          <p className="text-[15px] font-semibold text-[#142B49]">{error?.unavailable ? ASSIGNMENTS_UNAVAILABLE_MESSAGE : error?.notFound ? "Project not found" : "The project could not be loaded"}</p>
+        <div role={unavailable ? "status" : "alert"} className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center">
+          <p className="text-[15px] font-semibold text-[#142B49]">{unavailable ? ASSIGNMENTS_UNAVAILABLE_MESSAGE : notFound ? "Project not found" : "The project could not be loaded"}</p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.unavailable ? "Please check back later." : error?.notFound ? "This project does not exist, or it is not for a batch you are assigned to." : error?.message}
+            {unavailable ? "Please check back later." : notFound ? "This project does not exist, or it is not for a batch you are assigned to." : view.error}
           </p>
-          {error?.unavailable ? null : !error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!unavailable && !notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -125,13 +89,12 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
     );
   }
 
-  const { counts } = detail;
   const stats: Array<{ label: string; value: number; tone: string }> = [
-    { label: "Assigned", value: counts.assignedTrainees, tone: "text-[#142B49]" },
-    { label: "Submitted", value: counts.submitted, tone: "text-emerald-700" },
-    { label: "Late", value: counts.late, tone: "text-amber-700" },
-    { label: "Not submitted", value: counts.pending, tone: "text-[#64748B]" },
-    { label: "Evaluated", value: counts.evaluated ?? 0, tone: "text-[#142B49]" },
+    { label: "Assigned", value: detail.assignedTrainees, tone: "text-[#142B49]" },
+    { label: "Submitted", value: detail.submittedCount, tone: "text-emerald-700" },
+    { label: "Late", value: detail.lateCount, tone: "text-amber-700" },
+    { label: "Not submitted", value: Math.max(detail.assignedTrainees - detail.submittedCount - detail.lateCount, 0), tone: "text-[#64748B]" },
+    { label: "Evaluated", value: detail.evaluatedCount, tone: "text-[#142B49]" },
   ];
 
   const metaItems: Array<{ label: string; value: React.ReactNode }> = [
@@ -190,9 +153,9 @@ export default function ProjectAssignmentDetailPage({ assignmentId }: { assignme
         ))}
       </dl>
 
-      <ProjectMarksRegisterCard assignmentId={detail.id} onChanged={() => setTick((n) => n + 1)} />
+      <ProjectMarksRegisterCard assignmentId={detail.id} maxMarks={detail.maxMarks} />
 
-      <AssignmentFormDialog open={editOpen} onOpenChange={setEditOpen} assignment={detail} onSaved={() => setTick((n) => n + 1)} />
+      <AssignmentFormDialog open={editOpen} onOpenChange={setEditOpen} assignment={detail} />
     </div>
   );
 }

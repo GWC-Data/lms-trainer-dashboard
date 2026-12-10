@@ -1,13 +1,9 @@
 "use client";
 
 import { DropdownSelect } from "@/components/ui/Select";
-import { ALL, type useBatchScope } from "./useBatchScope";
+import { ALL, type BatchScope } from "./useBatchScope";
 
-/**
- * Institution / Course / Batch filter cells for the Projects toolbars. Renders three grid cells (a fragment), so the
- * parent toolbar grid decides the layout; both tabs use it so the filters behave identically.
- */
-export function ScopeFilters({ scope }: { scope: ReturnType<typeof useBatchScope> }) {
+export function ScopeFilters({ scope }: { scope: BatchScope }) {
   const { institutions, courses, scopedBatches, effectiveInstitution, effectiveCourse, effectiveBatch, state } = scope;
   return (
     <>

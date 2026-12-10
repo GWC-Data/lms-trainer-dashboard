@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { LogOut, Monitor, RefreshCw, Smartphone, Tablet } from "lucide-react";
-import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
+import { apiClient } from "@/services/api/apiClient";
+import { PROFILE_PAGE, type DeviceSession, type SessionsData } from "@/services/pages/profile";
 import { useAppDispatch } from "@/store/hooks";
 import { clearSession } from "@/store/slices/authSlice";
 import { Badge } from "@/components/ui/Badge";
@@ -12,9 +13,9 @@ import { Button } from "@/components/ui/Button";
 import { DialogFooter } from "@/components/ui/Dialog";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { getApiErrorMessage } from "@/features/workspace/errors";
 import { useElementWidth } from "@/hooks/useElementWidth";
-import { parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { confirmDestructiveAction } from "@/lib/confirmDiscard";
 import {
   DIFFERENT_FROM_CURRENT_RULE,
@@ -26,23 +27,6 @@ import {
   validatePassword,
 } from "./PasswordChecklist";
 import { cn } from "@/lib/utils";
-
-export interface DeviceSession {
-  id: string;
-  deviceId?: string;
-  userAgent?: string | null;
-  lastActiveAt?: string | null;
-  createdAt?: string | null;
-  current?: boolean;
-}
-
-/** The `GET /auth/sessions` payload: the rows plus the account's device limit. */
-interface SessionsPayload {
-  devices?: DeviceSession[];
-  activeDevices?: number;
-  maxDevices?: number;
-  unlimited?: boolean;
-}
 
 interface DeviceLimit {
   active: number;
@@ -118,13 +102,8 @@ const formatSessionTime = (iso: string | null | undefined): string => {
   return Number.isNaN(ms) ? "unknown" : tsFormat.format(ms);
 };
 
-/** The checklist for the change-password dialog: the server rules plus "different from the current password". */
 const CHANGE_PASSWORD_RULES = [...PASSWORD_RULES, DIFFERENT_FROM_CURRENT_RULE];
 
-/**
- * Change password form (`POST /auth/change-password`), laid out for a dialog: a scrollable body and a footer that stays
- * reachable (also with the on-screen keyboard open). Closing the dialog unmounts it, which clears every sensitive field.
- */
 export function ChangePasswordForm({
   onPasswordUpdated,
   onSuccess,
@@ -132,10 +111,8 @@ export function ChangePasswordForm({
   onStateChange,
 }: {
   onPasswordUpdated?: () => void;
-  /** Called with the server message after a successful update (the dialog closes here). */
   onSuccess?: (message: string) => void;
   onCancel?: () => void;
-  /** Reports whether the form holds typed values and whether a submission is in flight. */
   onStateChange?: (state: { dirty: boolean; saving: boolean }) => void;
 }) {
   const mountedRef = useRef(true);
@@ -163,7 +140,6 @@ export function ChangePasswordForm({
 
   const { allMet } = evaluatePasswordRules(CHANGE_PASSWORD_RULES, newPassword, currentPassword);
   const matches = confirm.length > 0 && confirm === newPassword;
-  // Everything is derived from the three typed fields (never from a server response).
   const canSubmit = !saving && Boolean(currentPassword) && allMet && matches;
 
   const changePassword = async (event: FormEvent) => {
@@ -196,9 +172,8 @@ export function ChangePasswordForm({
       onSuccess?.(message);
     } catch (cause) {
       if (mountedRef.current) {
-        // Server field errors go under their field; anything else is a toast.
         const parsed = parseApiError(cause, "Unable to change the password.");
-        const message = getApiErrorMessage(cause, "Unable to change the password.");
+        const message = apiErrorMessage(cause, "Unable to change the password.");
         if (parsed.fieldErrors.currentPassword) {
           setFieldErrors({ current: parsed.fieldErrors.currentPassword });
         } else if (parsed.fieldErrors.newPassword) {
@@ -269,7 +244,6 @@ export function ChangePasswordForm({
           )}
         </div>
 
-        {/* Live requirements, mirrored from the server rules */}
         <PasswordRequirements id="new-password" rules={CHANGE_PASSWORD_RULES} password={newPassword} current={currentPassword} className="mt-4" />
 
         <div className="mt-4 space-y-1.5">
@@ -321,7 +295,6 @@ export function ChangePasswordForm({
   );
 }
 
-/** Active sessions panel (`GET /auth/sessions` and `POST /auth/logout-all`). */
 export function ActiveSessionsPanel({
   sessions,
   limit,
@@ -360,10 +333,9 @@ export function ActiveSessionsPanel({
     wasLoadingRef.current = loading;
   }, [loading]);
 
-  /** `limit.active` is the backend's count of distinct signed-in devices; a device can hold several session rows. */
   const summaryParts = (): string[] => {
     if (sessions === null) return [error ? "Unable to load sessions." : "Loading active sessions…"];
-    const devices = limit?.active ?? new Set(sessions.map((row) => row.deviceId ?? row.id)).size;
+    const devices = limit?.active ?? sessions.length;
     const rows = sessions.length;
     const deviceText =
       !limit || limit.unlimited
@@ -386,7 +358,7 @@ export function ActiveSessionsPanel({
       await apiClient.post("/auth/logout-all");
     } catch (cause) {
       if (mountedRef.current) {
-        setSignOutError(getApiErrorMessage(cause, "Unable to sign out of all devices."));
+        setSignOutError(apiErrorMessage(cause, "Unable to sign out of all devices."));
         setSigningOut(false);
       }
       return;
@@ -395,7 +367,6 @@ export function ActiveSessionsPanel({
     router.replace("/login");
   };
 
-  /** Signs out one session via DELETE /auth/sessions/:id (the server only revokes sessions of the caller's own account). */
   const revokeOne = async (target: DeviceSession) => {
     if (revokingId) return;
     const confirmed = await confirmDestructiveAction({
@@ -411,13 +382,12 @@ export function ActiveSessionsPanel({
       await apiClient.delete(`/auth/sessions/${encodeURIComponent(target.id)}`);
     } catch (cause) {
       toast.error("Unable to sign out session", {
-        description: getApiErrorMessage(cause, "Please try again."),
+        description: apiErrorMessage(cause, "Please try again."),
       });
       if (mountedRef.current) setRevokingId(null);
       return;
     }
     if (target.current) {
-      // Our own session is gone: clear local auth state and leave immediately.
       toast.success("Current session signed out");
       dispatch(clearSession());
       router.replace("/login");
@@ -528,7 +498,6 @@ export function ActiveSessionsPanel({
 
   return (
     <div ref={panelRef} className="flex min-w-0 flex-col">
-      {/* Header: title, authoritative counts, refresh */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -660,7 +629,6 @@ export function ActiveSessionsPanel({
         ) : null}
       </div>
 
-      {/* Security footer */}
       <div className="flex flex-col gap-3 border-t border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
         <p className="min-w-0 text-[13px] leading-5 text-[#64748B]">
           Every sign-in lasts 12 hours, after which you sign in again with your password.
@@ -680,60 +648,14 @@ export function ActiveSessionsPanel({
   );
 }
 
-/** Shared hook for loading `/auth/sessions` once across tab switches. */
-export function useAccountSessions() {
-  const mountedRef = useRef(true);
-  const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
-  const [limit, setLimit] = useState<DeviceLimit | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const loadSessions = useCallback(async () => {
-    setLoading(true);
-    try {
-      const body = await deduplicatedGet<
-        { data?: SessionsPayload | DeviceSession[] } | SessionsPayload | DeviceSession[]
-      >("/auth/sessions");
-      if (!mountedRef.current) return;
-      const payload = (
-        body && !Array.isArray(body) && "data" in body ? body.data ?? body : body
-      ) as SessionsPayload | DeviceSession[] | undefined;
-      const rows = Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload?.devices)
-        ? payload.devices
-        : [];
-      const totals = Array.isArray(payload) ? undefined : payload;
-      const max = Number(totals?.maxDevices);
-
-      setSessions(rows);
-      setLimit({
-        active: Number.isFinite(Number(totals?.activeDevices))
-          ? Number(totals?.activeDevices)
-          : new Set(rows.map((row) => row.deviceId ?? row.id)).size,
-        max: Number.isFinite(max) ? max : 0,
-        unlimited: totals?.unlimited === true || max === 0,
-      });
-      setError("");
-    } catch (cause) {
-      if (mountedRef.current) {
-        setError(getApiErrorMessage(cause, "Unable to load active sessions."));
-      }
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadSessions();
-  }, [loadSessions]);
-
-  return { sessions, limit, loading, error, reload: loadSessions };
+export function useAccountSessions(enabled = true) {
+  const view = usePageView<SessionsData>(PROFILE_PAGE, { view: "sessions" }, enabled);
+  const data = view.data;
+  return {
+    sessions: data ? data.devices : null,
+    limit: data ? { active: data.activeDevices, max: data.maxDevices, unlimited: data.unlimited } : null,
+    loading: view.loading,
+    error: view.error,
+    reload: view.reload,
+  };
 }

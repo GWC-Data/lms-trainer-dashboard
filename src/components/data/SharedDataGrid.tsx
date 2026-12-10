@@ -22,13 +22,6 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 
 type AnyRow = Record<string, unknown>;
 
-/**
- * Shared AG Grid Community theme following Trainer Portal visual tokens:
- * - Clean white canvas & #F6F7F9 header strip
- * - Inter/Geist sans typography, 12.5px header (600), 13.5px body (400)
- * - 42px header height, 14px horizontal cell padding, light neutral borders
- * - #DE896A reserved strictly for interactive accent states
- */
 export const trainerGridTheme = themeQuartz.withParams({
   backgroundColor: "#FFFFFF",
   dataBackgroundColor: "#FFFFFF",
@@ -68,7 +61,6 @@ export interface SharedGridColumn<T = AnyRow> {
   header: string;
   cell?: (row: T) => React.ReactNode;
   align?: "left" | "center" | "right";
-  /** Optional header cell class (e.g. to align a header independently of the built-in right-align reversal). */
   headerClass?: string;
   className?: string;
   width?: number;
@@ -83,11 +75,8 @@ export interface SharedDataGridProps<T = AnyRow> {
   caption: string;
   rows: T[];
   rowKey: (row: T) => string;
-  /** Declarative column definitions (mapped cleanly to AG Grid ColDefs). */
   columns?: SharedGridColumn<T>[];
-  /** Full AG Grid column definitions for screens needing custom cellRenderers. */
   columnDefs?: ColDef<T>[];
-  /** Standard row height is 48px; use 56–60px for two-line content rows. */
   rowHeight?: number;
   headerHeight?: number;
   loading?: boolean;
@@ -99,16 +88,12 @@ export interface SharedDataGridProps<T = AnyRow> {
   emptyAction?: React.ReactNode;
   emptyState?: React.ReactNode;
   toolbar?: React.ReactNode;
-  /** Optional right-aligned row action controls. */
   actions?: (row: T) => React.ReactNode;
   actionsWidth?: number;
   actionsMinWidth?: number;
   actionsMaxWidth?: number;
-  /** Optional override for the Actions header cell class. */
   actionsHeaderClass?: string;
-  /** Keep the Actions column fixed at the right edge while the rest scrolls horizontally. */
   actionsPinned?: boolean;
-  /** Server-side pagination metadata & handlers. */
   page: number;
   totalPages: number;
   totalRecords: number;
@@ -117,8 +102,6 @@ export interface SharedDataGridProps<T = AnyRow> {
   onPageSize?: (size: number) => void;
   containerClassName?: string;
   footerClassName?: string;
-  /** Optional row click handler (ignored when clicking links or buttons inside a cell). */
-  /** Whole-row click or Enter on a focused cell. The event lets callers honour Ctrl/Cmd+click and the clicked column. */
   onRowClick?: (row: T, event?: MouseEvent | KeyboardEvent) => void;
 }
 
@@ -137,7 +120,6 @@ function buildColDefFromColumn<T>(col: SharedGridColumn<T>): ColDef<T> {
     colId: col.key,
     field: col.key as never,
     headerName: col.header,
-    // Long dynamic headers (assessment names) stay readable through the header tooltip.
     headerTooltip: col.header,
     ...(col.pinned ? { pinned: col.pinned } : {}),
     minWidth: col.minWidth ?? (isRight ? 96 : 130),
@@ -182,11 +164,6 @@ function buildColDefFromColumn<T>(col: SharedGridColumn<T>): ColDef<T> {
   };
 }
 
-/**
- * Shared AG Grid Community wrapper for Trainer Portal listing tables.
- * Preserves server-side pagination, SSR hydration safety, consistent typography,
- * neutral #F6F7F9 headers, and accessible error/empty states.
- */
 export function SharedDataGrid<T = AnyRow>({
   caption,
   rows,
@@ -225,8 +202,6 @@ export function SharedDataGrid<T = AnyRow>({
   React.useEffect(() => {
     setMounted(true);
   }, []);
-  // On narrow containers frozen columns would take most of the width: keep only the last frozen-left column
-  // (the trainee name) pinned, capped in width, and let the rest scroll with the data.
   const narrow = sectionWidth > 0 && sectionWidth < 640;
 
   const resolvedColumns = React.useMemo<ColDef<T>[]>(() => {
@@ -398,7 +373,6 @@ export function SharedDataGrid<T = AnyRow>({
                     if (target instanceof Element && target.closest("a, button, input, select, textarea")) {
                       return;
                     }
-                    // A drag that selected text is not a click on the row.
                     const selection = typeof window !== "undefined" ? window.getSelection() : null;
                     if (selection && !selection.isCollapsed && selection.toString().trim() !== "") return;
                     onRowClick(event.data, event.event as MouseEvent | undefined);
@@ -416,7 +390,6 @@ export function SharedDataGrid<T = AnyRow>({
                   }
                 : undefined
             }
-            // With a row action the cells take keyboard focus (Tab into the grid, arrows, Enter opens the row).
             suppressCellFocus={!onRowClick}
             suppressDragLeaveHidesColumns
             pagination={false}

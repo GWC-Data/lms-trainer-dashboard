@@ -1,22 +1,4 @@
-import { apiClient, deduplicatedGet } from "@/services/api/apiClient";
-import { listAll, type Envelope } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-
-/**
- * Trainer module viewer.
- *   GET /modules/:moduleId                       one module (access follows the course scope)
- *   GET /materials?moduleId=&status=ACTIVE        materials the trainer may see for that module
- *   GET /materials/:materialId/file[?download=1]  the file, streamed through the API from the private bucket
- */
-
-export async function getModule(moduleId: string): Promise<Row> {
-  const response = await deduplicatedGet<Envelope<Row>>(`/modules/${encodeURIComponent(moduleId)}`);
-  return response.data;
-}
-
-export function listModuleMaterials(moduleId: string): Promise<Row[]> {
-  return listAll("/materials", { moduleId, status: "ACTIVE" });
-}
+import { apiClient } from "@/services/api/apiClient";
 
 export const materialFilePath = (materialId: string, download = false) =>
   `/materials/${encodeURIComponent(materialId)}/file${download ? "?download=1" : ""}`;
@@ -26,7 +8,6 @@ export interface MaterialBlob {
   contentType: string;
 }
 
-/** Fetches the authorised file as a Blob. Server error bodies (JSON inside a blob) become readable messages. */
 export async function fetchMaterialBlob(materialId: string, signal?: AbortSignal): Promise<MaterialBlob> {
   try {
     const response = await apiClient.get<Blob>(materialFilePath(materialId), { responseType: "blob", signal });

@@ -24,7 +24,6 @@ export interface ConfirmDialogProps {
   onConfirm: () => void | Promise<void>;
 }
 
-/** Accessible application confirmation dialog replacing blocking window.confirm prompts. */
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -80,4 +79,3 @@ export function ConfirmDialog({
     </Dialog>
   );
 }
-

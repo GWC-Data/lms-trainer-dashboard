@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Maximize2, Minimize2 } from "lucide-react";
 import { StatusBadge } from "@/components/data/StatusBadge";
@@ -16,46 +16,19 @@ import {
 } from "@/features/materials/MaterialViewer";
 import viewerStyles from "@/features/materials/MaterialViewer.module.css";
 import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
-import { attachmentPath, getAssignment, type AssignmentRecord } from "@/services/api/assignmentsApi";
+import { attachmentPath } from "@/services/api/assignmentsApi";
+import { ASSIGNMENTS_PAGE, type AssignmentDetail } from "@/services/pages/assignments";
 
-/**
- * Inline assignment attachment preview workspace (/trainer/assignments/[assignmentId]/attachment).
- * Reuses the shared MaterialViewer & workspace layout so trainers can read attachments directly in the portal.
- */
 export default function AssignmentAttachmentPage({ assignmentId }: { assignmentId: string }) {
-  const [assignment, setAssignment] = useState<AssignmentRecord | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
+  const view = usePageView<AssignmentDetail>(ASSIGNMENTS_PAGE, { view: "detail", id: assignmentId });
+  const assignment = view.data;
+  const notFound = view.errorStatus === 404 || view.errorStatus === 400;
 
   usePublishCrumbTitle(assignmentId, assignment?.title);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    getAssignment(assignmentId, controller.signal)
-      .then((record) => {
-        if (!controller.signal.aborted) setAssignment(record);
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        const status = (cause as { response?: { status?: number } })?.response?.status;
-        setAssignment(null);
-        setError({
-          message: parseApiError(cause, "The assignment could not be loaded.").message,
-          notFound: status === 404 || status === 400,
-        });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [assignmentId, tick]);
 
   const materialAdapter = useMemo<Row | null>(() => {
     if (!assignment) return null;
@@ -104,7 +77,7 @@ export default function AssignmentAttachmentPage({ assignmentId }: { assignmentI
     </Link>
   );
 
-  if (loading) {
+  if (!assignment && view.loading) {
     return (
       <div
         className={cn(viewerStyles.workspaceShell, "flex min-w-0 flex-col gap-4")}
@@ -119,7 +92,7 @@ export default function AssignmentAttachmentPage({ assignmentId }: { assignmentI
     );
   }
 
-  if (error || !assignment || !materialAdapter) {
+  if (!assignment || !materialAdapter) {
     return (
       <div className={cn(viewerStyles.pageEnter, "space-y-4")}>
         {backLink}
@@ -128,15 +101,15 @@ export default function AssignmentAttachmentPage({ assignmentId }: { assignmentI
           className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-12 text-center"
         >
           <p className="text-[15px] font-semibold text-[#142B49]">
-            {error?.notFound ? "Assignment not found" : "The attachment could not be loaded"}
+            {notFound ? "Assignment not found" : "The attachment could not be loaded"}
           </p>
           <p className="max-w-md text-[13px] text-[#64748B]">
-            {error?.notFound
+            {notFound
               ? "This assignment does not exist, or it is not part of a batch you are assigned to."
-              : error?.message}
+              : view.error}
           </p>
-          {!error?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+          {!notFound && (
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}

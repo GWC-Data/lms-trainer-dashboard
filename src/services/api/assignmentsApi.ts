@@ -1,97 +1,9 @@
 import { apiClient } from "@/services/api/apiClient";
-import { emitDataChanged } from "@/lib/dataEvents";
-
-/**
- * Classroom assignments (backend: modules/assignments, migration 0032). Trainees submit nothing: the trainer records the
- * marks. Everything is scoped to one authorised batch on the server.
- *
- *   GET  /assignments                              list (+ meta.summary KPIs)
- *   POST /assignments  (multipart, optional file)  create for one batch
- *   PUT  /assignments/:id (multipart)              edit / publish / close
- *   GET  /assignments/:id/marks                    complete roster with evaluations
- *   PUT  /assignments/:id/marks                    save marks (manual and Excel confirm share this)
- *   GET  /assignments/:id/marks/template           .xlsx template
- *   POST /assignments/:id/marks/preview            validate a completed template (writes nothing)
- *   GET  /reports/batches/:batchId/assignments[/export]
- */
 
 export type AssignmentStatus = "DRAFT" | "PUBLISHED" | "CLOSED";
 
-export interface AssignmentScopeBatch {
+interface SavedAssignment {
   id: string;
-  batchId: string;
-  batchName: string;
-  institutionId: string | null;
-  institutionName: string | null;
-  status: string;
-  hasActivity: boolean;
-}
-
-export interface AssignmentRecord {
-  id: string;
-  title: string;
-  description: string | null;
-  status: AssignmentStatus;
-  maxMarks: number;
-  scheduledStart: string | null;
-  scheduledEnd: string | null;
-  batchId: string;
-  batchName: string;
-  batchCode: string;
-  /** Effective lifecycle status of the batch (ACTIVE, PLANNED, ENDED, COMPLETED, CANCELLED). */
-  batchStatus?: string;
-  courseId: string;
-  courseName: string;
-  institutionId: string | null;
-  institutionName: string | null;
-  attachmentName: string | null;
-  attachmentMimeType: string | null;
-  attachmentSizeBytes: number | null;
-  eligibleCount?: number;
-  evaluatedCount?: number;
-  createdBy?: string;
-  hasActivity?: boolean;
-  scopeBatches?: AssignmentScopeBatch[];
-}
-
-export interface AssignmentListSummary {
-  total: number;
-  published: number;
-  pendingEvaluations: number;
-}
-
-export interface AssignmentListQuery {
-  institutionId?: string;
-  courseId?: string;
-  batchId?: string;
-  status?: string;
-  search?: string;
-  page: number;
-  limit: number;
-}
-
-export async function listAssignments(query: AssignmentListQuery, signal?: AbortSignal) {
-  const response = await apiClient.get<{
-    data: AssignmentRecord[];
-    pagination: { page: number; totalPages: number; totalRecords: number };
-    meta?: { summary?: AssignmentListSummary };
-  }>("/assignments", {
-    params: {
-      institutionId: query.institutionId || undefined,
-      courseId: query.courseId || undefined,
-      batchId: query.batchId || undefined,
-      assignmentStatus: query.status || undefined,
-      search: query.search || undefined,
-      page: query.page,
-      limit: query.limit,
-    },
-    signal,
-  });
-  return {
-    rows: response.data.data,
-    pagination: response.data.pagination,
-    summary: response.data.meta?.summary ?? { total: 0, published: 0, pendingEvaluations: 0 },
-  };
 }
 
 export interface AssignmentFormValues {
@@ -100,7 +12,6 @@ export interface AssignmentFormValues {
   title: string;
   description: string;
   maxMarks: string;
-  /** Local date-time (YYYY-MM-DDTHH:mm) or "". */
   scheduledStart: string;
   scheduledEnd: string;
   status: AssignmentStatus;
@@ -127,7 +38,6 @@ function toFormData(
   return form;
 }
 
-/** Upload progress (0-100) reporter for the multipart requests below. */
 const progressHandler = (onProgress?: (percent: number) => void) =>
   onProgress
     ? (event: { loaded: number; total?: number }) => {
@@ -135,32 +45,25 @@ const progressHandler = (onProgress?: (percent: number) => void) =>
       }
     : undefined;
 
-export async function getAssignment(id: string, signal?: AbortSignal): Promise<AssignmentRecord> {
-  const response = await apiClient.get<{ data: AssignmentRecord }>(`/assignments/${encodeURIComponent(id)}`, { signal });
-  return response.data.data;
-}
-
 export async function createAssignment(
   values: AssignmentFormValues,
   file: File | null,
   onProgress?: (percent: number) => void
-): Promise<AssignmentRecord> {
-  const response = await apiClient.post<{ data: AssignmentRecord }>("/assignments", toFormData(values, file, true), {
+): Promise<SavedAssignment> {
+  const response = await apiClient.post<{ data: SavedAssignment }>("/assignments", toFormData(values, file, true), {
     headers: { "Content-Type": undefined },
     onUploadProgress: progressHandler(onProgress),
   });
-  emitDataChanged("/assignments");
   return response.data.data;
 }
 
-export interface AssignmentDistributionItemResult {
+interface AssignmentDistributionItemResult {
   batchId: string;
   status: "CREATED" | "EXISTS" | "FAILED";
-  assignment?: AssignmentRecord;
   message?: string;
 }
 
-export interface AssignmentDistributionResponse {
+interface AssignmentDistributionResponse {
   results: AssignmentDistributionItemResult[];
   summary: { requested: number; created: number; existing: number; failed: number };
 }
@@ -183,7 +86,6 @@ export async function distributeAssignments(
     headers: { "Content-Type": undefined },
     onUploadProgress: progressHandler(onProgress),
   });
-  emitDataChanged("/assignments");
   return response.data.data;
 }
 
@@ -192,8 +94,8 @@ export async function updateAssignment(
   values: Partial<AssignmentFormValues>,
   file: File | null,
   onProgress?: (percent: number) => void
-): Promise<AssignmentRecord> {
-  const response = await apiClient.put<{ data: AssignmentRecord }>(
+): Promise<SavedAssignment> {
+  const response = await apiClient.put<{ data: SavedAssignment }>(
     `/assignments/${encodeURIComponent(id)}`,
     toFormData(values, file, false, true),
     {
@@ -201,37 +103,10 @@ export async function updateAssignment(
       onUploadProgress: progressHandler(onProgress),
     }
   );
-  emitDataChanged("/assignments");
   return response.data.data;
 }
 
-export interface RegisterRow {
-  enrollmentId: string;
-  traineeId: string;
-  registrationNumber: string;
-  name: string;
-  status: "PENDING" | "EVALUATED";
-  maxMarks: number;
-  obtainedMarks: number | null;
-  percentage: number | null;
-  remarks: string | null;
-  evaluatedAt: string | null;
-  evaluatedBy: string | null;
-  version: number;
-}
-
-export interface MarksRegister {
-  assignment: AssignmentRecord;
-  rows: RegisterRow[];
-  summary: { eligible: number; evaluated: number; pending: number };
-}
-
-export async function getMarksRegister(id: string, signal?: AbortSignal): Promise<MarksRegister> {
-  const response = await apiClient.get<{ data: MarksRegister }>(`/assignments/${encodeURIComponent(id)}/marks`, { signal });
-  return response.data.data;
-}
-
-export interface MarkEntryInput {
+interface MarkEntryInput {
   enrollmentId: string;
   obtainedMarks: number;
   remarks: string | null;
@@ -243,14 +118,13 @@ export async function saveMarks(id: string, entries: MarkEntryInput[], source: "
     `/assignments/${encodeURIComponent(id)}/marks`,
     { entries, source }
   );
-  emitDataChanged("/assignments");
   return response.data.data;
 }
 
 export const marksTemplatePath = (id: string) => `/assignments/${encodeURIComponent(id)}/marks/template`;
 export const attachmentPath = (id: string, download = true) => `/assignments/${encodeURIComponent(id)}/attachment${download ? "?download=1" : ""}`;
 
-export interface MarksPreviewRow {
+interface MarksPreviewRow {
   rowNumber: number;
   registrationNumber: string;
   traineeName: string;
@@ -278,75 +152,3 @@ export async function previewMarks(id: string, file: File): Promise<MarksPreview
   });
   return response.data.data;
 }
-
-// ---------------------------------------------------------------------------
-// Assignment report
-// ---------------------------------------------------------------------------
-
-export type AssignmentState = "EVALUATED" | "PENDING";
-
-export interface ReportAssignment {
-  id: string;
-  title: string;
-  maxMarks: number;
-  status: string;
-  dueDate: string | null;
-}
-
-export interface AssignmentReportCell {
-  assignmentId: string;
-  state: AssignmentState;
-  obtainedMarks: number | null;
-  maxMarks: number;
-  percentage: number | null;
-  evaluatedAt: string | null;
-  remarks: string | null;
-}
-
-export interface AssignmentReportRow {
-  traineeId: string;
-  registrationNumber: string;
-  name: string;
-  cells: AssignmentReportCell[];
-  totalAssignments: number;
-  evaluatedAssignments: number;
-  pendingAssignments: number;
-}
-
-export interface AssignmentReport {
-  batch: { id: string; name: string; code: string; courseName: string; institutionName: string };
-  assignments: ReportAssignment[];
-  selectedAssignment: ReportAssignment | null;
-  summary: {
-    population: "TRAINEES" | "ASSIGNMENTS";
-    total: number;
-    evaluated: number;
-    pending: number;
-    averagePercentage: number | null;
-    totalTrainees: number;
-    totalAssignments: number;
-  };
-  rows: AssignmentReportRow[];
-  pagination: { page: number; limit: number; totalRecords: number; totalPages: number };
-}
-
-export async function getAssignmentReport(
-  batchId: string,
-  query: { assignmentId?: string; status?: string; search?: string; page: number; limit: number },
-  signal?: AbortSignal
-): Promise<AssignmentReport> {
-  const response = await apiClient.get<{ data: AssignmentReport }>(`/reports/batches/${encodeURIComponent(batchId)}/assignments`, {
-    params: {
-      assignmentId: query.assignmentId || undefined,
-      status: query.status || undefined,
-      search: query.search || undefined,
-      page: query.page,
-      limit: query.limit,
-    },
-    signal,
-  });
-  return response.data.data;
-}
-
-export const assignmentExportPath = (batchId: string, assignmentId?: string) =>
-  `/reports/batches/${encodeURIComponent(batchId)}/assignments/export${assignmentId ? `?assignmentId=${encodeURIComponent(assignmentId)}` : ""}`;

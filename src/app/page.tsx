@@ -1,27 +1,9 @@
-"use client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { SIGNED_IN_HOME } from "@/lib/postLoginPath";
+import { REFRESH_COOKIE } from "@/server/backend";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useAppSelector } from "@/store/hooks";
-import { SessionLoader } from "@/components/ui/SessionLoader";
-
-export default function RootPage() {
-  const router = useRouter();
-  const { user, status, isBootstrapping } = useAppSelector((state) => state.auth);
-
-  useEffect(() => {
-    if (!isBootstrapping) {
-      if (status === "SUCCESS" && user) {
-        if (String(user.role ?? "").toUpperCase() === "TRAINER") {
-          router.replace("/trainer/dashboard");
-        } else {
-          router.replace("/login");
-        }
-      } else {
-        router.replace("/login");
-      }
-    }
-  }, [user, status, isBootstrapping, router]);
-
-  return <SessionLoader label="Getting your workspace ready…" />;
+export default async function RootPage() {
+  const hasSession = (await cookies()).has(REFRESH_COOKIE);
+  redirect(hasSession ? SIGNED_IN_HOME : "/login");
 }

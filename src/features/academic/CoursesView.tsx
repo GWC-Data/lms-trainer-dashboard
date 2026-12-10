@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { navigateRow } from "@/lib/navigateRow";
 import {
   ArrowRight,
@@ -29,18 +29,22 @@ import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { parseApiError } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
-import { onDataChanged } from "@/lib/dataEvents";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { cn } from "@/lib/utils";
+import {
+  COURSES_PAGE,
+  type CourseFilterOptions,
+  type CourseRow,
+  type CourseSummary,
+} from "@/services/pages/courses";
 import { useAppSelector } from "@/store/hooks";
+import { readStoredInstitution, writeStoredInstitution } from "./storedInstitution";
 import styles from "./CoursesView.module.css";
 
 const COURSES_PAGE_SIZE = 12;
 const INSTITUTION_STORAGE_KEY = "trainer.courses.institutionId";
+const FILTER_KEYS = ["institutionId", "deliveryMode", "status"] as const;
 
 type ViewMode = "grid" | "list";
 
@@ -48,23 +52,6 @@ const formatDelivery = (value: unknown) => {
   const raw = String(value ?? "").trim();
   if (!raw) return "—";
   return raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
-};
-
-const readStoredInstitution = (): string => {
-  try {
-    return sessionStorage.getItem(INSTITUTION_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-};
-
-const writeStoredInstitution = (institutionId: string) => {
-  try {
-    if (institutionId) sessionStorage.setItem(INSTITUTION_STORAGE_KEY, institutionId);
-    else sessionStorage.removeItem(INSTITUTION_STORAGE_KEY);
-  } catch {
-    /* ignore storage errors */
-  }
 };
 
 interface CourseVisualStyle {
@@ -106,7 +93,6 @@ const courseVisual = (name: string, index: number): CourseVisualStyle => {
   };
 };
 
-/** Counts up once when real values first arrive; afterwards (filtering, refresh) values update instantly. */
 function useCountUp(target: number, ready: boolean, doneRef: { current: boolean }) {
   const [value, setValue] = useState(target);
   useEffect(() => {
@@ -132,280 +118,60 @@ function useCountUp(target: number, ready: boolean, doneRef: { current: boolean 
 }
 
 export function CoursesPage() {
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const queryInstitutionId = searchParams.get("institutionId")?.trim() || "";
-
   const user = useAppSelector((state) => state.auth.user);
   const canRead = Boolean(user?.permissions?.includes("course:read"));
-  const canReadModules = Boolean(user?.permissions?.includes("module:read"));
 
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
-  const [deliveryFilter, setDeliveryFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [institutionPick, setInstitutionPick] = useState<string>(
-    () => queryInstitutionId || readStoredInstitution()
-  );
+  const [storedInstitution] = useState(() => readStoredInstitution(INSTITUTION_STORAGE_KEY));
 
-  const [allCourses, setAllCourses] = useState<Row[]>([]);
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [modulesByCourse, setModulesByCourse] = useState<Record<string, Row[]>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
-  const forceNextFetchRef = useRef(false);
+  const query = usePageQuery<CourseRow, CourseSummary, CourseFilterOptions>(COURSES_PAGE, {
+    filterKeys: FILTER_KEYS,
+    defaultFilters: storedInstitution ? { institutionId: storedInstitution } : {},
+    defaultLimit: COURSES_PAGE_SIZE,
+    enabled: canRead,
+  });
+  const { setFilter, reload } = query;
 
-  // Sync URL ?institutionId=... when navigating back from Course Details.
-  useEffect(() => {
-    if (queryInstitutionId) {
-      setInstitutionPick(queryInstitutionId);
-    }
-  }, [queryInstitutionId]);
+  const institutions = query.options?.institutions ?? [];
+  const institutionPick = query.filters.institutionId ?? "";
+  const pickIsKnown = institutions.some((i) => i.id === institutionPick);
+  const optionsLoaded = query.options !== null;
+  const institutionFilter = pickIsKnown ? institutionPick : "";
+  const selectedInstitutionName = institutions.find((i) => i.id === institutionFilter)?.name ?? "";
 
   useEffect(() => {
-    const next = search.trim();
-    if (next === term) return;
-    const id = setTimeout(() => {
-      setTerm(next);
-      setPage(1);
-    }, 200);
-    return () => clearTimeout(id);
-  }, [search, term]);
-
-  useEffect(
-    () =>
-      onDataChanged(() => {
-        forceNextFetchRef.current = true;
-        setTick((v) => v + 1);
-      }, "/courses"),
-    []
-  );
-
-  const reload = useCallback(() => {
-    forceNextFetchRef.current = true;
-    setTick((v) => v + 1);
-  }, []);
+    if (optionsLoaded && institutionPick && !pickIsKnown) {
+      setFilter("institutionId", "");
+      reload();
+    }
+  }, [optionsLoaded, institutionPick, pickIsKnown, setFilter, reload]);
 
   useEffect(() => {
-    if (!canRead) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const force = forceNextFetchRef.current;
-    forceNextFetchRef.current = false;
+    if (optionsLoaded) writeStoredInstitution(INSTITUTION_STORAGE_KEY, institutionFilter);
+  }, [institutionFilter, optionsLoaded]);
 
-    setLoading(true);
-    setError("");
+  const deliveryFilter = query.filters.deliveryMode ?? "";
+  const statusFilter = query.filters.status ?? "";
+  const deliveryOptions = [
+    { value: "", label: "Delivery: All" },
+    ...(query.options?.deliveryModes ?? []).map((m) => ({ value: m, label: `Delivery: ${formatDelivery(m)}` })),
+  ];
 
-    Promise.all([listAll("/courses", {}, force), listAll("/batches", {}, force)])
-      .then(([courseRows, batchRows]) => {
-        if (cancelled) return;
-        const activeBatches = batchRows.filter((b) => !isBatchCancelled(b));
-        setAllCourses(courseRows);
-        setBatches(activeBatches);
-
-        // Fetch module details only for courses taught across >1 institution so per-institution
-        // module counts exclude batch-specific modules from other institutions.
-        if (!canReadModules) {
-          setModulesByCourse({});
-          return;
-        }
-        const instsPerCourse = new Map<string, Set<string>>();
-        for (const b of activeBatches) {
-          const cId = String(b.courseId ?? "");
-          const instId = String(b.institutionId ?? "");
-          if (!cId || !instId) continue;
-          let set = instsPerCourse.get(cId);
-          if (!set) {
-            set = new Set<string>();
-            instsPerCourse.set(cId, set);
-          }
-          set.add(instId);
-        }
-        const sharedCourseIds = Array.from(instsPerCourse.entries())
-          .filter(([, insts]) => insts.size > 1)
-          .map(([cId]) => cId);
-
-        if (sharedCourseIds.length === 0) {
-          setModulesByCourse({});
-          return;
-        }
-
-        Promise.all(
-          sharedCourseIds.map(async (courseId) => {
-            const mods = await listAll(
-              `/courses/${encodeURIComponent(courseId)}/modules`,
-              {},
-              force
-            ).catch(() => null);
-            return [courseId, mods] as const;
-          })
-        ).then((entries) => {
-          if (cancelled) return;
-          const map: Record<string, Row[]> = {};
-          for (const [cId, mods] of entries) {
-            if (Array.isArray(mods)) map[cId] = mods;
-          }
-          setModulesByCourse(map);
-        });
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(parseApiError(cause, "Unable to load courses.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [canRead, canReadModules, tick]);
-
-  // All eligible institutions populated dynamically from the trainer's assigned batches.
-  const institutions = useMemo(
-    () =>
-      Array.from(
-        batches.reduce((map, b) => {
-          const id = String(b.institutionId ?? "");
-          if (id) map.set(id, String(b.institutionName ?? "Institution"));
-          return map;
-        }, new Map<string, string>())
-      )
-        .map(([id, name]) => ({ id, name }))
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [batches]
-  );
-
-  // "" = All institutions (the default). A saved/typed value that is no longer one of the trainer's institutions falls
-  // back to All.
-  const institutionFilter = useMemo(() => {
-    return institutionPick && institutions.some((i) => i.id === institutionPick) ? institutionPick : "";
-  }, [institutions, institutionPick]);
-
-  const selectedInstitutionName = useMemo(
-    () => institutions.find((i) => i.id === institutionFilter)?.name ?? "",
-    [institutions, institutionFilter]
-  );
-
-  // Persist the pick (including "All" = nothing stored) so navigating to Course Details and back keeps context.
-  useEffect(() => {
-    if (institutions.length > 0) writeStoredInstitution(institutionFilter);
-  }, [institutionFilter, institutions.length]);
-
-  // Scope courses strictly to the selected institution with exact per-institution batch & module counts.
-  const scopedCourses = useMemo<Row[]>(() => {
-    const batchesByCourse = new Map<string, Set<string>>();
-    const institutionsByCourse = new Map<string, Set<string>>();
-    for (const b of batches) {
-      if (institutionFilter && String(b.institutionId ?? "") !== institutionFilter) continue;
-      const cId = String(b.courseId ?? "");
-      if (cId && b.institutionName) {
-        const names = institutionsByCourse.get(cId) ?? new Set<string>();
-        names.add(String(b.institutionName));
-        institutionsByCourse.set(cId, names);
-      }
-      const bId = String(b.id ?? "");
-      if (!cId || !bId) continue;
-      let set = batchesByCourse.get(cId);
-      if (!set) {
-        set = new Set<string>();
-        batchesByCourse.set(cId, set);
-      }
-      set.add(bId);
-    }
-
-    return allCourses
-      .filter((r) => batchesByCourse.has(String(r.id)))
-      .map((r) => {
-        const cId = String(r.id);
-        const instBatchIds = batchesByCourse.get(cId)!;
-        const courseModules = modulesByCourse[cId];
-        const scopedModuleCount = courseModules
-          ? courseModules.filter(
-              (m) =>
-                String(m.status ?? "").toUpperCase() !== "ARCHIVED" &&
-                (!m.batchId || instBatchIds.has(String(m.batchId)))
-            ).length
-          : Number(r.moduleCount ?? 0);
-
-        return {
-          ...r,
-          batchCount: instBatchIds.size,
-          moduleCount: scopedModuleCount,
-          // In "All institutions" a course taught in two institutions lists both, so no row hides where it runs.
-          institutionName: institutionFilter
-            ? selectedInstitutionName
-            : Array.from(institutionsByCourse.get(cId) ?? []).sort((x, y) => x.localeCompare(y)).join(", "),
-        };
-      });
-  }, [allCourses, batches, institutionFilter, modulesByCourse, selectedInstitutionName]);
-
-  const deliveryOptions = useMemo(() => {
-    const modes = new Set<string>();
-    for (const row of scopedCourses) {
-      const mode = String(row.deliveryMode ?? "").trim().toUpperCase();
-      if (mode) modes.add(mode);
-    }
-    return [
-      { value: "ALL", label: "Delivery: All" },
-      ...[...modes].map((m) => ({ value: m, label: `Delivery: ${formatDelivery(m)}` })),
-    ];
-  }, [scopedCourses]);
-
-  const visibleRows = useMemo(() => {
-    const q = term.toLowerCase();
-    return scopedCourses.filter((row) => {
-      if (q) {
-        const name = String(row.name ?? "").toLowerCase();
-        const code = String(row.code ?? "").toLowerCase();
-        const desc = String(row.description ?? "").toLowerCase();
-        if (!name.includes(q) && !code.includes(q) && !desc.includes(q)) return false;
-      }
-      if (
-        deliveryFilter !== "ALL" &&
-        String(row.deliveryMode ?? "").trim().toUpperCase() !== deliveryFilter
-      ) {
-        return false;
-      }
-      if (
-        statusFilter !== "ALL" &&
-        String(row.status ?? "").trim().toUpperCase() !== statusFilter
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [scopedCourses, term, deliveryFilter, statusFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(visibleRows.length / COURSES_PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedRows = useMemo(
-    () => visibleRows.slice((safePage - 1) * COURSES_PAGE_SIZE, safePage * COURSES_PAGE_SIZE),
-    [visibleRows, safePage]
-  );
-
-  // KPIs reflect all courses/batches for the selected institution.
-  const assignedCount = scopedCourses.length;
-  const activeCount = useMemo(
-    () => scopedCourses.filter((r) => String(r.status ?? "").trim().toUpperCase() === "ACTIVE").length,
-    [scopedCourses]
-  );
-  const batchAssignmentsCount = useMemo(
-    () => scopedCourses.reduce((sum, r) => sum + Number(r.batchCount ?? 0), 0),
-    [scopedCourses]
-  );
+  const summary = query.summary;
+  const loading = query.loading;
+  const error = query.error;
+  const rows = query.rows;
+  const totalPages = Math.max(1, query.meta.totalPages);
+  const safePage = Math.min(query.page, totalPages);
 
   const [gridRef, gridWidth] = useElementWidth<HTMLDivElement>();
   const countDoneRef = useRef(false);
   const [introDone, setIntroDone] = useState(false);
-  const kpiReady = !(loading && allCourses.length === 0);
-  const assignedAnimated = useCountUp(assignedCount, kpiReady, countDoneRef);
-  const activeAnimated = useCountUp(activeCount, kpiReady, countDoneRef);
-  const batchesAnimated = useCountUp(batchAssignmentsCount, kpiReady, countDoneRef);
+  const kpiReady = summary !== null;
+  const assignedAnimated = useCountUp(summary?.assigned ?? 0, kpiReady, countDoneRef);
+  const activeAnimated = useCountUp(summary?.active ?? 0, kpiReady, countDoneRef);
+  const batchesAnimated = useCountUp(summary?.batchAssignments ?? 0, kpiReady, countDoneRef);
   useEffect(() => {
     if (!kpiReady) return;
     const id = setTimeout(() => {
@@ -426,25 +192,18 @@ export function CoursesPage() {
     );
   }
 
-  const hasCourseFilters = Boolean(term || deliveryFilter !== "ALL" || statusFilter !== "ALL");
-  const activeFilterCount = [deliveryFilter !== "ALL", statusFilter !== "ALL"].filter(
-    Boolean
-  ).length;
+  const hasCourseFilters = Boolean(query.search || deliveryFilter || statusFilter);
+  const activeFilterCount = [deliveryFilter, statusFilter].filter(Boolean).length;
 
-  // Skeletons only on the very first load; a refresh keeps the current content on screen.
-  const showSkeleton = loading && allCourses.length === 0;
+  const showSkeleton = loading && rows.length === 0;
   const animateIntro = !introDone;
 
-  // Columns follow the real content width (sidebar excluded), 1-4 columns of at least ~290px.
   const columns = gridWidth > 0 ? Math.max(1, Math.min(4, Math.floor((gridWidth + 16) / (290 + 16)))) : 1;
   const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
 
   const clearCourseFilters = () => {
-    setSearch("");
-    setTerm("");
-    setDeliveryFilter("ALL");
-    setStatusFilter("ALL");
-    setPage(1);
+    query.setFilterValues({ deliveryMode: "", status: "" });
+    query.clearSearch();
   };
 
   const courseHref = (courseId: string) =>
@@ -466,7 +225,6 @@ export function CoursesPage() {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-4">
-      {/* 1. Editorial banner: existing image blended into the surface */}
       <section
         aria-label="Courses workspace banner"
         className={`relative flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white sm:h-[132px] sm:flex-row sm:items-center ${styles.bannerEnter}`}
@@ -505,7 +263,6 @@ export function CoursesPage() {
         </div>
       </section>
 
-      {/* 2. KPI cards (scoped to selected institution) */}
       <section aria-label="Course summary metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {kpis.map(({ label, value, Icon }, i) => (
           <div
@@ -533,7 +290,6 @@ export function CoursesPage() {
         ))}
       </section>
 
-      {/* 3. Unified toolbar */}
       <div className="flex flex-col gap-3 rounded-[8px] border border-[#E5E7EB] bg-white p-3 sm:flex-row sm:flex-wrap sm:items-center xl:flex-nowrap">
         <div className="w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
           <label htmlFor="courses-search" className="sr-only">
@@ -543,8 +299,8 @@ export function CoursesPage() {
             id="courses-search"
             type="search"
             placeholder="Search courses..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={query.searchInput}
+            onChange={(e) => query.setSearchInput(e.target.value)}
             className="h-11 max-sm:min-h-11 rounded-[6px] text-[13px]"
           />
         </div>
@@ -599,7 +355,7 @@ export function CoursesPage() {
                     type="button"
                     variant="outline"
                     size="icon"
-                    onClick={reload}
+                    onClick={() => reload()}
                     disabled={loading}
                     aria-label="Refresh courses"
                     className="h-11 w-11 max-sm:h-11 max-sm:w-11 shrink-0 rounded-[6px] transition-colors duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
@@ -624,8 +380,8 @@ export function CoursesPage() {
                 aria-label="Filter by institution"
                 value={institutionFilter}
                 onValueChange={(val) => {
-                  setInstitutionPick(val);
-                  setPage(1);
+                  setFilter("institutionId", val);
+                  reload();
                 }}
                 placeholder="All institutions"
                 options={[{ value: "", label: "All institutions" }, ...institutions.map((i) => ({ value: i.id, label: i.name }))]}
@@ -645,10 +401,7 @@ export function CoursesPage() {
             <DropdownSelect
               aria-label="Filter by delivery mode"
               value={deliveryFilter}
-              onValueChange={(val) => {
-                setDeliveryFilter(val);
-                setPage(1);
-              }}
+              onValueChange={(val) => setFilter("deliveryMode", val)}
               options={deliveryOptions}
               className="h-11 max-sm:min-h-11 rounded-[6px] bg-white text-[13px]"
             />
@@ -658,12 +411,9 @@ export function CoursesPage() {
             <DropdownSelect
               aria-label="Filter by status"
               value={statusFilter}
-              onValueChange={(val) => {
-                setStatusFilter(val);
-                setPage(1);
-              }}
+              onValueChange={(val) => setFilter("status", val)}
               options={[
-                { value: "ALL", label: "Status: All" },
+                { value: "", label: "Status: All" },
                 { value: "ACTIVE", label: "Status: Active" },
                 { value: "DRAFT", label: "Status: Draft" },
                 { value: "ARCHIVED", label: "Status: Archived" },
@@ -674,7 +424,6 @@ export function CoursesPage() {
         </ResponsiveFilters>
       </div>
 
-      {/* 4. Courses content (measured wrapper drives the column count) */}
       <div ref={gridRef} className="min-w-0">
         {showSkeleton ? (
           viewMode === "grid" ? (
@@ -720,11 +469,11 @@ export function CoursesPage() {
             className="flex flex-col items-center gap-3 rounded-[8px] border border-[#E5E7EB] bg-white px-6 py-10 text-center"
           >
             <p className="text-sm text-destructive">{error}</p>
-            <Button variant="outline" size="sm" onClick={reload}>
+            <Button variant="outline" size="sm" onClick={() => reload()}>
               Try again
             </Button>
           </div>
-        ) : visibleRows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <div className="flex min-h-[200px] flex-col items-center justify-center rounded-[8px] border border-dashed border-[#E2E8F0] bg-white px-6 py-8 text-center">
             <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-[6px] border border-[#F5D0C5] bg-[#FDF3F0] text-[#DE896A]">
               <BookOpen className="h-5 w-5 stroke-[1.75]" aria-hidden="true" />
@@ -747,14 +496,14 @@ export function CoursesPage() {
           </div>
         ) : viewMode === "grid" ? (
           <div key="grid" className={`grid items-stretch gap-4 ${styles.viewSwap}`} style={gridStyle}>
-            {pagedRows.map((row, index) => {
-              const id = String(row.id);
-              const name = String(row.name ?? "Untitled Course");
-              const code = String(row.code ?? "");
-              const status = String(row.status ?? "ACTIVE").toUpperCase();
-              const moduleCount = Number(row.moduleCount ?? 0);
-              const batchCount = Number(row.batchCount ?? 0);
-              const instName = String(row.institutionName ?? selectedInstitutionName ?? "");
+            {rows.map((row, index) => {
+              const id = row.id;
+              const name = row.name || "Untitled Course";
+              const code = row.code ?? "";
+              const status = (row.status || "ACTIVE").toUpperCase();
+              const moduleCount = row.moduleCount;
+              const batchCount = row.batchCount;
+              const instName = row.institutionName ?? selectedInstitutionName;
               const cover = courseVisual(name, index);
               const Icon = cover.Icon;
 
@@ -874,12 +623,12 @@ export function CoursesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9]">
-                  {pagedRows.map((row, index) => {
-                    const id = String(row.id);
-                    const name = String(row.name ?? "Untitled Course");
-                    const code = String(row.code ?? "");
-                    const status = String(row.status ?? "ACTIVE").toUpperCase();
-                    const instName = String(row.institutionName ?? selectedInstitutionName ?? "—");
+                  {rows.map((row, index) => {
+                    const id = row.id;
+                    const name = row.name || "Untitled Course";
+                    const code = row.code ?? "";
+                    const status = (row.status || "ACTIVE").toUpperCase();
+                    const instName = row.institutionName ?? (selectedInstitutionName || "—");
                     const cover = courseVisual(name, index);
                     const Icon = cover.Icon;
 
@@ -927,10 +676,10 @@ export function CoursesPage() {
                           </Badge>
                         </td>
                         <td className="px-3 py-3 text-center align-middle text-[13px] font-medium text-[#142B49] tabular-nums">
-                          {Number(row.moduleCount ?? 0)}
+                          {row.moduleCount}
                         </td>
                         <td className="px-3 py-3 text-center align-middle text-[13px] font-medium text-[#142B49] tabular-nums">
-                          {Number(row.batchCount ?? 0)}
+                          {row.batchCount}
                         </td>
                         <td className="px-3 py-3 align-middle">
                           <StatusBadge status={status} showDot />
@@ -957,18 +706,17 @@ export function CoursesPage() {
         )}
       </div>
 
-      {/* Pagination */}
       {!error && totalPages > 1 && (
         <div className="flex items-center justify-between rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3 text-xs text-[#64748B]">
           <span className="tabular-nums">
-            {visibleRows.length} {visibleRows.length === 1 ? "course" : "courses"} · Page {safePage}{" "}
+            {query.meta.totalRecords} {query.meta.totalRecords === 1 ? "course" : "courses"} · Page {safePage}{" "}
             of {totalPages}
           </span>
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setPage(safePage - 1)}
+              onClick={() => query.setPage(safePage - 1)}
               disabled={safePage <= 1 || loading}
             >
               <ChevronLeft className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
@@ -977,7 +725,7 @@ export function CoursesPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setPage(safePage + 1)}
+              onClick={() => query.setPage(safePage + 1)}
               disabled={safePage >= totalPages || loading}
             >
               Next

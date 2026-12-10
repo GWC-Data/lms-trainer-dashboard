@@ -8,75 +8,27 @@ export type UserRole =
 
 export interface BackendUser {
   id: string;
+  firstName?: string | null;
+  lastName?: string | null;
   email: string;
-  firstName?: string;
-  lastName?: string;
-  fullName?: string;
-  name?: string;
   role: UserRole;
   permissions?: string[];
-  institutions?: {id:string;name:string;type:string;typeName?:string | null;code?:string}[];
-  organizations?: {id:string;name:string}[];
-  institutionId?: string | null;
-  institutionName?: string | null;
-  status?: string;
-  phone?: string;
-  avatar?: string;
-  createdAt?: string;
+  profilePhotoPath?: string | null;
+  institutions?: { id: string; name: string; type: string; typeName?: string | null; code?: string | null }[];
+  organizations?: { id: string; name: string }[];
 }
-
-/** Which dashboard a sign-in is for. The server refuses a role that does not belong on it. */
-export type PortalName = "ADMIN" | "TRAINER" | "TRAINEE";
 
 export interface LoginPayload {
   email: string;
   password?: string;
   deviceId?: string;
-  /** Set by authApi; callers never pass it. */
-  portal?: PortalName;
-  /** Retry after DEVICE_LIMIT_REACHED: end the account's other sessions and sign in here. */
   signOutOthers?: boolean;
+  next?: string;
 }
 
-export interface LoginResponseData {
-  success?: boolean;
-  accessToken?: string;
-  tokenExpiry?: number;
-  user?: BackendUser;
-  requiresOtp?: boolean;
-  verificationId?: string;
-  method?: "EMAIL_OTP" | "SMS_OTP";
-  expiresAt?: string;
-  message?: string;
-}
-
-export interface VerifyOtpPayload {
-  verificationId: string;
-  otp: string;
-  deviceId?: string;
-  portal?: PortalName;
-  signOutOthers?: boolean;
-}
-
-export interface VerifyOtpResponseData {
-  success?: boolean;
-  accessToken: string;
-  tokenExpiry?: number;
-  user: BackendUser;
-  message?: string;
-}
-
-export interface ResendOtpPayload {
-  verificationId: string;
-  deviceId?: string;
-}
-
-export interface SessionRestoreResponseData {
-  success?: boolean;
-  message?: string;
-  accessToken: string;
-  tokenExpiry?: number;
-  user: BackendUser;
+export interface LoginResult {
+  redirectTo: string;
+  mustChangePassword?: boolean;
 }
 
 export interface ForgotPasswordPayload {

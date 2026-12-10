@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ComponentType, type CSSProperties } from "react";
+import { useMemo, useState, type ComponentType, type CSSProperties } from "react";
 import {
   Building2,
   Check,
@@ -27,86 +27,15 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { apiErrorMessage } from "@/lib/apiErrors";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { cn } from "@/lib/utils";
 import {
-  getMyHierarchy,
+  PROFILE_PAGE,
   type HierarchyBranch,
-  type HierarchyCourse,
-  type MyHierarchy as MyHierarchyData,
-} from "@/services/api/trainerHierarchyApi";
+  type HierarchyInstitution,
+  type HierarchyOptions,
+} from "@/services/pages/profile";
 import { TeachingAssignments } from "./TeachingAssignments";
-
-function dedupeBranches(rawBranches: HierarchyBranch[] | undefined): HierarchyBranch[] {
-  if (!Array.isArray(rawBranches) || rawBranches.length === 0) return [];
-
-  const branchMap = new Map<
-    string,
-    { branch: HierarchyBranch; courses: Map<string, HierarchyCourse>; hadDuplicate: boolean }
-  >();
-
-  for (const branch of rawBranches) {
-    const instId = branch?.institution?.id ? String(branch.institution.id) : "";
-    if (!instId) continue;
-
-    let entry = branchMap.get(instId);
-    if (!entry) {
-      entry = {
-        branch,
-        courses: new Map<string, HierarchyCourse>(),
-        hadDuplicate: false,
-      };
-      branchMap.set(instId, entry);
-    } else {
-      entry.hadDuplicate = true;
-    }
-
-    for (const course of branch.courses ?? []) {
-      const courseId = course?.id ? String(course.id) : "";
-      if (!courseId) continue;
-
-      const existingCourse = entry.courses.get(courseId);
-      const seenBatches = new Map(
-        (existingCourse?.batches ?? []).map((b) => [String(b.id), b])
-      );
-      for (const batch of course.batches ?? []) {
-        const batchId = batch?.id ? String(batch.id) : "";
-        if (!batchId || seenBatches.has(batchId)) continue;
-        seenBatches.set(batchId, batch);
-      }
-
-      const batches = Array.from(seenBatches.values());
-      const trainees = batches.reduce((sum, b) => sum + Number(b.enrolled ?? 0), 0);
-      entry.courses.set(courseId, {
-        ...course,
-        batches,
-        trainees,
-      });
-    }
-  }
-
-  return Array.from(branchMap.values()).map(({ branch, courses, hadDuplicate }) => {
-    const courseList = Array.from(courses.values());
-    const batchCount = courseList.reduce((sum, c) => sum + c.batches.length, 0);
-    if (
-      !hadDuplicate &&
-      courseList.length === (branch.courses?.length ?? 0) &&
-      batchCount === branch.totals?.batches
-    ) {
-      return { ...branch, courses: courseList };
-    }
-    const traineeCount = courseList.reduce((sum, c) => sum + c.trainees, 0);
-    return {
-      ...branch,
-      courses: courseList,
-      totals: {
-        courses: courseList.length,
-        batches: batchCount,
-        trainees: traineeCount,
-      },
-    };
-  });
-}
 
 type Icon = ComponentType<{ className?: string }>;
 type Tone = "platform" | "org" | "category" | "institution" | "you";
@@ -129,7 +58,7 @@ const MOTION_CSS = `
 const STEP = 55;
 const delay = (ms: number): CSSProperties => ({ animationDelay: `${ms}ms` });
 
-
+const HIERARCHY_PARAMS = { view: "hierarchy" };
 
 const buildHierarchyPath = (
   branch: HierarchyBranch,
@@ -191,7 +120,6 @@ const buildHierarchyPath = (
   return nodes;
 };
 
-/** Soft tint per level: card surface and border, icon colour. */
 const TONES: Record<Tone, { card: string; icon: string }> = {
   platform: { card: "border-[#F8DECF] bg-[#FFF8F4]", icon: "text-[#DE896A]" },
   org: { card: "border-[#D8E5FF] bg-[#EEF4FF]", icon: "text-[#2F5BD3]" },
@@ -205,7 +133,6 @@ function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
   const Glyph = node.icon;
   const isYou = node.tone === "you";
   const isInstitution = node.tone === "institution";
-  // The institution's city is not on the card; it is part of the tooltip.
   const tooltip = isYou ? undefined : [node.name, node.meta].filter(Boolean).join(" · ");
 
   return (
@@ -250,7 +177,6 @@ function PathCard({ node, delayMs }: { node: PathNode; delayMs: number }) {
   );
 }
 
-/** Decorative link between two cards: a thin line with a round chevron button; a down chevron when stacked. */
 function PathConnector() {
   return (
     <span aria-hidden="true" className="relative flex h-9 shrink-0 items-center justify-center sm:h-auto sm:w-9">
@@ -263,10 +189,6 @@ function PathConnector() {
   );
 }
 
-/**
- * The reporting path. A single row when it fits; from 640px the same row scrolls horizontally with faded edges when the
- * cards would drop below their minimum width; under 640px the cards stack with down connectors.
- */
 function ReportingPath({ nodes, label }: { nodes: PathNode[]; label: string }) {
   return (
     <div
@@ -293,24 +215,24 @@ function ReportingPath({ nodes, label }: { nodes: PathNode[]; label: string }) {
 }
 
 function InstitutionSelector({
-  branches,
+  institutions,
   active,
   onSelect,
 }: {
-  branches: HierarchyBranch[];
-  active: HierarchyBranch;
+  institutions: HierarchyInstitution[];
+  active: HierarchyInstitution;
   onSelect: (institutionId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
 
-  if (branches.length <= 1) {
+  if (institutions.length <= 1) {
     return (
       <div
         className="flex min-h-9 max-w-full items-center gap-2 rounded-[6px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-[13px] font-medium text-[#142B49] sm:max-w-[400px]"
-        title={active.institution.name}
+        title={active.name}
       >
         <Building2 className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-        <span className="break-words leading-[18px]">{active.institution.name}</span>
+        <span className="break-words leading-[18px]">{active.name}</span>
       </div>
     );
   }
@@ -328,7 +250,7 @@ function InstitutionSelector({
         >
           <span className="flex min-w-0 items-center gap-2">
             <Building2 className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
-            <span className="truncate">{active.institution.name}</span>
+            <span className="truncate">{active.name}</span>
           </span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
         </Button>
@@ -339,27 +261,25 @@ function InstitutionSelector({
           <CommandList>
             <CommandEmpty>No institution found.</CommandEmpty>
             <CommandGroup>
-              {branches.map((branch) => {
-                const isSelected = branch.institution.id === active.institution.id;
-                const label = branch.institution.district
-                  ? `${branch.institution.name} ${branch.institution.district}`
-                  : branch.institution.name;
+              {institutions.map((institution) => {
+                const isSelected = institution.id === active.id;
+                const label = institution.district ? `${institution.name} ${institution.district}` : institution.name;
                 return (
                   <CommandItem
-                    key={branch.institution.id}
+                    key={institution.id}
                     value={label}
                     onSelect={() => {
-                      onSelect(branch.institution.id);
+                      onSelect(institution.id);
                       setOpen(false);
                     }}
                     className="flex items-start justify-between gap-2 px-3 py-2"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-[13px] font-medium leading-[18px] text-[#142B49]">
-                        {branch.institution.name}
+                        {institution.name}
                       </p>
-                      {branch.institution.district && (
-                        <p className="text-[11.5px] text-[#64748B]">{branch.institution.district}</p>
+                      {institution.district && (
+                        <p className="text-[11.5px] text-[#64748B]">{institution.district}</p>
                       )}
                     </div>
                     <Check
@@ -386,62 +306,43 @@ export function MyHierarchy({
 }: {
   trainerName: string;
   platformName?: string;
-  /** Accepted for compatibility; the reporting path no longer shows an avatar. */
   photoSrc?: string;
 }) {
-  const [state, setState] = useState<{ data: MyHierarchyData | null; error: string; loading: boolean }>({
-    data: null,
-    error: "",
-    loading: true,
+  const query = usePageQuery<never, never, HierarchyOptions>(PROFILE_PAGE, {
+    params: HIERARCHY_PARAMS,
+    filterKeys: ["institutionId"],
+    syncUrl: false,
+    paged: false,
   });
-  const [tick, setTick] = useState(0);
-  const [selected, setSelected] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setState((s) => ({ ...s, error: "", loading: true }));
-    getMyHierarchy(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setState({ data, error: "", loading: false });
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) {
-          setState({
-            data: null,
-            error: apiErrorMessage(cause, "Your organisational hierarchy could not be loaded."),
-            loading: false,
-          });
-        }
-      });
-    return () => controller.abort();
-  }, [tick]);
-
-  const branches = useMemo(() => dedupeBranches(state.data?.branches), [state.data?.branches]);
-  const active = branches.find((b) => b.institution.id === selected) ?? branches[0];
+  const active = query.data as HierarchyBranch | null;
+  const institutions = query.options?.institutions ?? [];
   const nodes = useMemo(
     () => (active ? buildHierarchyPath(active, trainerName, platformName) : []),
     [active, trainerName, platformName]
   );
 
-  // Changes only when the real path changes, so the entrance animation replays for new data but not for a no-op refresh.
   const pathSignature = nodes.map((node) => `${node.key}:${node.name}`).join("|");
 
   const toolbar = (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {active && (
-        <InstitutionSelector branches={branches} active={active} onSelect={(id) => setSelected(id)} />
+        <InstitutionSelector
+          institutions={institutions}
+          active={active.institution}
+          onSelect={(id) => query.setFilter("institutionId", id)}
+        />
       )}
       <Button
         type="button"
         variant="outline"
         size="icon"
         className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
-        onClick={() => setTick((n) => n + 1)}
-        disabled={state.loading}
+        onClick={() => query.reload()}
+        disabled={query.loading}
         aria-label="Refresh hierarchy"
       >
         <RefreshCw
-          className={cn("h-4 w-4", state.loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]")}
+          className={cn("h-4 w-4", query.loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]")}
           aria-hidden="true"
         />
       </Button>
@@ -454,7 +355,6 @@ export function MyHierarchy({
     <section aria-label="Organisational hierarchy and teaching assignments" className="min-w-0 space-y-4">
       <style>{MOTION_CSS}</style>
 
-      {/* Section header: the institution selected here scopes both the path and the assignments below */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[16px] font-semibold leading-6 text-[#142B49]">Organisational hierarchy</h2>
@@ -466,15 +366,15 @@ export function MyHierarchy({
       </div>
 
       <div className="min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white">
-        {state.loading ? (
+        {query.loading ? (
           <div className="space-y-3 p-4 sm:p-5" role="status" aria-label="Loading hierarchy">
             <Skeleton className="h-24 w-full rounded-[8px]" />
             <Skeleton className="h-32 w-full rounded-[8px]" />
           </div>
-        ) : state.error ? (
+        ) : query.error ? (
           <div role="alert" className="flex flex-col items-start gap-2 p-4 sm:p-5">
-            <p className="text-[13px] text-destructive">{state.error}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+            <p className="text-[13px] text-destructive">{query.error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => query.reload()}>
               Try again
             </Button>
           </div>

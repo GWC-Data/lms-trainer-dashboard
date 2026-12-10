@@ -1,34 +1,50 @@
 import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, InternalAxiosRequestConfig } from "axios";
+import { emitDataChanged } from "@/lib/dataEvents";
+import { noteApiActivity } from "@/lib/idleSession";
 import { ApiErrorInfo, ApiStateStatus } from "../types/common.types";
 
-const RAW_API_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080/api/v1";
-export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
+export const API_BASE_URL = "/api/v1";
 
-let inMemoryAccessToken: string | null = null;
+declare module "axios" {
+  interface AxiosRequestConfig {
+    silentErrors?: boolean;
+  }
+}
+
+export const API_ERROR_EVENT = "teqcertify:api-error";
+
+const announceFailure = (error: AxiosError): void => {
+  if (typeof window === "undefined" || error.code === "ERR_CANCELED" || error.config?.silentErrors) return;
+  const status = error.response?.status;
+  const message = !error.response
+    ? "Could not reach the server. Check your connection and try again."
+    : status !== undefined && status >= 500
+      ? "Something went wrong on our side. Please try again in a moment."
+      : null;
+  if (message) window.dispatchEvent(new CustomEvent(API_ERROR_EVENT, { detail: { message } }));
+};
+
+const XHR_HEADER = { "X-Requested-With": "XMLHttpRequest" } as const;
+
+let sessionKey: string | null = null;
 let onTokenExpiredCallback: (() => void) | null = null;
 let isRefreshing = false;
 let failedQueue: Array<{
-  resolve: (token: string) => void;
+  resolve: () => void;
   reject: (error: unknown) => void;
 }> = [];
 
-const processQueue = (error: unknown, token: string | null = null) => {
+const processQueue = (error: unknown) => {
   failedQueue.forEach((promise) => {
-    if (error) {
-      promise.reject(error);
-    } else if (token) {
-      promise.resolve(token);
-    }
+    if (error) promise.reject(error);
+    else promise.resolve();
   });
   failedQueue = [];
 };
 
-export const setApiClientToken = (token: string | null): void => {
-  inMemoryAccessToken = token;
-};
-
-export const getApiClientToken = (): string | null => {
-  return inMemoryAccessToken;
+export const setApiClientSession = (userId: string | null): void => {
+  sessionKey = userId;
+  if (userId === null) clearGetCache();
 };
 
 export const setOnTokenExpiredCallback = (callback: () => void): void => {
@@ -37,35 +53,45 @@ export const setOnTokenExpiredCallback = (callback: () => void): void => {
 
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
-  withCredentials: true, // Required for httpOnly refreshToken cookie transmission
+  withCredentials: true,
   timeout: 30000,
   headers: {
     "Content-Type": "application/json",
+    ...XHR_HEADER,
   },
 });
 
-// Request Interceptor: Attach in-memory Bearer token
-apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    if (inMemoryAccessToken) {
-      config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
-    }
-
-    // NOTE: Multi-institution scoping header (e.g. X-Institution-Id) is NOT attached
-    // until the backend team verifies the contract in Phase 2. Kept strictly blocked.
-
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-// Coalesce in-flight concurrent GET requests with identical URL + params
-// to eliminate duplicate network calls (e.g. from React StrictMode double-mounting or multiple widgets)
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
+const resolvedGets = new Map<string, { at: number; data: unknown }>();
+let lastWriteAt = 0;
+
+const canonicalKey = (url: string, params?: unknown): string => {
+  const entries = Object.entries((params ?? {}) as Record<string, unknown>)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([key, value]): [string, string] => [key, String(value)])
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${sessionKey ?? ""}|${url}?${new URLSearchParams(entries).toString()}`;
+};
+
+export const clearGetCache = (): void => {
+  lastWriteAt = Date.now();
+  resolvedGets.clear();
+  inFlightGetRequests.clear();
+};
+
+export function peekResolvedGet<T = unknown>(url: string, maxAgeMs: number, params?: unknown): T | undefined {
+  const entry = resolvedGets.get(canonicalKey(url, params));
+  return entry && Date.now() - entry.at < maxAgeMs ? (entry.data as T) : undefined;
+}
+
+export function seedResolvedGet(url: string, data: unknown, startedAt: number, params?: unknown): void {
+  if (startedAt < lastWriteAt) return;
+  if (resolvedGets.size > 200) resolvedGets.clear();
+  resolvedGets.set(canonicalKey(url, params), { at: Date.now(), data });
+}
 
 export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestConfig): Promise<T> {
-  const paramsKey = config?.params ? JSON.stringify(config.params) : "";
-  const key = `${url}?${paramsKey}`;
+  const key = canonicalKey(url, config?.params);
 
   if (inFlightGetRequests.has(key)) {
     return inFlightGetRequests.get(key) as Promise<T>;
@@ -75,7 +101,7 @@ export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestC
     .get<T>(url, config)
     .then((response) => response.data)
     .finally(() => {
-      inFlightGetRequests.delete(key);
+      if (inFlightGetRequests.get(key) === promise) inFlightGetRequests.delete(key);
     });
 
   inFlightGetRequests.set(key, promise);
@@ -84,55 +110,49 @@ export function deduplicatedGet<T = unknown>(url: string, config?: AxiosRequestC
 
 const REFRESH_LOCK = "teqcertify-session-refresh";
 
-/** Which dashboard this build is. Sent on sign-in and on every refresh. */
-export const PORTAL = "TRAINER" as const;
+let inFlightRefresh: Promise<void> | null = null;
 
-/**
- * POST /auth/refresh, serialised across tabs. The refresh token rotates on every use
- * and every tab shares the same cookie. Two tabs refreshing at once would present the
- * same token twice, and the server treats the second use as theft and ends the session.
- * Taking a lock makes each refresh use the cookie the previous one just wrote.
- */
-let inFlightRefresh: Promise<unknown> | null = null;
-
-export const refreshSessionData = <T = any>(): Promise<T> => {
-  // One refresh at a time in this tab: every caller (bootstrap, retries, parallel 401s) shares the pending request
-  // instead of presenting the same rotating token twice. The request is never aborted or given a client timeout:
-  // the server rotates the token when it handles the request, so abandoning the response loses the new cookie.
-  if (inFlightRefresh) return inFlightRefresh as Promise<T>;
-  const pending = refreshSessionOnce<T>().finally(() => {
+const refreshSession = (): Promise<void> => {
+  if (inFlightRefresh) return inFlightRefresh;
+  const pending = refreshSessionOnce().finally(() => {
     if (inFlightRefresh === pending) inFlightRefresh = null;
   });
   inFlightRefresh = pending;
   return pending;
 };
 
-const refreshSessionOnce = <T = any>(): Promise<T> => {
-  const run = async (): Promise<T> => {
-    // `portal` tells the server which dashboard is asking. The refresh cookie is
-    // host-only and browsers ignore the port, so on localhost this app, the trainee
-    // app and the admin app share one cookie: without this the server would hand
-    // back whichever session was created last and this tab would adopt it. With it,
-    // a session belonging to another dashboard is refused (403 PORTAL_MISMATCH)
-    // and — importantly — left unrotated, so that dashboard keeps working.
-    const response = await axios.post(
-      `${API_BASE_URL}/auth/refresh`,
-      { portal: PORTAL },
-      { withCredentials: true }
-    );
-    return ((response.data as any)?.data ?? response.data) as T;
+const refreshSessionOnce = (): Promise<void> => {
+  const run = async (): Promise<void> => {
+    await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, headers: XHR_HEADER });
   };
   if (typeof navigator === "undefined" || !navigator.locks) return run();
-  return navigator.locks.request(REFRESH_LOCK, run) as Promise<T>;
+  return navigator.locks.request(REFRESH_LOCK, run).then(() => undefined);
 };
 
-// Public auth routes answer 401 for an unusable link (INVALID_TOKEN / TOKEN_EXPIRED / TOKEN_USED). There is no session to
-// refresh there, and refreshing would replace that answer with the refresh failure and sign the visitor out.
-const PUBLIC_AUTH_PATHS = ["/auth/reset-password", "/auth/forgot-password", "/auth/accept-invite", "/auth/verify-otp", "/auth/resend-otp"];
+const BACKGROUND_PATH = /^\/(auth\/(me|refresh|session|sessions)|notifications\/unread-count|health)(\/|$|\?)/;
+const countsAsActivity = (url?: string): boolean =>
+  Boolean(url) && !BACKGROUND_PATH.test((url ?? "").split("?", 1)[0]);
 
-// Response Interceptor: 401 Refresh Handling and Token Lifecycle
+const WRITE_METHODS = new Set(["post", "put", "patch", "delete"]);
+const NOT_A_DATA_WRITE = /^\/(auth|notifications)(\/|$|\?)|\/preview(\/|$|\?)/;
+
+const isDataWrite = (config?: InternalAxiosRequestConfig): boolean => {
+  const url = (config?.url ?? "").split("?", 1)[0];
+  return WRITE_METHODS.has((config?.method ?? "get").toLowerCase()) && !NOT_A_DATA_WRITE.test(url);
+};
+
+const PUBLIC_AUTH_PATHS = ["/auth/reset-password", "/auth/forgot-password", "/auth/accept-invite"];
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.status < 300 && countsAsActivity(response.config?.url)) {
+      noteApiActivity();
+    }
+    if (response.status < 300 && isDataWrite(response.config)) {
+      clearGetCache();
+      emitDataChanged(response.config?.url ?? "");
+    }
+    return response;
+  },
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & {
       _retry?: boolean;
@@ -148,13 +168,10 @@ apiClient.interceptors.response.use(
       !PUBLIC_AUTH_PATHS.some((path) => originalRequest.url?.includes(path))
     ) {
       if (isRefreshing) {
-        return new Promise<string>((resolve, reject) => {
+        return new Promise<void>((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         })
-          .then((newToken) => {
-            originalRequest.headers.Authorization = `Bearer ${newToken}`;
-            return apiClient(originalRequest);
-          })
+          .then(() => apiClient(originalRequest))
           .catch((err) => Promise.reject(err));
       }
 
@@ -162,34 +179,16 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshData = await refreshSessionData<{ accessToken?: string; user?: { role?: string } }>();
-        const newAccessToken = refreshData?.accessToken;
-
-        const refreshedRole = String(refreshData?.user?.role ?? "").toUpperCase();
-        if (newAccessToken && refreshedRole && refreshedRole !== "TRAINER") {
-          // The shared browser cookie now belongs to another portal's account: end this tab's session locally only.
-          throw new Error("The browser session belongs to a different portal.");
-        }
-
-        if (newAccessToken) {
-          setApiClientToken(newAccessToken);
-          processQueue(null, newAccessToken);
-          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-          return apiClient(originalRequest);
-        } else {
-          throw new Error("Refresh token response missing access token");
-        }
+        await refreshSession();
+        processQueue(null);
+        return apiClient(originalRequest);
       } catch (refreshErr) {
-        processQueue(refreshErr, null);
-        // Only a rejected session signs the user out. A network error keeps them
-        // signed in. 403 is the cross-dashboard cookie: this tab has no session of
-        // its own, so it clears its token and shows the sign-in page — the other
-        // dashboard's session is untouched on the server.
+        processQueue(refreshErr);
         if (
           axios.isAxiosError(refreshErr) &&
           (refreshErr.response?.status === 401 || refreshErr.response?.status === 403)
         ) {
-          setApiClientToken(null);
+          setApiClientSession(null);
           if (onTokenExpiredCallback) {
             onTokenExpiredCallback();
           }
@@ -200,19 +199,11 @@ apiClient.interceptors.response.use(
       }
     }
 
+    announceFailure(error);
     return Promise.reject(error);
   }
 );
 
-/**
- * Diagnostic categorization utility that precisely distinguishes:
- * - Empty record collections vs
- * - Endpoint router unreachability vs
- * - Specific database record misses vs
- * - Physical network disconnection vs
- * - Authorization denials vs
- * - Internal server faults
- */
 export function categorizeApiError(
   error: unknown,
   endpoint?: string
@@ -229,7 +220,6 @@ export function categorizeApiError(
       axiosErr.message ||
       "Unknown API Error";
 
-    // 1. Network connectivity failures (DNS failure, ECONNREFUSED, timeout, offline)
     if (axiosErr.code === "ERR_NETWORK" || (!axiosErr.response && axiosErr.request)) {
       return {
         status: "NETWORK_ERROR",
@@ -243,7 +233,6 @@ export function categorizeApiError(
       };
     }
 
-    // 2. Authentication failures
     if (statusCode === 401) {
       return {
         status: "UNAUTHENTICATED",
@@ -256,7 +245,6 @@ export function categorizeApiError(
       };
     }
 
-    // 3. Authorization / Permission blocks
     if (statusCode === 403) {
       return {
         status: "FORBIDDEN",
@@ -269,7 +257,6 @@ export function categorizeApiError(
       };
     }
 
-    // 4. HTTP 404: Distinguish endpoint unavailable from specific database record not found
     if (statusCode === 404) {
       const responseText = typeof responseData === "string" ? responseData : "";
       const isRouteMissing =
@@ -302,7 +289,6 @@ export function categorizeApiError(
       };
     }
 
-    // 5. 501 Not Implemented
     if (statusCode === 501) {
       return {
         status: "UNAVAILABLE",
@@ -315,7 +301,6 @@ export function categorizeApiError(
       };
     }
 
-    // 6. 5xx Server errors
     if (statusCode && statusCode >= 500) {
       return {
         status: "SERVER_ERROR",
@@ -328,7 +313,6 @@ export function categorizeApiError(
       };
     }
 
-    // Default error
     return {
       status: "SERVER_ERROR",
       errorInfo: {
@@ -340,7 +324,6 @@ export function categorizeApiError(
     };
   }
 
-  // Non-Axios error
   const fallbackMessage = error instanceof Error ? error.message : "An unexpected client-side error occurred";
   return {
     status: "SERVER_ERROR",

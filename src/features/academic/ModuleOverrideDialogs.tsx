@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, Info } from "lucide-react";
 import { toast } from "sonner";
 import { FormField } from "@/components/forms/FormField";
@@ -17,79 +17,41 @@ import {
 } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/textarea";
-import { listAll } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
+import { useLookups } from "@/hooks/useLookups";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { customizeModule, hideModule, resetModule, type BatchRef } from "./moduleOverrides";
 
-/** The trainer's own batches of one course that can still be changed (not completed / cancelled). */
 export function useCourseBatches(courseId: string, enabled = true): { batches: BatchRef[]; loading: boolean } {
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!enabled || !courseId) return;
-    let cancelled = false;
-    setLoading(true);
-    listAll("/batches")
-      .then((list) => {
-        if (!cancelled) setRows(list);
-      })
-      .catch(() => {
-        if (!cancelled) setRows([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [courseId, enabled]);
+  const lookups = useLookups(["batches"], { courseId }, enabled && Boolean(courseId));
   const batches = useMemo(
     () =>
-      rows
-        .filter((b) => String(b.courseId ?? "") === courseId && isBatchEligibleForNewContent(b))
+      lookups.batches
+        .filter(isBatchEligibleForNewContent)
         .map((b): BatchRef => ({
-          batchId: String(b.id),
-          batchName: String(b.name ?? "Batch"),
-          institutionId: b.institutionId ? String(b.institutionId) : undefined,
-          institutionName: b.institutionName ? String(b.institutionName) : undefined,
+          batchId: b.id,
+          batchName: b.name || "Batch",
+          institutionId: b.institutionId,
+          institutionName: b.institutionName,
         }))
         .sort((a, b) => (a.institutionName ?? "").localeCompare(b.institutionName ?? "") || a.batchName.localeCompare(b.batchName)),
-    [rows, courseId]
+    [lookups.batches]
   );
-  return { batches, loading };
+  return { batches, loading: lookups.loading };
 }
 
-/**
- * Batches that came from a module's override lists (reset / remove of a copy) only carry an id and a name. Fill in the
- * institution from the trainer's own batch list so the checklist can tell identically named batches apart.
- */
 function useWithInstitutions(batches: BatchRef[], enabled: boolean): BatchRef[] {
   const missing = batches.some((b) => !b.institutionName);
-  const [rows, setRows] = useState<Row[]>([]);
-  useEffect(() => {
-    if (!enabled || !missing) return;
-    let cancelled = false;
-    listAll("/batches")
-      .then((list) => {
-        if (!cancelled) setRows(list);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, missing]);
+  const lookups = useLookups(["batches"], {}, enabled && missing);
   return useMemo(() => {
-    if (!missing || rows.length === 0) return batches;
-    const byId = new Map(rows.map((r) => [String(r.id), r]));
+    if (!missing || lookups.batches.length === 0) return batches;
+    const byId = new Map(lookups.batches.map((r) => [r.id, r]));
     return batches.map((b) => {
       const row = byId.get(b.batchId);
-      return b.institutionName || !row
-        ? b
-        : { ...b, institutionId: row.institutionId ? String(row.institutionId) : undefined, institutionName: row.institutionName ? String(row.institutionName) : undefined };
+      return b.institutionName || !row ? b : { ...b, institutionId: row.institutionId, institutionName: row.institutionName };
     });
-  }, [batches, rows, missing]);
+  }, [batches, lookups.batches, missing]);
 }
 
 const institutionKey = (b: BatchRef): string => b.institutionId ?? b.institutionName ?? "";
@@ -110,7 +72,6 @@ function BatchChecklist({
 }) {
   const toggle = (id: string, on: boolean) => onChange(on ? [...selected, id] : selected.filter((x) => x !== id));
   const all = batches.length > 0 && selected.length === batches.length;
-  // Two or more institutions: group the batches under an institution heading (never one flat, ambiguous list).
   const grouped = spansInstitutions(batches);
   const groups = grouped
     ? Array.from(
@@ -186,41 +147,34 @@ const headerClass = "shrink-0 space-y-0 border-b border-[#E5E7EB] px-5 py-4 pr-1
 const bodyClass = "min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4";
 const footerClass = "shrink-0 gap-2 border-t border-[#E5E7EB] px-5 py-3";
 
-/**
- * Initial selection when a dialog opens (and whenever its batch list changes):
- *  - opened from a page filtered to one institution -> only that institution's batches;
- *  - all batches belong to one institution -> all of them (nothing ambiguous to choose between);
- *  - batches of 2+ institutions and no institution in context -> none, the trainer must choose.
- */
-function useSelection(open: boolean, batches: BatchRef[], preselectInstitutionId?: string, initial?: string[]) {
-  const key = batches.map((b) => `${b.batchId}:${institutionKey(b)}`).join(",");
-  const [selected, setSelected] = useState<string[]>([]);
-  useEffect(() => {
-    if (!open) return;
-    if (initial?.length) return setSelected(initial);
-    const inContext = preselectInstitutionId ? batches.filter((b) => b.institutionId === preselectInstitutionId) : [];
-    setSelected(inContext.length > 0 ? inContext.map((b) => b.batchId) : spansInstitutions(batches) ? [] : batches.map((b) => b.batchId));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, key, preselectInstitutionId]);
-  return [selected, setSelected] as const;
+const defaultSelection = (batches: BatchRef[], preselectInstitutionId?: string): string[] => {
+  const inContext = preselectInstitutionId ? batches.filter((b) => b.institutionId === preselectInstitutionId) : [];
+  if (inContext.length > 0) return inContext.map((b) => b.batchId);
+  return spansInstitutions(batches) ? [] : batches.map((b) => b.batchId);
+};
+
+function useSelection(open: boolean, batches: BatchRef[], preselectInstitutionId?: string) {
+  const signature = open ? `${batches.map((b) => `${b.batchId}:${institutionKey(b)}`).join(",")}|${preselectInstitutionId ?? ""}` : "";
+  const [state, setState] = useState<{ signature: string; selected: string[] }>({ signature: "", selected: [] });
+  if (state.signature !== signature) {
+    setState({ signature, selected: open ? defaultSelection(batches, preselectInstitutionId) : state.selected });
+  }
+  const setSelected = useCallback((selected: string[]) => setState((current) => ({ ...current, selected })), []);
+  return [state.selected, setSelected] as const;
 }
 
 export interface OverrideDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The shared module (or a copy / hidden row for reset). */
   module: Row;
-  /** Candidate batches; for reset these are the batches that can be reset. */
   batches: BatchRef[];
   loading?: boolean;
-  /** The institution the opening page is filtered to; only its batches are preselected. */
   preselectInstitutionId?: string;
   onDone: () => void;
 }
 
 type FormErrors = Partial<Record<"title" | "description" | "sequence" | "batches" | "form", string>>;
 
-/** Edit a shared module: step 1 choose batches, step 2 the same fields as the module edit form. */
 export function CustomizeModuleDialog({ open, onOpenChange, module, batches: rawBatches, loading, preselectInstitutionId, onDone }: OverrideDialogProps) {
   const batches = useWithInstitutions(rawBatches, open);
   const [step, setStep] = useState<1 | 2>(1);
@@ -351,7 +305,6 @@ export function CustomizeModuleDialog({ open, onOpenChange, module, batches: raw
   );
 }
 
-/** Remove a shared module for chosen batches only. */
 export function HideModuleDialog({ open, onOpenChange, module, batches: rawBatches, loading, preselectInstitutionId, onDone }: OverrideDialogProps) {
   const batches = useWithInstitutions(rawBatches, open);
   const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);
@@ -394,7 +347,6 @@ export function HideModuleDialog({ open, onOpenChange, module, batches: rawBatch
   );
 }
 
-/** Reset to the admin version for the batches where this module is customised or hidden. */
 export function ResetModuleDialog({ open, onOpenChange, module, batches: rawBatches, preselectInstitutionId, onDone }: OverrideDialogProps) {
   const batches = useWithInstitutions(rawBatches, open);
   const [selected, setSelected] = useSelection(open, batches, preselectInstitutionId);

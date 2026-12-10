@@ -36,7 +36,6 @@ const checkboxIcon = (checked: boolean, indeterminate: boolean) =>
     <Minus className="form-pop h-3 w-3 stroke-[2.75]" aria-hidden="true" />
   ) : null;
 
-/** Presentational checkbox visual for use inside an already-interactive parent such as CommandItem. */
 export function CheckboxIndicator({
   checked = false,
   indeterminate = false,
@@ -55,7 +54,6 @@ export function CheckboxIndicator({
   );
 }
 
-/** Accessible Shadcn-style Checkbox using Check / Minus Lucide icons and brand #DE896A active styling. */
 export const Checkbox = React.forwardRef<HTMLButtonElement, CheckboxProps>(
   ({ checked = false, indeterminate = false, onCheckedChange, disabled, className, onClick, ...props }, ref) => {
     const state = checkboxState(checked, indeterminate);

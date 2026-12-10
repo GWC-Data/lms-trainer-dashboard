@@ -34,7 +34,6 @@ export interface DataTableProps<T = Row> {
   emptyAction?: React.ReactNode;
   emptyState?: React.ReactNode;
   toolbar?: React.ReactNode;
-  /** Row actions as separate accessible controls. */
   actions?: (row: T) => React.ReactNode;
   actionsWidth?: number;
   actionsMinWidth?: number;
@@ -53,7 +52,6 @@ export interface DataTableProps<T = Row> {
   thClassName?: string;
   rowClassName?: string;
   footerClassName?: string;
-  /** Whole-row click (links, buttons and inputs inside the row keep their own behaviour). */
   onRowClick?: (row: T, event?: MouseEvent | KeyboardEvent) => void;
 }
 
@@ -77,10 +75,6 @@ function withColumnDefaults<T>(col: Column<T>): SharedGridColumn<T> {
   };
 }
 
-/**
- * Reusable Trainer data table backed by SharedDataGrid (AG Grid Community).
- * Preserves server-side pagination, loading/empty/error states, and row action handlers.
- */
 export function DataTable<T = Row>({
   caption,
   columns,

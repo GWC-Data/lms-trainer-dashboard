@@ -1,6 +1,5 @@
 import { formatDateParts } from "./format";
 
-/** Date on the first line and the time muted on the second, so neither is ever cut off by the column width. */
 export function DateTimeCell({ value }: { value: string | null | undefined }) {
   const parts = formatDateParts(value);
   if (!parts) return <span className="text-[13px] text-[#64748B]">—</span>;

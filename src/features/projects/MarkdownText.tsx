@@ -2,7 +2,6 @@
 
 import Markdown from "react-markdown";
 
-/** Renders a project description (Markdown text). Raw HTML is not interpreted; links open in a new tab. */
 export function MarkdownText({ children, className }: { children: string; className?: string }) {
   return (
     <div className={className}>

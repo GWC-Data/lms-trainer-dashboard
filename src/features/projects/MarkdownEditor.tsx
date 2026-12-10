@@ -4,11 +4,6 @@ import { useRef, type ReactNode } from "react";
 import { Bold, Italic, Link2, List, ListOrdered } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/**
- * Lightweight Markdown editor: a textarea plus a toolbar that wraps the selection (**bold**, _italic_, "- ", "1. ",
- * [text](url)). The value is stored as plain Markdown text; MarkdownText renders it.
- */
-
 type Edit = { value: string; start: number; end: number };
 
 const wrap = (value: string, start: number, end: number, before: string, after: string, fallback: string): Edit => {
@@ -17,7 +12,6 @@ const wrap = (value: string, start: number, end: number, before: string, after: 
   return { value: next, start: start + before.length, end: start + before.length + chosen.length };
 };
 
-/** Prefix every selected line (or the current one) with a list marker; a second press removes it. */
 const prefixLines = (value: string, start: number, end: number, marker: (index: number) => string): Edit => {
   const lineStart = value.lastIndexOf("\n", start - 1) + 1;
   const nl = value.indexOf("\n", end);

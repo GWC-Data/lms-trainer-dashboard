@@ -8,7 +8,6 @@ const TONES: Record<string, BadgeTone> = {
   ABSENT: "red", REJECTED: "red", CANCELLED: "red", DROPPED: "red", REVOKED: "red", FLAGGED: "red", SUSPENDED: "red",
 };
 
-/** A trainee who has not set a password yet gets its own amber tint (used wherever the status appears). */
 const STATUS_CLASS: Record<string, string> = {
   PENDING_ACTIVATION: "border-[#FDE3B5] bg-[#FFF7E6] text-[#B45309]",
 };
@@ -26,7 +25,6 @@ const DOT_TONES: Record<BadgeTone, string> = {
 export const humanize = (value: string): string =>
   value.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** Status chip with a consistent colour per state; never shows the raw enum casing. */
 export function StatusBadge({
   status,
   className,
@@ -36,7 +34,6 @@ export function StatusBadge({
   status?: unknown;
   className?: string;
   showDot?: boolean;
-  /** Shorter text to show instead of the humanised status (the full status stays in the title). */
   label?: string;
 }) {
   if (status == null || status === "") return <span className="text-muted-foreground">—</span>;

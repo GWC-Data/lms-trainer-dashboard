@@ -4,22 +4,18 @@ import { ArrowRight, UserCheck, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { cn } from "@/lib/utils";
-import { DashboardSummary } from "@/services/types/trainerDashboard.types";
+import type { DashboardAttendance } from "@/services/pages/dashboard";
 
 interface MyAttendanceCardProps {
-  summary: DashboardSummary;
+  attendance: DashboardAttendance;
   className?: string;
 }
 
-/**
- * Attendance overview across the trainer's batches in the active institution scope.
- */
-export function MyAttendanceCard({ summary, className }: MyAttendanceCardProps) {
-  const sessions = summary.myAttendance?.totalSessions ?? 0;
-  const recordedCount = summary.attendanceRecordedCount ?? sessions;
+export function MyAttendanceCard({ attendance, className }: MyAttendanceCardProps) {
+  const sessions = attendance.sessions;
   const pct =
-    recordedCount > 0 && typeof summary.averageAttendance === "number"
-      ? Math.round(summary.averageAttendance * 10) / 10
+    attendance.recorded > 0 && attendance.percentage !== null
+      ? Math.round(attendance.percentage * 10) / 10
       : null;
 
   const pctTone =

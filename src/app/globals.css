@@ -2,7 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Density tokens (15px root for crisp, compact SaaS typography across rem utilities). */
 :root {
   --control-height: 34px;
   --control-height-sm: 30px;
@@ -17,7 +16,6 @@
   --welcome-title-size: 23px;
   --card-heading-size: 13.5px;
 
-  /* Reference brand & TN Government theme CSS variables */
   --color-brand: #DE896A;
   --color-tn-red: #9E0718;
   --color-tn-yellow: #FACC15;
@@ -34,41 +32,30 @@ html {
 @layer base {
   :root {
     --background: 12 79% 96%;
-    /* #FDF1EE warm blush canvas */
     --foreground: 60 3% 8%;
-    /* #141413 primary body text */
 
     --card: 0 0% 100%;
-    /* #FFFFFF pure white card */
     --card-foreground: 60 3% 8%;
 
     --popover: 0 0% 100%;
-    /* #FFFFFF pure white popover */
     --popover-foreground: 60 3% 8%;
 
     --primary: 16 63.7% 64.3%;
-    /* #DE896A terracotta primary */
     --primary-foreground: 0 0% 100%;
 
     --secondary: 14 76% 97%;
-    /* #FDF3F0 soft peach */
     --secondary-foreground: 60 3% 8%;
 
     --muted: 14 76% 97%;
-    /* #FDF3F0 soft peach */
     --muted-foreground: 215 16% 47%;
-    /* #64748B secondary text */
 
     --accent: 15 77% 92%;
-    /* #FAE1D9 light peach accent */
     --accent-foreground: 9 43% 38%;
-    /* #8C4438 deep terracotta readable text */
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
 
     --border: 220 13% 91%;
-    /* #E5E7EB subtle neutral gray border */
     --input: 220 13% 91%;
     --ring: 16 63.7% 64.3%;
 
@@ -121,7 +108,6 @@ html {
   }
 }
 
-/* Opt-in scrollbar suppression for explicitly designated horizontal/shell scroll containers */
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
@@ -153,7 +139,6 @@ html {
     color: var(--section-heading-color);
   }
 
-  /* Welcome / hero banner title (distinct from standard page titles). */
   .welcome-title {
     font-size: var(--welcome-title-size);
     font-weight: 600;
@@ -172,7 +157,6 @@ html {
 
 
 
-/* SharedDataGrid (AG Grid Community) alignment helpers */
 .ag-trainer-grid .ag-right-aligned-header .ag-header-cell-label {
   justify-content: flex-end;
   text-align: right;
@@ -182,7 +166,6 @@ html {
   line-height: 1.4;
 }
 
-/* Suppress AG Grid cell focus boxes on mouse click; keyboard navigation highlights the whole row instead. */
 .ag-trainer-grid .ag-ltr .ag-cell-focus:not(.ag-cell-range-selected):focus-within,
 .ag-trainer-grid .ag-rtl .ag-cell-focus:not(.ag-cell-range-selected):focus-within,
 .ag-trainer-grid .ag-cell-focus,
@@ -202,7 +185,6 @@ html {
     inset 0 -1px 0 rgba(222, 137, 106, 0.35);
 }
 
-/* Frozen columns: a single hairline separator instead of a cast shadow. */
 .ag-trainer-grid .ag-pinned-left-header,
 .ag-trainer-grid .ag-pinned-left-cols-container,
 .ag-trainer-grid .ag-pinned-right-header,
@@ -227,7 +209,6 @@ html {
   min-height: 0;
 }
 
-/* Hide visible horizontal scrollbar track while keeping touch, trackpad, Shift+wheel & header sync active */
 .ag-trainer-grid .ag-grid-viewport {
   overflow-x: auto !important;
   scrollbar-width: none !important;
@@ -358,7 +339,6 @@ html {
   }
 }
 
-/* Form motion: short, ease-out, transform/opacity only. */
 @keyframes form-rise {
   from {
     opacity: 0;
@@ -427,7 +407,6 @@ html {
 }
 
 
-/* Calendar navigation: short directional slide / crossfade on the calendar body only. */
 @keyframes cal-slide-next {
   from {
     opacity: 0;
@@ -471,7 +450,6 @@ html {
 }
 
 
-/* Academic record tabs: short crossfade of the panel content (no layout movement). */
 .tab-fade {
   animation: form-fade 180ms ease-out backwards;
 }
@@ -482,7 +460,6 @@ html {
   }
 }
 
-/* Orbital PageLoader: defined in globals.css so layout does not depend on per-route CSS modules. */
 @keyframes pl-spin {
   to {
     transform: rotate(360deg);

@@ -72,7 +72,6 @@ export function QuestionViewDialog({
         </DialogHeader>
 
         <DialogBody className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
-          {/* Compact metadata row */}
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="neutral" className="h-6 rounded-[6px] px-2.5 text-[12px] font-medium tabular-nums">
               No. {sequence}
@@ -85,7 +84,6 @@ export function QuestionViewDialog({
             </Badge>
           </div>
 
-          {/* Full-width question content */}
           <div className="rounded-[8px] border border-[#E5E7EB] bg-white p-4">
             <p className="text-[12px] font-medium text-[#64748B]">Question</p>
             <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] font-medium leading-[22px] text-[#102747]">
@@ -93,7 +91,6 @@ export function QuestionViewDialog({
             </p>
           </div>
 
-          {/* Answer options for choice-based questions */}
           {(isChoice || options.length > 0) && (
             <section className="space-y-2.5" aria-label="Answer options">
               <div className="flex items-center justify-between gap-2">
@@ -153,7 +150,6 @@ export function QuestionViewDialog({
             </section>
           )}
 
-          {/* Expected answer for non-choice questions (or when present) */}
           {(!isChoice || Boolean(expectedAnswer)) && (
             <section className="space-y-2" aria-label="Expected answer">
               <h3 className="text-[16px] font-semibold leading-[22px] text-[#102747]">
@@ -174,7 +170,6 @@ export function QuestionViewDialog({
             </section>
           )}
 
-          {/* Explanation section */}
           {explanation && (
             <section
               className="rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] px-4 py-3"

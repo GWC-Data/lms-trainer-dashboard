@@ -1,41 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CheckCircle2,
-  ClipboardCheck,
-  Clock,
-  Percent,
-  RefreshCw,
-  SearchX,
-  Users,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { useMemo } from "react";
+import { CheckCircle2, ClipboardCheck, Clock, Percent, SearchX, Users } from "lucide-react";
 import { DropdownSelect } from "@/components/ui/Select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { formatPercent } from "@/features/detail/columns";
-import { downloadAuthenticatedFile } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { apiErrorMessage } from "@/lib/apiErrors";
-import { isBatchCancelled } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
 import {
   assignmentExportPath,
-  getAssignmentReport,
-  type AssignmentReport,
   type AssignmentReportCell,
   type AssignmentReportRow,
+  type AssignmentReportSummary,
   type AssignmentState,
-} from "@/services/api/assignmentsApi";
+} from "@/services/pages/reports";
 import {
   AcademicScopeFields,
   DownloadReportButton,
   ReportFilterCard,
   ReportFilterField,
-  useAcademicBatchScope,
+  ReportTableToolbar,
+  RetryBatchesNote,
+  useReportDownload,
+  useReportPage,
 } from "./ReportFilterLayout";
 import { ReportKpiStrip, type ReportKpiItem } from "./ReportKpiStrip";
 
@@ -71,162 +57,45 @@ const marksText = (c: AssignmentReportCell) =>
     ? `${c.obtainedMarks} / ${c.maxMarks}`
     : "—";
 
-export function AssignmentReportPanel({
-  batches,
-  batchesLoaded,
-  batchesError = "",
-  onRetryBatches,
-  refreshKey,
-}: {
-  batches: Row[];
-  batchesLoaded: boolean;
-  batchesError?: string;
-  onRetryBatches?: () => void;
-  refreshKey: number;
-}) {
-  const [institutionId, setInstitutionId] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [assignmentId, setAssignmentId] = useState("");
-  const [status, setStatus] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [term, setTerm] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => setTerm(searchInput.trim()), 400);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  const filterNonCancelled = useCallback(
-    (b: { status: string }) => !isBatchCancelled(b),
-    []
-  );
-  const scope = useAcademicBatchScope({
-    batches,
-    filterBatch: filterNonCancelled,
-    institutionId,
-    courseId,
-    batchId,
+export function AssignmentReportPanel() {
+  const report = useReportPage<AssignmentReportRow, AssignmentReportSummary>("assignments", {
+    prefix: "asg.",
+    filterKeys: ["assignmentId", "status"],
+    resetKeys: ["assignmentId"],
   });
+  const { query, summary: data, batchEff, institutionEff, courseEff } = report;
+  const assignments = useMemo(() => data?.assignments ?? [], [data]);
+  const assignmentPick = query.filters.assignmentId ?? "";
+  const assignmentEff = assignments.some((a) => a.id === assignmentPick) ? assignmentPick : "";
+  const selectedAssignment = assignments.find((a) => a.id === data?.selectedAssignmentId);
+  const single = Boolean(selectedAssignment);
+  const loading = Boolean(batchEff) && report.loading;
+  const download = useReportDownload("Assignment report");
+  const canDownload = Boolean(institutionEff && courseEff && batchEff && data && assignments.length > 0);
 
-  const { eligible, institutions, institutionEff, courses, courseEff, scopedBatches, batchEff } =
-    scope;
-
-  const [state, setState] = useState<{
-    batchId: string;
-    data: AssignmentReport | null;
-    assignments: AssignmentReport["assignments"];
-    error: string;
-    loading: boolean;
-  }>({
-    batchId: "",
-    data: null,
-    assignments: [],
-    error: "",
-    loading: false,
-  });
-
-  const assignmentKnown = state.batchId === batchEff;
-  const assignmentEff =
-    assignmentKnown && state.assignments.some((a) => a.id === assignmentId) ? assignmentId : "";
-
-  useEffect(() => setPage(1), [batchEff, assignmentEff, status, term, size]);
-
-  useEffect(() => {
-    if (!batchEff) return;
-    const controller = new AbortController();
-    setState((s) => ({
-      ...s,
-      loading: true,
-      error: "",
-      ...(s.batchId === batchEff ? {} : { data: null, assignments: [], batchId: batchEff }),
-    }));
-    getAssignmentReport(
-      batchEff,
-      { assignmentId: assignmentEff, status, search: term, page, limit: size },
-      controller.signal
-    )
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setState({
-            batchId: batchEff,
-            data,
-            assignments: data.assignments,
-            error: "",
-            loading: false,
-          });
-        }
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) {
-          setState((s) => ({
-            ...s,
-            data: null,
-            error: apiErrorMessage(cause, "The assignment report could not be loaded."),
-            loading: false,
-          }));
-        }
-      });
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchEff, assignmentEff, status, term, page, size, tick, refreshKey]);
-
-  const data = assignmentKnown ? state.data : null;
-  const loading = Boolean(batchEff) && state.loading;
-  const single = Boolean(data?.selectedAssignment);
-
-  const [downloading, setDownloading] = useState(false);
-  const lock = useRef(false);
-  const canDownload = Boolean(
-    institutionEff && courseEff && batchEff && data && state.assignments.length > 0
-  );
-  const download = useCallback(async () => {
-    if (!canDownload || lock.current) return;
-    lock.current = true;
-    setDownloading(true);
-    try {
-      await downloadAuthenticatedFile(
-        assignmentExportPath(batchEff, assignmentEff || undefined),
-        "Assignment_Report.xlsx"
-      );
-      toast.success("Assignment report downloaded");
-    } catch (cause) {
-      toast.error("The assignment report could not be generated", {
-        description: apiErrorMessage(cause),
-      });
-    } finally {
-      lock.current = false;
-      setDownloading(false);
-    }
-  }, [canDownload, batchEff, assignmentEff]);
-
-  const summary = data?.summary;
-  const kpis: ReportKpiItem[] = summary
+  const kpis: ReportKpiItem[] = data
     ? [
         {
           label: single ? "Eligible trainees" : "Trainee-assignment pairs",
-          value: summary.total,
+          value: data.total,
           icon: Users,
           iconClass: "text-[#DE896A]",
         },
         {
           label: single ? "Evaluated trainees" : "Evaluated",
-          value: summary.evaluated,
+          value: data.evaluated,
           icon: CheckCircle2,
           iconClass: "text-[#10B981]",
         },
         {
           label: "Pending evaluation",
-          value: summary.pending,
+          value: data.pending,
           icon: Clock,
           iconClass: "text-[#F59E0B]",
         },
         {
           label: "Average score",
-          value: summary.averagePercentage === null ? "—" : formatPercent(summary.averagePercentage) || "—",
+          value: data.averagePercentage === null ? "—" : formatPercent(data.averagePercentage) || "—",
           icon: Percent,
           iconClass: "text-[#6366F1]",
         },
@@ -234,8 +103,7 @@ export function AssignmentReportPanel({
     : [];
 
   const columns: Column<AssignmentReportRow>[] = useMemo(() => {
-    // With no per-assignment columns the table has only four columns: let them share the full width.
-    const fill = !data?.selectedAssignment && (data?.assignments ?? []).length === 0;
+    const fill = !selectedAssignment && assignments.length === 0;
     const pinnedReg: Column<AssignmentReportRow> = {
       key: "registrationNumber",
       header: "Reg. no.",
@@ -257,7 +125,7 @@ export function AssignmentReportPanel({
       ),
     };
 
-    const selected = data?.selectedAssignment;
+    const selected = selectedAssignment;
     if (selected) {
       return [
         pinnedReg,
@@ -296,7 +164,7 @@ export function AssignmentReportPanel({
           flex: 0.5,
           cell: (r) => (
             <span className="text-[13px] tabular-nums">
-              {r.cells[0].percentage === null ? "—" : formatPercent(r.cells[0].percentage) || "—"}
+              {r.cells[0].percentage == null ? "—" : formatPercent(r.cells[0].percentage) || "—"}
             </span>
           ),
         },
@@ -340,7 +208,7 @@ export function AssignmentReportPanel({
     return [
       pinnedReg,
       pinnedName,
-      ...(data?.assignments ?? []).map((a, i): Column<AssignmentReportRow> => ({
+      ...assignments.map((a, i): Column<AssignmentReportRow> => ({
         key: `asg-${a.id}`,
         header: `${a.title} (${a.maxMarks})`,
         align: "center",
@@ -381,19 +249,19 @@ export function AssignmentReportPanel({
         cell: (r) => <span className="text-[13px] tabular-nums">{r.pendingAssignments}</span>,
       },
     ];
-  }, [data]);
+  }, [assignments, selectedAssignment]);
 
-  const hasFilters = Boolean(term || status);
-  const empty = batchesError
-    ? { title: "Batches could not be loaded", hint: batchesError }
-    : !batchesLoaded
+  const hasFilters = report.hasFilters;
+  const empty = report.batchesError
+    ? { title: "Batches could not be loaded", hint: report.batchesError }
+    : !report.batchesLoaded
     ? { title: "Loading batches...", hint: "Fetching your assigned batches." }
-    : eligible.length === 0
+    : report.eligible.length === 0
     ? {
         title: "No eligible batches",
         hint: "Assignment reports appear once you are assigned to an active, planned, or completed batch.",
       }
-    : Boolean(data) && state.assignments.length === 0
+    : Boolean(data) && assignments.length === 0
     ? {
         title: "No published assignments",
         hint: "This batch has no published assignments yet. Drafts are excluded.",
@@ -409,60 +277,17 @@ export function AssignmentReportPanel({
       };
 
   const toolbar = (
-    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0 flex-1 sm:max-w-[320px]">
-        <label htmlFor="asg-report-search" className="sr-only">
-          Search trainee or registration no.
-        </label>
-        <Input
-          id="asg-report-search"
-          type="search"
-          placeholder="Search trainee or registration no."
-          className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-          disabled={!batchEff}
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-        />
-      </div>
-      <div className="flex items-center gap-2">
-        {hasFilters && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-            onClick={() => {
-              setSearchInput("");
-              setTerm("");
-              setStatus("");
-            }}
-          >
-            Clear filters
-          </Button>
-        )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 shrink-0 rounded-[6px] border-[#E5E7EB] max-sm:h-11 max-sm:w-11"
-              onClick={() => setTick((n) => n + 1)}
-              disabled={!batchEff || loading}
-              aria-label="Refresh assignment report"
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${
-                  loading ? "animate-spin text-[#DE896A] motion-reduce:animate-none" : "text-[#475569]"
-                }`}
-                aria-hidden="true"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Refresh assignment report</TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
+    <ReportTableToolbar
+      id="asg-report-search"
+      placeholder="Search trainee or registration no."
+      search={query.searchInput}
+      onSearch={query.setSearchInput}
+      disabled={!batchEff}
+      loading={loading}
+      onRefresh={report.retry}
+      caption="assignment report"
+      onClear={hasFilters ? report.clearFilters : undefined}
+    />
   );
 
   return (
@@ -475,44 +300,13 @@ export function AssignmentReportPanel({
             : "Counts reflect trainee-assignment pairs across the batch."
         }
         tooltip="Classroom evaluations record marks directly. Search and evaluation status narrow the table only; the Excel export always contains the full batch roster."
-        actionNote={
-          batchesError && onRetryBatches ? (
-            <button
-              type="button"
-              className="font-medium text-[#8C4438] underline"
-              onClick={onRetryBatches}
-            >
-              Retry loading batches
-            </button>
-          ) : undefined
-        }
+        actionNote={<RetryBatchesNote report={report} />}
       >
         <div className="flex flex-1 flex-wrap items-end gap-3">
           <AcademicScopeFields
+            report={report}
             idPrefix="asg-rep"
-            batchesLoaded={batchesLoaded}
-            emptyInstitutionPlaceholder={scope.allBatches.length === 0 ? "No batches assigned" : "No eligible batches"}
-            institutionValue={institutionEff}
-            institutions={institutions}
-            onInstitutionChange={(val) => {
-              setInstitutionId(val);
-              setCourseId("");
-              setBatchId("");
-              setAssignmentId("");
-            }}
-            courseValue={courseEff}
-            courses={courses}
-            onCourseChange={(val) => {
-              setCourseId(val);
-              setBatchId("");
-              setAssignmentId("");
-            }}
-            batchValue={batchEff}
-            batches={scopedBatches}
-            onBatchChange={(val) => {
-              setBatchId(val);
-              setAssignmentId("");
-            }}
+            emptyInstitutionPlaceholder={report.allBatches.length === 0 ? "No batches assigned" : "No eligible batches"}
           />
 
           <ReportFilterField
@@ -523,13 +317,13 @@ export function AssignmentReportPanel({
             <DropdownSelect
               id="asg-rep-assignment"
               className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
-              disabled={!batchEff || state.assignments.length === 0}
+              disabled={!batchEff || assignments.length === 0}
               value={assignmentEff}
-              onValueChange={setAssignmentId}
+              onValueChange={(val) => query.setFilter("assignmentId", val)}
               placeholder="All assignments"
               options={[
                 { value: "", label: "All assignments" },
-                ...state.assignments.map((a) => ({
+                ...assignments.map((a) => ({
                   value: a.id,
                   label: a.title,
                   description: `${a.maxMarks} marks`,
@@ -547,17 +341,19 @@ export function AssignmentReportPanel({
               id="asg-rep-status"
               className="h-9 rounded-[6px] text-[14px] max-sm:min-h-11"
               disabled={!batchEff}
-              value={status}
-              onValueChange={setStatus}
+              value={report.status}
+              onValueChange={report.setStatus}
               placeholder="All statuses"
               options={STATUS_OPTIONS}
             />
           </ReportFilterField>
 
           <DownloadReportButton
-            busy={downloading}
+            busy={download.busy}
             disabled={!canDownload}
-            onClick={download}
+            onClick={() =>
+              download.run(assignmentExportPath(batchEff, assignmentEff || undefined), "Assignment_Report.xlsx")
+            }
           />
         </div>
       </ReportFilterCard>
@@ -570,22 +366,22 @@ export function AssignmentReportPanel({
       <DataTable<AssignmentReportRow>
         caption="Assignment report"
         columns={columns}
-        rows={batchEff && data ? data.rows : []}
+        rows={batchEff ? report.rows : []}
         rowKey={(r) => r.traineeId}
         rowHeight={46}
         toolbar={toolbar}
         loading={loading && !data}
-        error={state.error}
-        onRetry={() => setTick((n) => n + 1)}
+        error={report.error}
+        onRetry={report.retry}
         emptyTitle={empty.title}
         emptyHint={empty.hint}
         emptyIcon={hasFilters ? SearchX : ClipboardCheck}
-        page={data?.pagination.page ?? 1}
-        totalPages={data?.pagination.totalPages ?? 1}
-        totalRecords={data?.pagination.totalRecords ?? 0}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         containerClassName={gridContainerClass}
       />
     </div>

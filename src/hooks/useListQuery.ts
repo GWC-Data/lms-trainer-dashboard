@@ -16,18 +16,13 @@ export interface ListState {
   reload: () => void;
 }
 
-/**
- * Loads one page of a backend list (GET {path}?page&limit&...params).
- * Cancels stale responses, reloads when any write succeeds (dataEvents) and
- * returns the backend pagination metadata unchanged. enabled=false skips the request.
- */
 export function useListQuery(path: string, params: Record<string, string | number | undefined>, page: number, limit: number, enabled = true): ListState {
   const [state, setState] = useState<Omit<ListState, "reload">>({ rows: [], page: 1, totalPages: 1, totalRecords: 0, loading: true, error: "" });
   const [tick, setTick] = useState(0);
   const key = JSON.stringify(params);
   const latest = useRef(0);
 
-  useEffect(() => onDataChanged(() => setTick((value) => value + 1), path), [path]);
+  useEffect(() => onDataChanged(() => setTick((value) => value + 1), path.startsWith("/trainer/pages/") ? undefined : path), [path]);
 
   useEffect(() => {
     if (!enabled) { setState((prev) => ({ ...prev, rows: [], loading: true, error: "" })); return; }

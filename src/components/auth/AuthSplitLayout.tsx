@@ -27,15 +27,9 @@ const FEATURES = [
   },
 ] as const;
 
-/**
- * The split layout shared by every signed-out page (/login, /forgot-password, /reset-password, /set-password): the
- * TEACH · GUIDE · EMPOWER hero on the left (desktop only) and, on the right, the logo, a white card holding the page's own
- * content (`children`) and the footer. Below `lg` the hero is hidden and the logo + card are centred.
- */
 export function AuthSplitLayout({ children, label }: { children: React.ReactNode; label?: string }) {
   return (
     <div className="grid min-h-screen grid-cols-1 bg-[#FDF9F7] lg:grid-cols-[1.15fr_1fr] lg:h-screen lg:overflow-hidden">
-      {/* Left: branding hero panel (desktop only) */}
       <div className="relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-between lg:px-16 lg:pt-12">
         <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#F5D1C4] opacity-50 blur-3xl" />
         <div className="login-anim-float-sm pointer-events-none absolute right-10 top-24 h-40 w-40 rounded-full bg-[#EEEAFB] opacity-60 blur-3xl" />
@@ -103,7 +97,6 @@ export function AuthSplitLayout({ children, label }: { children: React.ReactNode
         </div>
       </div>
 
-      {/* Right: one centred block (logo, then the page's card, both top-aligned) with the footer under it */}
       <div className="flex h-full min-h-0 flex-col items-center overflow-y-auto px-4 py-8">
         <div className="my-auto flex w-full flex-col items-center">
           <div className="flex w-full max-w-md flex-col lg:min-h-[548px]">

@@ -12,9 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { mutate } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { apiErrorMessage, parseApiError } from "@/lib/apiErrors";
+import { usePageView } from "@/hooks/usePageQuery";
 import { usePublishCrumbTitle } from "@/lib/crumbTitles";
-import { emitDataChanged } from "@/lib/dataEvents";
-import { getModule } from "@/services/api/moduleViewerApi";
+import { MODULES_PAGE, type ModuleRecord } from "@/services/pages/modules";
 import ModuleAttachmentsEditor, { type ModuleAttachmentsHandle } from "./ModuleAttachmentsEditor";
 import { useAppSelector } from "@/store/hooks";
 
@@ -34,10 +34,6 @@ function toEditValues(mod: Row): EditValues {
   };
 }
 
-/**
- * Focused single-module edit form (`/trainer/content/modules/[moduleId]/edit`).
- * Only the trainer who created a batch-scoped module (with `module:update`) can edit it.
- */
 export default function ModuleEditForm({
   moduleId,
   onCancel,
@@ -50,60 +46,37 @@ export default function ModuleEditForm({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const authUser = useAppSelector((state) => state.auth.user);
-  const currentUserId = String(authUser?.id ?? "");
   const permissions = authUser?.permissions ?? [];
   const canUpdate = permissions.includes("module:update");
+  const canReadMaterials = permissions.includes("material:read");
 
-  const [mod, setMod] = useState<Row | null>(null);
+  const view = usePageView<ModuleRecord>(MODULES_PAGE, { view: "record", id: moduleId });
+  const mod: Row | null = view.data;
+  const [loadedFor, setLoadedFor] = useState("");
   const [initial, setInitial] = useState<EditValues>({ title: "", description: "", sequence: "1" });
   const [values, setValues] = useState<EditValues>({ title: "", description: "", sequence: "1" });
   const [errors, setErrors] = useState<EditErrors>({});
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<{ message: string; notFound: boolean } | null>(null);
-  const [tick, setTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const attachmentsRef = useRef<ModuleAttachmentsHandle>(null);
   const [attachmentsDirty, setAttachmentsDirty] = useState(false);
 
+  if (view.data && loadedFor !== moduleId) {
+    const init = toEditValues(view.data);
+    setLoadedFor(moduleId);
+    setInitial(init);
+    setValues(init);
+    setErrors({});
+  }
+
+  const notFound = view.errorStatus === 400 || view.errorStatus === 404;
+  const loadError = view.error
+    ? { message: notFound ? "This module was not found, or you are not assigned to it." : view.error, notFound }
+    : null;
+
   usePublishCrumbTitle(moduleId, mod?.title ? String(mod.title) : undefined);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-
-    getModule(moduleId)
-      .then((row) => {
-        if (cancelled) return;
-        const init = toEditValues(row);
-        setMod(row);
-        setInitial(init);
-        setValues(init);
-        setErrors({});
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        const parsed = parseApiError(cause, "The module could not be loaded.");
-        setMod(null);
-        setLoadError({
-          message:
-            parsed.status === 400 || parsed.status === 404
-              ? "This module was not found, or you are not assigned to it."
-              : parsed.message,
-          notFound: parsed.status === 400 || parsed.status === 404,
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [moduleId, tick]);
-
   const canEditModule = Boolean(
-    mod && canUpdate && mod.batchId && String(mod.createdBy ?? "") === currentUserId
+    mod && canUpdate && mod.batchId && mod.isMine
   );
 
   const moduleFieldsDirty =
@@ -116,7 +89,7 @@ export default function ModuleEditForm({
 
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
-  if (loading) {
+  if (!mod && !loadError) {
     return (
       <div className="space-y-4 rounded-[8px] border border-[#E5E7EB] bg-white p-5" role="status" aria-label="Loading module">
         <Skeleton className="h-5 w-40" />
@@ -140,7 +113,7 @@ export default function ModuleEditForm({
             Back to module
           </Button>
           {!loadError?.notFound && (
-            <Button type="button" variant="outline" size="sm" onClick={() => setTick((n) => n + 1)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => view.reload()}>
               Try again
             </Button>
           )}
@@ -214,9 +187,7 @@ export default function ModuleEditForm({
 
     setSaving(true);
     setErrors({});
-    let moduleSaved = false;
     try {
-      // The module's own fields go first; the attachments are separate records with their own endpoints.
       if (moduleFieldsDirty) {
         const payload: Record<string, unknown> = {
           title: values.title.trim(),
@@ -224,14 +195,11 @@ export default function ModuleEditForm({
           sequence: Number(values.sequence.trim()),
         };
         await mutate("put", `/modules/${encodeURIComponent(moduleId)}`, payload);
-        moduleSaved = true;
         setInitial(values);
       }
 
       const attachmentError = (await attachmentsRef.current?.save()) ?? null;
-      emitDataChanged("/modules");
       if (attachmentError) {
-        // What was saved stays saved; the page stays open so the failed change can be fixed.
         toast.error(attachmentError);
         setErrors({ form: attachmentError });
         return;
@@ -240,7 +208,6 @@ export default function ModuleEditForm({
       toast.success("Module updated");
       onSaved();
     } catch (cause) {
-      if (moduleSaved) emitDataChanged("/modules");
       handleSaveError(cause);
     } finally {
       setSaving(false);
@@ -336,13 +303,14 @@ export default function ModuleEditForm({
         </FormField>
       </FormCard>
 
-      <ModuleAttachmentsEditor
-        ref={attachmentsRef}
-        moduleId={moduleId}
-        currentUserId={currentUserId}
-        disabled={saving}
-        onDirtyChange={setAttachmentsDirty}
-      />
+      {canReadMaterials && (
+        <ModuleAttachmentsEditor
+          ref={attachmentsRef}
+          attachments={view.data?.attachments ?? []}
+          disabled={saving}
+          onDirtyChange={setAttachmentsDirty}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-2.5">
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>

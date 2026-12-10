@@ -7,7 +7,6 @@ export interface ScrollAreaProps extends React.HTMLAttributes<HTMLDivElement> {
   maxHeightClassName?: string;
 }
 
-/** Lightweight Shadcn-compatible ScrollArea with thin neutral scrollbar styling. */
 const ScrollArea = React.forwardRef<HTMLDivElement, ScrollAreaProps>(
   ({ className, children, ...props }, ref) => (
     <div

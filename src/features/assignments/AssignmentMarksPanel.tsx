@@ -12,11 +12,12 @@ import { Input } from "@/components/ui/Input";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScopeFilters } from "@/features/projects/ScopeFilters";
-import { ALL, useBatchScope } from "@/features/projects/useBatchScope";
+import { ALL, useScopeOptions } from "@/features/projects/useBatchScope";
 import { formatSubmittedAt } from "@/features/projects/format";
 import { DateTimeCell } from "@/features/projects/DateTimeCell";
 import { ReportKpiStrip } from "@/features/reports/ReportKpiStrip";
-import { downloadAuthenticatedFile, listAll } from "@/features/workspace/api";
+import { downloadAuthenticatedFile } from "@/features/workspace/api";
+import { usePageQuery } from "@/hooks/usePageQuery";
 import { confirmDiscardChanges, useLeaveGuard, waitForBodyPointerEvents } from "@/lib/confirmDiscard";
 import { useAppSelector } from "@/store/hooks";
 import { marksTemplatePath, saveMarks } from "@/services/api/assignmentsApi";
@@ -33,8 +34,17 @@ import {
 import { AssignmentPickerDialog } from "./AssignmentPickerDialog";
 import { MarksUploadDialog } from "./MarksUploadDialog";
 import { apiErrorMessage } from "@/lib/apiErrors";
-import { useUrlParams } from "@/lib/useUrlParams";
-import { listAssignmentMarks, type AssignmentMarkRow, type AssignmentMarksSummary } from "@/services/api/assessmentOverviewApi";
+import {
+  ASSIGNMENTS_PAGE,
+  type AssignmentMarkRow,
+  type AssignmentMarksOptions,
+  type AssignmentMarksSummary,
+} from "@/services/pages/assignments";
+
+const MARKS_PARAMS = { view: "marks", include: "summary" };
+const FILTER_KEYS = ["institutionId", "courseId", "batchId", "assignmentId", "status"] as const;
+const NO_BATCHES: AssignmentMarksOptions["batches"] = [];
+const NO_ASSIGNMENTS: AssignmentMarksOptions["assignments"] = [];
 
 const STATUS_OPTIONS = [
   { value: ALL, label: "All statuses" },
@@ -56,141 +66,60 @@ const toBase = (r: AssignmentMarkRow): MarkBase => ({
   version: r.version ?? 0,
 });
 
-/**
- * Assignments -> Marks: every trainee's mark (or pending slot) across the trainer's published assignments. Filters live in
- * the URL (?tab=marks&assignmentId=...). The server scopes rows to the trainer's batches before paging; a row opens that
- * assignment's Marks register.
- */
 export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElement | null } = {}) {
   const router = useRouter();
-  const url = useUrlParams();
-  const scope = useBatchScope({ institutionId: url.get("institutionId"), courseId: url.get("courseId"), batchId: url.get("batchId") });
-  const { state: batchesState, error: batchesError, institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
+  const query = usePageQuery<AssignmentMarkRow, AssignmentMarksSummary, AssignmentMarksOptions>(ASSIGNMENTS_PAGE, {
+    params: MARKS_PARAMS,
+    filterKeys: FILTER_KEYS,
+  });
+  const { filters, setFilterValues, reload } = query;
+  const optionsLoading = query.options === null;
+  const allAssignments = query.options?.assignments ?? NO_ASSIGNMENTS;
+  const scope = useScopeOptions(
+    query.options?.batches ?? NO_BATCHES,
+    filters,
+    (values) => setFilterValues({ ...values, assignmentId: ALL }),
+    { loading: optionsLoading && !query.error, error: "", retry: () => reload() }
+  );
+  const { institutions, effectiveInstitution, effectiveCourse, effectiveBatch } = scope;
 
-  const [assignmentId, setAssignmentId] = useState(url.get("assignmentId"));
-  const [status, setStatus] = useState(url.get("status"));
-  const [searchInput, setSearchInput] = useState(url.get("q"));
-  const [term, setTerm] = useState(url.get("q"));
-  const [options, setOptions] = useState<Array<{ id: string; title: string; batchName: string; batchStatus: string }>>([]);
-  const [optionsLoading, setOptionsLoading] = useState(true);
+  const options = useMemo(
+    () =>
+      allAssignments.filter(
+        (a) =>
+          (!effectiveInstitution || a.institutionId === effectiveInstitution) &&
+          (!effectiveCourse || a.courseId === effectiveCourse) &&
+          (!effectiveBatch || a.batchId === effectiveBatch)
+      ),
+    [allAssignments, effectiveInstitution, effectiveCourse, effectiveBatch]
+  );
+  const assignmentId = filters.assignmentId ?? ALL;
+  const status = filters.status ?? ALL;
   const canEvaluate = (useAppSelector((state) => state.auth.user?.permissions) ?? []).includes("assessment:evaluate");
-  // Upload / template flow: "choose" is the picker (shown when no assignment is selected), then the dialog or the download.
   const [picker, setPicker] = useState<null | "upload" | "template">(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
-  const [size, setSize] = useState(10);
-  const [pageState, setPageState] = useState({ key: "", page: 1 });
-  const [tick, setTick] = useState(0);
 
-  const [rows, setRows] = useState<AssignmentMarkRow[]>([]);
-  const [summary, setSummary] = useState<AssignmentMarksSummary | null>(null);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalRecords: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const rows = query.rows;
+  const summary = query.summary;
+  const loading = query.loading;
 
-  // Inline marks: drafts live in a store (stable column definitions keep the inputs focused while typing).
   const store = useMarkDraftStore();
   const draftCount = useDraftCount(store);
   const { setDirty, leave } = useLeaveGuard();
   const [saving, setSaving] = useState(false);
   useEffect(() => setDirty(draftCount > 0), [draftCount, setDirty]);
+  useEffect(() => store.rebase(rows.map(toBase)), [rows, store]);
 
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    const resolved = trimmed.length >= 2 ? trimmed : "";
-    const id = window.setTimeout(() => setTerm(resolved), 350);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
+  const effectiveAssignment = options.some((a) => a.id === assignmentId) ? assignmentId : ALL;
 
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    let cancelled = false;
-    setOptionsLoading(true);
-    listAll("/assignments", {
-      ...(effectiveInstitution ? { institutionId: effectiveInstitution } : {}),
-      ...(effectiveCourse ? { courseId: effectiveCourse } : {}),
-      ...(effectiveBatch ? { batchId: effectiveBatch } : {}),
-    })
-      .then((list) => {
-        if (!cancelled)
-          setOptions(
-            list
-              .filter((a) => a.status !== "DRAFT")
-              .map((a) => ({ id: String(a.id), title: String(a.title ?? "Assignment"), batchName: String(a.batchName ?? ""), batchStatus: String(a.batchStatus ?? "") }))
-          );
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setOptionsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, tick]);
-  const effectiveAssignment = options.length === 0 || options.some((a) => a.id === assignmentId) ? assignmentId : ALL;
-
-  const scopeKey = [effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term].join("|");
-  const filterKey = `${scopeKey}|${size}`;
-  const page = pageState.key === filterKey ? pageState.page : 1;
-  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    url.set({
-      tab: "marks",
-      institutionId: institutions.length > 1 ? effectiveInstitution : undefined,
-      courseId: effectiveCourse,
-      batchId: effectiveBatch,
-      assignmentId: effectiveAssignment,
-      status,
-      q: term,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchesState, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term]);
-
-  useEffect(() => {
-    if (batchesState === "loading") return;
-    if (batchesState === "error") {
-      setRows([]);
-      setLoading(false);
-      setError(batchesError);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    listAssignmentMarks(
-      { institutionId: effectiveInstitution, courseId: effectiveCourse, batchId: effectiveBatch, assignmentId: effectiveAssignment, markStatus: status, search: term, page, limit: size },
-      controller.signal
-    )
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setRows(result.rows);
-        store.rebase(result.rows.map(toBase));
-        setPagination(result.pagination);
-        // Totals cover the whole filtered set (not the page), so they follow every filter, as on Projects.
-        if (result.summary) setSummary(result.summary);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(apiErrorMessage(cause, "Assignment marks could not be loaded."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [batchesState, batchesError, effectiveInstitution, effectiveCourse, effectiveBatch, effectiveAssignment, status, term, page, size, tick, scopeKey, store]);
-
-  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveAssignment || status || term || (institutions.length > 1 && effectiveInstitution));
+  const hasFilters = Boolean(effectiveCourse || effectiveBatch || effectiveAssignment || status || query.search || (institutions.length > 1 && effectiveInstitution));
   const clearFilters = () => {
-    scope.clear();
-    setAssignmentId(ALL);
-    setStatus(ALL);
-    setSearchInput("");
-    setTerm("");
+    setFilterValues({ institutionId: ALL, courseId: ALL, batchId: ALL, assignmentId: ALL, status: ALL });
+    query.clearSearch();
   };
-  const scopeReady = batchesState === "ready";
-  // Marks can be entered only for published assignments on active or planned batches (the picker lists only those).
-  const uploadable = options.filter((a) => a.batchStatus === "ACTIVE" || a.batchStatus === "PLANNED");
+  const scopeReady = !optionsLoading;
+  const uploadable = useMemo(() => options.filter((a) => a.batchStatus === "ACTIVE" || a.batchStatus === "PLANNED"), [options]);
   const selectedUploadable = effectiveAssignment ? uploadable.find((a) => a.id === effectiveAssignment) : undefined;
   const selectedBlocked = Boolean(effectiveAssignment) && !selectedUploadable;
   const blockedHint = "Marks can be uploaded only for published assignments on active or planned batches.";
@@ -214,16 +143,13 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
   const picked = async (id: string) => {
     const mode = picker;
     setPicker(null);
-    // Let the picker finish closing before the next dialog opens (Radix restores body pointer events on close).
     await waitForBodyPointerEvents();
     if (mode === "upload") setUploadFor(id);
     else if (mode === "template") void downloadTemplate(id);
   };
-  // Marks can be edited here only where they can be uploaded: published assignments on active or planned batches.
   useEffect(() => {
     store.setAllowedGroups(optionsLoading ? null : new Set(uploadable.map((a) => a.id)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, optionsLoading, options]);
+  }, [store, optionsLoading, uploadable]);
 
   const open = (r: AssignmentMarkRow, event?: MouseEvent | KeyboardEvent) => {
     if (event && (event.ctrlKey || event.metaKey)) window.open(marksHref(r), "_blank", "noopener");
@@ -237,7 +163,6 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
       const result = await saveDraftGroups(store, (id, entries) => saveMarks(id, entries, "MANUAL"));
       if (result.saved > 0) toast.success(`Marks saved for ${result.saved} trainee${result.saved === 1 ? "" : "s"}`);
       if (result.failedRows > 0) toast.error(`${result.failedRows} row${result.failedRows === 1 ? "" : "s"} could not be saved`, { description: "See the message on each row." });
-      setTick((n) => n + 1);
     } finally {
       setSaving(false);
     }
@@ -331,8 +256,8 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
           type="search"
           placeholder="Search trainee or reg. no."
           className="h-11 rounded-[6px] text-[13px]"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
+          value={query.searchInput}
+          onChange={(e) => query.setSearchInput(e.target.value)}
         />
       </div>
 
@@ -343,7 +268,7 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
             aria-label="Assignment filter"
             className="h-11 rounded-[6px] text-[13px]"
             value={effectiveAssignment}
-            onValueChange={setAssignmentId}
+            onValueChange={(value) => query.setFilter("assignmentId", value)}
             placeholder="All assignments"
             options={[{ value: ALL, label: "All assignments" }, ...options.map((a) => ({ value: a.id, label: a.title }))]}
           />
@@ -351,7 +276,7 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
 
       <div className="col-span-3 flex min-w-0 items-center gap-2 sm:col-span-4 lg:col-auto lg:shrink-0 lg:gap-3">
         <div className="min-w-0 flex-1 lg:w-[160px] lg:flex-none">
-          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={setStatus} placeholder="All statuses" options={STATUS_OPTIONS} />
+          <DropdownSelect aria-label="Status filter" className="h-11 rounded-[6px] text-[13px]" value={status} onValueChange={(value) => query.setFilter("status", value)} placeholder="All statuses" options={STATUS_OPTIONS} />
         </div>
 
         <div className="shrink-0">
@@ -362,7 +287,7 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
               variant="outline"
               size="icon"
               className="h-11 w-11 shrink-0 rounded-[6px]"
-              onClick={() => setTick((n) => n + 1)}
+              onClick={() => reload()}
               disabled={loading}
               aria-label="Refresh marks"
             >
@@ -397,11 +322,8 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
           onClose={() => setUploadFor(null)}
           assignmentId={uploadFor ?? ""}
           hasEligibleTrainees
-          onSaved={(saved) => {
-            setTick((n) => n + 1);
-            toast.success(`Marks saved for ${saved} trainee${saved === 1 ? "" : "s"}`);
-          }}
-          onMissing={() => setTick((n) => n + 1)}
+          onSaved={(saved) => toast.success(`Marks saved for ${saved} trainee${saved === 1 ? "" : "s"}`)}
+          onMissing={() => reload()}
         />
       )}
       {canEvaluate && actionsSlot
@@ -451,11 +373,10 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
         rowKey={rowKey}
         rowHeight={56}
         toolbar={toolbar}
-        // A row opens that assignment's Marks register; Ctrl/Cmd+click opens it in a new tab.
         onRowClick={(r, event) => open(r, event)}
-        loading={(loading || batchesState === "loading") && rows.length === 0}
-        error={error}
-        onRetry={() => (batchesState === "error" ? scope.retry() : setTick((n) => n + 1))}
+        loading={loading && rows.length === 0}
+        error={query.error}
+        onRetry={() => reload()}
         emptyTitle={hasFilters ? "No matching marks" : scopeReady && institutions.length === 0 ? "No batches assigned" : "No marks to show yet"}
         emptyHint={
           hasFilters
@@ -493,12 +414,12 @@ export function AssignmentMarksPanel({ actionsSlot }: { actionsSlot?: HTMLElemen
             </Button>
           </div>
         )}
-        page={pagination.page}
-        totalPages={pagination.totalPages}
-        totalRecords={pagination.totalRecords}
-        onPage={setPage}
-        pageSize={size}
-        onPageSize={setSize}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
       />
 
       <UnsavedMarksBar store={store} saving={saving} onSave={() => void saveAll()} onDiscard={() => void discardAll()} />

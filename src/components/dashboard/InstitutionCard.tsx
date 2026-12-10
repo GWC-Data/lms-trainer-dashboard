@@ -4,8 +4,7 @@ import React from "react";
 import { Building2 } from "lucide-react";
 import { DropdownSelect, type DropdownOption } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
-import type { DashboardInstitution } from "@/services/types/trainerDashboard.types";
-import { ALL_INSTITUTIONS } from "@/store/slices/trainerDashboardSlice";
+import { ALL_INSTITUTIONS, type DashboardInstitution } from "@/services/pages/dashboard";
 
 interface InstitutionCardProps {
   institutions: DashboardInstitution[];
@@ -16,11 +15,6 @@ interface InstitutionCardProps {
   batchCount: number;
 }
 
-/**
- * Institution overview and context selector.
- * Renders a clean single-institution summary when the trainer belongs to one campus,
- * and an instant institution switcher + scoped totals when assigned to multiple institutions.
- */
 export function InstitutionCard({
   institutions,
   selectedInstitutionId,
@@ -56,7 +50,6 @@ export function InstitutionCard({
       aria-label="Institution context"
       className="flex w-full min-w-0 flex-col gap-3.5 rounded-[8px] border border-[#E5E7EB] bg-white p-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between"
     >
-      {/* Left: Institution identity + multi-institution pills */}
       <div className="flex min-w-0 flex-1 items-start gap-3.5">
         <span
           aria-hidden="true"
@@ -90,7 +83,6 @@ export function InstitutionCard({
               : `All ${institutions.length} institutions`}
           </h2>
 
-          {/* Multi-institution quick pills when viewing All or <= 4 campuses */}
           {isMulti && institutions.length <= 4 && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <button
@@ -129,7 +121,6 @@ export function InstitutionCard({
         </div>
       </div>
 
-      {/* Right: Optional Institution Dropdown (when >1) + Cohort Metrics */}
       <div className="flex flex-col gap-3 border-t border-[#F1F5F9] pt-3 sm:flex-row sm:items-center sm:justify-between lg:shrink-0 lg:border-t-0 lg:pt-0 lg:gap-5">
         {isMulti && (
           <div className="w-full sm:w-[240px]">

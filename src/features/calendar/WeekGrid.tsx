@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { APP_TIME_ZONE } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
-import type { CalendarSession } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession } from "@/services/pages/calendar";
+
 import { eventClass, timeRange, toMinutes, type HolidayGroup } from "./calendarUi";
 
 const HOUR_H = 52;
@@ -31,10 +32,9 @@ interface Placed {
   lanes: number;
 }
 
-/** Greedy lane assignment so overlapping sessions sit side by side instead of on top of each other. */
 function layout(sessions: CalendarSession[], originMin: number): Placed[] {
   const items = sessions
-    .filter((s) => Boolean(s.startTime)) // sessions without a time are listed above the grid instead
+    .filter((s) => Boolean(s.startTime))
     .map((s) => {
       const start = toMinutes(s.startTime ?? "") ?? 0;
       const end = Math.max((s.endTime ? toMinutes(s.endTime) : null) ?? start + 60, start + MIN_CARD_MIN);
@@ -72,7 +72,6 @@ function layout(sessions: CalendarSession[], originMin: number): Placed[] {
   return placed;
 }
 
-/** Seven equal day columns on an hourly grid. Cards are positioned by real start/end; empty slots create a session. */
 export function WeekGrid({
   days,
   byDate,
@@ -101,7 +100,6 @@ export function WeekGrid({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Teaching hours by default, widened only as far as the scheduled sessions need.
   const { startHour, endHour, outside } = useMemo(() => {
     let lo = DEFAULT_START;
     let hi = DEFAULT_END;

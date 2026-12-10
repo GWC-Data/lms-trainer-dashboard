@@ -1,10 +1,6 @@
 "use client";
 import { useEffect, useSyncExternalStore } from "react";
 
-/**
- * Detail pages route by id but must show a name in the breadcrumb. A page publishes
- * its record name here; the top bar swaps any id-looking path segment for it.
- */
 let titles: Record<string, string> = {};
 const listeners = new Set<() => void>();
 
@@ -24,10 +20,8 @@ export const usePublishCrumbTitle = (id: string | undefined, title: string | und
 
 export const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A page can replace the whole breadcrumb trail of its own path (e.g. an attempt review shows Quizzes > <quiz> > <trainee>). */
 export interface CrumbTrailItem {
   label: string;
-  /** Only ever a route that has a page; leave out for plain text. */
   href?: string;
 }
 let trails: Record<string, CrumbTrailItem[]> = {};

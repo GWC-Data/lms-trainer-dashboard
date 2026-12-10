@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/Button";
 import ModuleEditForm from "@/features/academic/ModuleEditForm";
 import { useLeaveGuard } from "@/lib/confirmDiscard";
 
-/** Dedicated `/trainer/content/modules/[moduleId]/edit` page with discard confirmation. */
 export default function EditModulePage() {
   const moduleId = String(useParams<{ moduleId: string }>().moduleId);
   const detailPath = `/trainer/content/modules/${encodeURIComponent(moduleId)}`;

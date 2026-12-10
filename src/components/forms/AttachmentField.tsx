@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 
 type IconType = ComponentType<{ className?: string }>;
 
-/** Compact file chip: icon tile, name (truncated, full name on hover) and a one-line detail. Also used for stored files. */
 export function FileInfoRow({
   name,
   detail,
@@ -40,10 +39,6 @@ export function FileInfoRow({
   );
 }
 
-/**
- * Compact attachment upload shared by the Trainer forms. Validation stays with the caller (`onFile` receives the raw
- * candidate); this component owns the picker, drag-and-drop, the selected-file row and the remove action.
- */
 export function AttachmentField({
   id,
   label,
@@ -67,9 +62,7 @@ export function AttachmentField({
   required?: boolean;
   optional?: boolean;
   file: File | null;
-  /** A file already stored on the record (edit mode); shown until a replacement is chosen. Not removable here. */
   existing?: { name: string; sizeBytes?: number | null } | null;
-  /** Helper text under the control (hidden while an error is shown). */
   hint?: string;
   fileIcon: IconType;
   onFile: (candidate: File | null) => void;

@@ -12,11 +12,6 @@ type Row = Record<string, unknown>;
 
 const BADGE_KEYS = new Set(["status", "evaluationStatus"]);
 
-/**
- * Narrow-width presentation of the same rows and columns: the first column is the record title, status-like columns
- * sit beside it as a badge and every other column appears as a label/value pair. Data, paging and cells are the
- * table's own, so nothing is dropped or fetched twice.
- */
 function CompactRecords({
   columns,
   rows,
@@ -171,7 +166,6 @@ function CompactRecords({
   );
 }
 
-/** Paged list of records related to a course, batch, or trainee. */
 export default function RelatedList({
   path,
   params,
@@ -210,9 +204,7 @@ export default function RelatedList({
   containerClassName?: string;
   footerClassName?: string;
   onTotalRecordsChange?: (total: number) => void;
-  /** Opt-in: below this container width (px) show compact record rows instead of the grid. */
   compactBelow?: number;
-  /** Makes every row open this URL when clicked (the name cell should also be a real link, see `linkCol`). */
   rowHref?: (row: Record<string, unknown>) => string | undefined;
 }) {
   const router = useRouter();

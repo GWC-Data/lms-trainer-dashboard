@@ -134,7 +134,6 @@ export function QuestionEditorDialog({
   const [newlyAddedKeys, setNewlyAddedKeys] = useState<Set<string>>(() => new Set());
   const [validationError, setValidationError] = useState<string>('');
 
-  // Hydrate editor state only when dialog opens or target question changes.
   useEffect(() => {
     if (!open) return;
     setValidationError('');
@@ -203,7 +202,6 @@ export function QuestionEditorDialog({
         return createTrueFalseOptions();
       }
 
-      // Single-correct types allow at most one checked option.
       if (!isMultiSelectQuestionType(nextType)) {
         let foundCorrect = false;
         return prev.map((opt) => {
@@ -400,7 +398,6 @@ export function QuestionEditorDialog({
             )}
 
             <fieldset disabled={saving} className="space-y-4">
-              {/* Row 1: Type, Marks, Sequence in 3 balanced columns */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <label
@@ -471,7 +468,6 @@ export function QuestionEditorDialog({
                 </div>
               </div>
 
-              {/* Row 2: Full-width auto-resizing Question textarea */}
               <div className="space-y-1.5">
                 <label
                   htmlFor={`${formId}-question`}
@@ -494,7 +490,6 @@ export function QuestionEditorDialog({
                 />
               </div>
 
-              {/* Section 3: Interactive Answer Option Editor (choice types) */}
               {isChoice && (
                 <section
                   className="space-y-3 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-4"
@@ -546,7 +541,6 @@ export function QuestionEditorDialog({
                               : 'border-[#E5E7EB] bg-white'
                           }`}
                         >
-                          {/* Radio (single correct) or Checkbox (multi-select) */}
                           <label className="flex h-9 max-sm:min-h-11 cursor-pointer items-center gap-2 pl-1 select-none">
                             <input
                               type={isMultiSelect ? 'checkbox' : 'radio'}
@@ -584,7 +578,6 @@ export function QuestionEditorDialog({
                             </span>
                           </label>
 
-                          {/* Auto-resizing option text input */}
                           <div className="min-w-0 flex-1">
                             <AutoResizeTextarea
                               rows={1}
@@ -604,7 +597,6 @@ export function QuestionEditorDialog({
                             </span>
                           )}
 
-                          {/* Remove option action */}
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <button
@@ -630,7 +622,6 @@ export function QuestionEditorDialog({
                 </section>
               )}
 
-              {/* Section 4: Expected Answer (for non-choice types or preserved existing value) */}
               {showExpectedAnswer && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -665,7 +656,6 @@ export function QuestionEditorDialog({
                 </div>
               )}
 
-              {/* Section 5: Explanation */}
               <div className="space-y-1.5 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <label

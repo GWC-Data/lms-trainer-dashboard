@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 import { Label } from "@/components/ui/label";
 
-/**
- * Label + control + message block shared by the Trainer create / edit forms: 13px medium label, 6px gap to the
- * control, required / optional markers and a single validation message.
- */
 export function FormField({
   id,
   label,

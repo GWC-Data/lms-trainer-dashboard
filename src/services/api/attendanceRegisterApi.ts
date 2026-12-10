@@ -1,14 +1,5 @@
 import { apiClient } from "@/services/api/apiClient";
 import { triggerDownload } from "@/lib/utils";
-import { emitDataChanged } from "@/lib/dataEvents";
-
-/**
- * Excel attendance register API (backend: modules/attendance/attendance.register.routes.ts).
- *
- *   GET  /attendance/template?batchId&date      -> .xlsx download of the eligible roster
- *   POST /attendance/uploads/preview            -> validate a completed file (writes nothing)
- *   POST /attendance/uploads/submit             -> create the session and all records atomically
- */
 
 export type RegisterStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
 export const REGISTER_STATUSES: RegisterStatus[] = ["PRESENT", "ABSENT", "LATE", "EXCUSED"];
@@ -25,32 +16,11 @@ export interface RegisterPreviewRow {
 
 export interface RegisterPreview {
   fileName: string;
-  batch: {
-    id: string;
-    name: string;
-    code: string;
-    courseId: string;
-    courseName: string;
-    institutionId: string;
-    institutionName: string;
-  };
-  session: { sessionDate: string; startTime: string; endTime: string };
   rosterHash: string;
   fileErrors: string[];
   rows: RegisterPreviewRow[];
   missingTrainees: Array<{ enrollmentId: string; registrationNumber: string; traineeName: string }>;
   unresolvedTrainees: Array<{ enrollmentId: string; registrationNumber: string; name: string; reason: string }>;
-  summary: {
-    total: number;
-    present: number;
-    absent: number;
-    late: number;
-    excused: number;
-    blank: number;
-    invalid: number;
-    missing: number;
-  };
-  canSubmit: boolean;
 }
 
 export interface RegisterSubmitBody {
@@ -70,10 +40,6 @@ export interface RegisterSubmitResult {
   summary: { present: number; absent: number; late: number; excused: number };
 }
 
-/**
- * Meaningful template file name: Attendance_<BatchCode>_<YYYY-MM-DD>.xlsx, from the SELECTED batch and date (one attendance
- * session per batch per day, so the start time is not part of it). Falls back to the batch name when there is no code.
- */
 export const attendanceTemplateFileName = (
   batch: { code?: unknown; name?: unknown },
   date: string
@@ -89,7 +55,6 @@ export const attendanceTemplateFileName = (
   return `Attendance_${label}_${date}.xlsx`;
 };
 
-/** Downloads the template under a client-chosen file name (the server's suggested name is not used). */
 export async function downloadAttendanceTemplate(
   batchId: string,
   date: string,
@@ -143,33 +108,6 @@ export async function previewAttendanceUpload(input: {
 
 export async function submitAttendanceRegister(body: RegisterSubmitBody): Promise<RegisterSubmitResult> {
   const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/uploads/submit", body);
-  emitDataChanged("/attendance/sessions");
-  emitDataChanged("/attendance/records");
-  return response.data.data;
-}
-
-// ---------------------------------------------------------------------------
-// In-app register (same service as the Excel submit, JSON instead of a file)
-//
-//   GET  /attendance/roster?batchId&date   -> the eligible roster + its hash
-//   POST /attendance/register              -> { batchId, sessionDate, startTime, endTime, entries[{enrollmentId, status, remarks}] }
-// ---------------------------------------------------------------------------
-
-export interface InAppRosterTrainee {
-  enrollmentId: string;
-  traineeId: string;
-  registrationNumber: string;
-  name: string;
-}
-
-export interface InAppRoster {
-  sessionDate: string;
-  rosterHash: string;
-  trainees: InAppRosterTrainee[];
-}
-
-export async function getAttendanceRoster(batchId: string, date: string, signal?: AbortSignal): Promise<InAppRoster> {
-  const response = await apiClient.get<{ data: InAppRoster }>("/attendance/roster", { params: { batchId, date }, signal });
   return response.data.data;
 }
 
@@ -183,13 +121,10 @@ export interface InAppRegisterBody {
 
 export async function submitInAppAttendance(body: InAppRegisterBody): Promise<RegisterSubmitResult> {
   const response = await apiClient.post<{ data: RegisterSubmitResult }>("/attendance/register", body);
-  emitDataChanged("/attendance/sessions");
-  emitDataChanged("/attendance/records");
   return response.data.data;
 }
 
 export interface SessionCorrectionBody {
-  /** Optional note for the whole edit (3 to 500 characters); a default is recorded when omitted. */
   reason?: string;
   records: Array<{ recordId: string; status: RegisterStatus; remarks?: string }>;
 }
@@ -200,13 +135,10 @@ export interface SessionCorrectionResult {
   unchanged: number;
 }
 
-/** Edit a taken session's attendance in one call: POST /attendance/sessions/:id/corrections. Works for past dates. */
 export async function correctSessionAttendance(sessionId: string, body: SessionCorrectionBody): Promise<SessionCorrectionResult> {
   const response = await apiClient.post<{ data: SessionCorrectionResult }>(
     `/attendance/sessions/${encodeURIComponent(sessionId)}/corrections`,
     body
   );
-  emitDataChanged("/attendance/sessions");
-  emitDataChanged("/attendance/records");
   return response.data.data;
 }

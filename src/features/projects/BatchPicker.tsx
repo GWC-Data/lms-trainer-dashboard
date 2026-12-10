@@ -15,11 +15,6 @@ export interface BatchPickerOption {
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-/**
- * Batch dropdown for the assign-project dialog: summary chip in the trigger, a panel with search, a tri-state
- * "Select all eligible batches", rows (name, trainee count, status) and a "N batches · M trainees selected" footer.
- * Rows are single buttons with a presentational checkbox span (no nested buttons).
- */
 export function BatchPicker({
   id,
   values,

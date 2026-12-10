@@ -18,7 +18,6 @@ export function DashboardHeader({
       aria-label="Welcome banner"
       className="relative flex flex-col overflow-hidden rounded-[8px] border border-[#E5E7EB] bg-white shadow-card sm:min-h-[164px] sm:flex-row sm:items-stretch"
     >
-      {/* Right classroom photo integrated with smooth horizontal gradient blend */}
       <div className="relative h-[136px] w-full shrink-0 sm:order-2 sm:h-auto sm:w-[42%] md:w-[45%] max-w-[520px]">
         <Image
           src="/assets/trainer-banner.jpg"
@@ -44,7 +43,6 @@ export function DashboardHeader({
           }}
         />
 
-        {/* Date pill cleanly aligned to upper-right over the hero image */}
         {todayFormatted && (
           <div className="absolute right-3 top-3 z-20 inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-white/95 px-3 text-[12px] font-medium text-[#142B49] shadow-xs backdrop-blur-xs">
             <Calendar className="h-3.5 w-3.5 text-[#DE896A]" aria-hidden="true" />
@@ -53,7 +51,6 @@ export function DashboardHeader({
         )}
       </div>
 
-      {/* Left hero copy */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-center px-5 pb-5 pt-3 sm:order-1 sm:px-6 sm:py-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-[5px] bg-[#FDF3F0] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8C4438]">

@@ -7,11 +7,6 @@ import { cn } from "@/lib/utils";
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>;
 
-/**
- * Custom single-element dropdown for react-day-picker v8.
- * Replaces the built-in Dropdown (which renders both a native <select> and a
- * separate visible caption_label div when react-day-picker/dist/style.css is not imported).
- */
 function CalendarDropdown({
   value,
   onChange,
@@ -39,7 +34,6 @@ function CalendarDropdown({
   );
 }
 
-/** shadcn/ui Calendar (react-day-picker v8) mapped to Trainer Portal tokens. */
 function Calendar({ className, classNames, showOutsideDays = true, ...props }: CalendarProps) {
   return (
     <DayPicker

@@ -16,7 +16,6 @@ import {
   ChangePasswordForm,
   useAccountSessions,
 } from "@/components/account/AccountSecurity";
-
 import { MyHierarchy } from "@/components/account/MyHierarchy";
 
 type SettingsTab = "profile" | "hierarchy" | "sessions";
@@ -27,7 +26,6 @@ const TABS: Array<{ id: SettingsTab; label: string; icon: typeof User }> = [
   { id: "sessions", label: "Sessions", icon: Monitor },
 ];
 
-/** Below this main-content width a settings action row stacks: the button moves under its description. */
 const ACTION_ROW_STACK_BELOW = 560;
 
 const CARD = "min-w-0 rounded-[10px] border border-[#E5E7EB] bg-white";
@@ -44,7 +42,6 @@ function InfoField({ icon: Icon, label, children }: { icon: typeof Mail; label: 
   );
 }
 
-/** Icon, title, supporting text and the action. On narrow panels the action drops below the text. */
 function ActionRow({
   icon: Icon,
   title,
@@ -102,11 +99,10 @@ function ActionRow({
 export default function TrainerProfilePage() {
   const { user } = useAppSelector((state) => state.auth);
   const [tab, setTab] = useState<SettingsTab>("profile");
-  const { sessions, limit, loading, error, reload } = useAccountSessions();
+  const { sessions, limit, loading, error, reload } = useAccountSessions(tab === "sessions");
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
   const stacked = width < ACTION_ROW_STACK_BELOW;
 
-  // Password dialog. The form reports whether it holds typed values / is submitting so that closing it is safe.
   const [pwOpen, setPwOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const pwStateRef = useRef({ dirty: false, saving: false });
@@ -115,12 +111,11 @@ export default function TrainerProfilePage() {
   }, []);
   const requestClosePassword = useCallback(() => {
     const { dirty, saving } = pwStateRef.current;
-    if (saving) return; // never close (and risk a duplicate submit) mid-request
+    if (saving) return;
     if (dirty) setDiscardOpen(true);
     else setPwOpen(false);
   }, []);
 
-  // Animated active underline: measured from the active trigger so it works for any label width.
   const listRef = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
   const measure = useCallback(() => {
@@ -132,22 +127,17 @@ export default function TrainerProfilePage() {
     listRef.current?.querySelector<HTMLElement>('[data-state="active"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab]);
 
-  const fullName =
-    [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
-    user?.fullName ||
-    user?.name ||
-    "Trainer";
+  const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(" ") || "Trainer";
   const email = user?.email || "—";
   const role = user?.role || "TRAINER";
   const institutionNames = (
     user?.institutions?.length ? user.institutions : user?.organizations ?? []
   ).map((item) => item.name);
-  const photoSrc = (user as { profilePhotoPath?: string } | null | undefined)?.profilePhotoPath;
+  const photoSrc = user?.profilePhotoPath;
   const avatarSrc = typeof photoSrc === "string" && photoSrc ? photoSrc : undefined;
 
   return (
     <div ref={rootRef} className="mx-auto flex w-full min-w-0 max-w-[1200px] flex-col gap-4">
-      {/* One page container: heading, navigation and every tab share this width and alignment */}
       <header className="form-enter">
         <h1 className="text-[24px] font-semibold leading-8 text-[#142B49]">Account Settings</h1>
       </header>
@@ -266,7 +256,6 @@ export default function TrainerProfilePage() {
         </TabsContent>
       </Tabs>
 
-      {/* Change password: a dialog on desktop, a bottom sheet on phones. Closing it unmounts the form and clears every value. */}
       <Dialog open={pwOpen} onOpenChange={(next) => (next ? setPwOpen(true) : requestClosePassword())}>
         <DialogContent
           className="max-w-[420px] rounded-[10px] max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none"
@@ -296,7 +285,6 @@ export default function TrainerProfilePage() {
         </DialogContent>
       </Dialog>
 
-      {/* The shared Radix confirm dialog stacks on the password dialog, so only one focus trap is ever active. */}
       <ConfirmDialog
         open={discardOpen}
         onOpenChange={setDiscardOpen}

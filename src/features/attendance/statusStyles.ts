@@ -1,20 +1,11 @@
-/**
- * One set of soft status colours for attendance: Present emerald, Absent rose, Late amber, Excused sky.
- * Every text colour is the 800 shade on a 50 tint (AA contrast); the label text is always shown next to the colour.
- */
 export type AttendanceStatusKey = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
 
 export interface AttendanceStatusStyle {
   label: string;
-  /** Solid dot. */
   dot: string;
-  /** Coloured number / text on a tinted background. */
   text: string;
-  /** KPI tile: tint, border and the coloured left edge. */
   tile: string;
-  /** Status dropdown trigger. */
   trigger: string;
-  /** Table row tint (Present stays white). */
   row: string;
 }
 
@@ -56,8 +47,6 @@ export const ATTENDANCE_STATUS_STYLES: Record<AttendanceStatusKey, AttendanceSta
 export const attendanceStatusStyle = (status: unknown): AttendanceStatusStyle | null =>
   ATTENDANCE_STATUS_STYLES[String(status ?? "").toUpperCase() as AttendanceStatusKey] ?? null;
 
-/** Neutral look for a tile whose count is 0. */
 export const MUTED_TILE = "border-[#EEF1F5] border-l-[#CBD5E1] bg-[#F8FAFC]";
 export const MUTED_NUMBER = "text-[#94A3B8]";
-/** Invalid / blank rows and the tile that counts them. */
 export const INVALID_TILE = "border-rose-300 border-l-rose-600 bg-white";

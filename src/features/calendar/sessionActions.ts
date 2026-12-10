@@ -2,11 +2,11 @@
 
 import { toast } from "sonner";
 import { fireThemeAlert } from "@/lib/confirmDiscard";
-import { emitDataChanged } from "@/lib/dataEvents";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { formatDateOnly } from "@/lib/dateOnly";
 import { cancelCalendarSessionApi, deleteCalendarSessionApi } from "@/services/api/trainerCalendarApi";
-import type { CalendarSession, EditScope, SessionOutcome } from "@/services/types/trainerCalendar.types";
+import type { CalendarSession } from "@/services/pages/calendar";
+import type { EditScope, SessionOutcome } from "@/services/types/trainerCalendar.types";
 import { timeRange } from "./calendarUi";
 
 const escapeHtml = (value: string) =>
@@ -88,7 +88,6 @@ const report = (verb: string, outcome: SessionOutcome) => {
 
 export type SessionActionOutcome = "done" | "dismissed" | "error";
 
-/** Confirm, then cancel. Attendance records are never touched. */
 export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActionOutcome> {
   const choice = await ask(s, {
     title: "Cancel this session?",
@@ -99,7 +98,6 @@ export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActi
   if (!choice) return "dismissed";
   try {
     const outcome = await cancelCalendarSessionApi(s.id, choice.scope, choice.reason);
-    emitDataChanged("/attendance/calendar");
     report("Cancelled", outcome);
     return "done";
   } catch (cause) {
@@ -108,7 +106,6 @@ export async function cancelSessionFlow(s: CalendarSession): Promise<SessionActi
   }
 }
 
-/** Confirm, then delete. The backend refuses sessions that have attendance; those must be cancelled instead. */
 export async function deleteSessionFlow(s: CalendarSession): Promise<SessionActionOutcome> {
   const choice = await ask(s, {
     title: "Delete this session?",
@@ -120,7 +117,6 @@ export async function deleteSessionFlow(s: CalendarSession): Promise<SessionActi
   if (!choice) return "dismissed";
   try {
     const outcome = await deleteCalendarSessionApi(s.id, choice.scope);
-    emitDataChanged("/attendance/calendar");
     report("Deleted", outcome);
     return "done";
   } catch (cause) {

@@ -22,11 +22,10 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel";
 import { BatchPanel, InstitutionPanel } from "./ModuleScopePanels";
-import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
+import { mutate, uploadMultipart } from "@/features/workspace/api";
+import { useLookups, type ModuleOption } from "@/hooks/useLookups";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
-import { emitDataChanged } from "@/lib/dataEvents";
 import {
   DOCUMENT_ACCEPTED_EXTENSIONS,
   MAX_DOCUMENT_BYTES,
@@ -62,7 +61,6 @@ export interface ModuleFormProps {
   defaultBatchId?: string;
   onCancel: () => void;
   onSaved: () => void;
-  /** Must be referentially stable. Reports whether unsaved user changes exist. */
   onDirtyChange?: (dirty: boolean) => void;
   actionsContainer?: HTMLElement | null;
 }
@@ -70,13 +68,12 @@ export interface ModuleFormProps {
 const nextSequenceForTargets = (
   courseId: string,
   targetBatchIds: string[],
-  courseModules: Row[]
+  courseModules: ModuleOption[]
 ): string => {
   if (!courseId) return "1";
   const targetSet = new Set(targetBatchIds);
   let maxSeq = 0;
   for (const mod of courseModules) {
-    if (String(mod.courseId ?? "") !== courseId) continue;
     const modBatch = String(mod.batchId ?? "");
     if (modBatch && targetSet.size > 0 && !targetSet.has(modBatch)) continue;
     const seq = Number(mod.sequence ?? 0);
@@ -85,10 +82,6 @@ const nextSequenceForTargets = (
   return String(Math.min(999, maxSeq + 1));
 };
 
-/**
- * Page-level Add module form (`/trainer/content/modules/create`) with Shadcn UI primitives,
- * 65:35 workspace layout, separate attachment card, and Course -> Institutions -> Batches selection.
- */
 export default function ModuleForm({
   defaultInstitutionId = "",
   defaultCourseId = "",
@@ -111,13 +104,10 @@ export default function ModuleForm({
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(true);
-  const [optionsError, setOptionsError] = useState("");
-  const [optionsTick, setOptionsTick] = useState(0);
-
-  const [courseModules, setCourseModules] = useState<Row[]>([]);
-  const [loadingModules, setLoadingModules] = useState(false);
+  const batchLookups = useLookups(["batches"]);
+  const batches = useMemo(() => batchLookups.batches.filter(isBatchEligibleForNewContent), [batchLookups.batches]);
+  const loadingOptions = batchLookups.loading;
+  const optionsError = batchLookups.error;
 
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>(() => (defaultBatchId ? [defaultBatchId] : []));
@@ -129,29 +119,6 @@ export default function ModuleForm({
   const submittingRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const instPresetAppliedRef = useRef(false);
-
-  // One cached lookup for assigned batches supplies courses, institutions, and batch eligibility.
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingOptions(true);
-    setOptionsError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (cancelled) return;
-        setBatches(rows.filter(isBatchEligibleForNewContent));
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setOptionsError(parseApiError(cause, "Unable to load your assigned batches.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOptions(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [optionsTick]);
 
   const scopeState: "loading" | "error" | "empty" | "ready" = loadingOptions
     ? "loading"
@@ -175,30 +142,10 @@ export default function ModuleForm({
     return courseOptions.some((c) => c.id === values.courseId) ? values.courseId : "";
   }, [courseOptions, values.courseId]);
 
-  useEffect(() => {
-    if (!activeCourseId) {
-      setCourseModules([]);
-      setLoadingModules(false);
-      return;
-    }
-    let cancelled = false;
-    setLoadingModules(true);
-    listAll(`/courses/${encodeURIComponent(activeCourseId)}/modules`)
-      .then((rows) => {
-        if (!cancelled) setCourseModules(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setCourseModules([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingModules(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCourseId]);
+  const moduleLookups = useLookups(["modules"], { courseId: activeCourseId || undefined }, Boolean(activeCourseId));
+  const courseModules = moduleLookups.modules;
+  const loadingModules = Boolean(activeCourseId) && moduleLookups.loading;
 
-  // All institutions & batches where the trainer teaches the selected course.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
@@ -223,7 +170,6 @@ export default function ModuleForm({
     return groups;
   }, [batches, activeCourseId]);
 
-  // Treat URL `institutionId` (or `batchId`'s institution) only as initial selection.
   useEffect(() => {
     if (instPresetAppliedRef.current || courseInstitutions.length <= 1) return;
     const presetInstId =
@@ -238,7 +184,6 @@ export default function ModuleForm({
     setSelectedInstitutionIds((prev) => (prev.length > 0 ? prev : [presetInstId]));
   }, [defaultInstitutionId, defaultBatchId, courseInstitutions]);
 
-  // Auto-select sole institution when only one exists for the selected course.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -280,7 +225,6 @@ export default function ModuleForm({
     [selectedIds, visibleBatchIds, added]
   );
 
-  // Auto-select the single eligible batch when only one exists across the course.
   useEffect(() => {
     if (courseBatchIds.length !== 1) return;
     const only = courseBatchIds[0];
@@ -291,7 +235,6 @@ export default function ModuleForm({
     const map = new Map<string, Set<number>>();
     if (!activeCourseId) return map;
     for (const mod of courseModules) {
-      if (String(mod.courseId ?? "") !== activeCourseId) continue;
       const bId = String(mod.batchId ?? "");
       if (!bId) continue;
       const seq = Number(mod.sequence);
@@ -317,8 +260,6 @@ export default function ModuleForm({
     setValues((prev) => (prev.sequence === suggestion ? prev : { ...prev, sequence: suggestion }));
   }, [sequenceEdited, hasCreatedModules, loadingModules, activeCourseId, targetKey, courseModules]);
 
-  // Dirty means "differs from what the form would show untouched": URL presets and single-option auto-selection
-  // are defaults, and putting a field back to its default makes the form clean again.
   const suggestedSequence = useMemo(
     () => nextSequenceForTargets(activeCourseId, targetIds, courseModules),
     [activeCourseId, targetIds, courseModules]
@@ -570,7 +511,6 @@ export default function ModuleForm({
     const nextCreatedMap: Record<string, string> = { ...createdModulesByBatch };
     const createFailures: Record<string, string> = {};
     const readyTargets: Array<{ batchId: string; moduleId: string }> = [];
-    let anyModuleCreated = false;
 
     try {
       const seq = Number(values.sequence);
@@ -594,7 +534,6 @@ export default function ModuleForm({
         };
         try {
           const res = await mutate("post", `/courses/${encodeURIComponent(activeCourseId)}/modules`, payload);
-          anyModuleCreated = true;
           const createdId = res.meta?.moduleId;
           if (typeof createdId === "string" && createdId) {
             nextCreatedMap[batchId] = createdId;
@@ -609,7 +548,6 @@ export default function ModuleForm({
       }
 
       setCreatedModulesByBatch(nextCreatedMap);
-      if (anyModuleCreated) emitDataChanged("/modules");
 
       if (readyTargets.length === 0) {
         setFailures(createFailures);
@@ -755,12 +693,9 @@ export default function ModuleForm({
     </>
   );
 
-  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
-  const twoColumn = formWidth >= 960; // Module details (65) | Academic scope (35)
-  const pairedFields = twoColumn || formWidth >= 480; // order and duration side by side
+  const twoColumn = formWidth >= 960;
+  const pairedFields = twoColumn || formWidth >= 480;
   const locked = disabledFields;
-  // Shared Input / Select / Textarea already give 36px height, 12px padding, 6px radius, #E5E7EB border and the brand
-  // focus ring; this page only sets the 14px field text size once, for every control alike.
   const fieldText = "text-[14px]";
 
   const moduleInfoCard = (
@@ -988,7 +923,7 @@ export default function ModuleForm({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{optionsError}</span>
             </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOptionsTick((n) => n + 1)} className="shrink-0 gap-1">
+            <Button type="button" variant="outline" size="sm" onClick={() => batchLookups.reload()} className="shrink-0 gap-1">
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Try again
             </Button>
@@ -1001,7 +936,6 @@ export default function ModuleForm({
           </div>
         )}
 
-        {/* Cards keep their natural height (items-start); they are never stretched to match each other. */}
         <div className={cn("grid items-start gap-4 sm:gap-5", twoColumn ? "grid-cols-[minmax(0,65fr)_minmax(0,35fr)]" : "grid-cols-1")}>
           {moduleInfoCard}
           {scopeCard}

@@ -34,11 +34,12 @@ import type { DropdownOption } from "@/components/ui/Select";
 import { DropdownSelect } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { listAll, mutate, uploadMultipart } from "@/features/workspace/api";
+import { mutate, uploadMultipart } from "@/features/workspace/api";
 import type { Row } from "@/features/workspace/resources";
 import { parseApiError } from "@/lib/apiErrors";
 import { isBatchEligibleForNewContent } from "@/lib/batchStatus";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { fetchLookups, useLookups, type ModuleOption } from "@/hooks/useLookups";
 import { cn } from "@/lib/utils";
 import { useAppSelector } from "@/store/hooks";
 import { BatchPanel, InstitutionPanel } from "@/features/academic/ModuleScopePanels";
@@ -58,7 +59,6 @@ interface Values {
 
 type Errors = Partial<Record<keyof Values | "institutionIds" | "batchId" | "file" | "form", string>>;
 
-/** Matches backend `DOCUMENT_MIME_TYPES` & `EXTENSION_MIME_MAP` in `src/middleware/uploadConfig.ts`. */
 const ACCEPTED_MIME_TO_EXT: Record<string, string[]> = {
   "application/pdf": [".pdf"],
   "application/msword": [".doc"],
@@ -124,27 +124,16 @@ export interface MaterialLockedContext {
   courseModuleId: string;
   moduleTitle: string;
   moduleSequence?: number;
-  /** A customised copy belongs to one batch: when given, the material can only be added to that batch. */
   batchId?: string;
 }
 
 export interface MaterialFormProps {
-  /** Existing material when editing; omit (or null) to create a new one. */
   row?: Row | null;
-  /** Cancel pressed (or an in-flight upload aborted). The parent decides where to go. */
   onCancel: () => void;
-  /** A create or save succeeded. `material` is the created record (undefined after an edit). */
   onSaved: (material?: Row) => void;
-  /** Must be referentially stable. Reports whether unsaved changes exist. */
   onDirtyChange?: (dirty: boolean) => void;
-  /**
-   * When given, Cancel and the submit button render into this element (e.g. the page header) instead of an inline
-   * bar under the form. The buttons are tied to the form through the `form` attribute.
-   */
   actionsContainer?: HTMLElement | null;
-  /** Optional initial institution hint; never restricts eligible institutions. */
   institutionId?: string;
-  /** Locks Course and Module when used from Module Details while keeping Institution/Batch scoped. */
   lockedContext?: MaterialLockedContext;
 }
 
@@ -179,10 +168,6 @@ const initialValues = (row: Row | null, lockedContext: MaterialLockedContext | u
         courseModuleId: lockedContext?.courseModuleId ?? "",
       };
 
-/**
- * Page-level Add / Edit learning material form using a 55:45 layout, simplified Resource details,
- * and cascading Course -> Institutions -> Batches -> Module academic scope.
- */
 export default function MaterialForm({
   row = null,
   onCancel,
@@ -199,11 +184,8 @@ export default function MaterialForm({
 
   const [initial] = useState<Values>(() => initialValues(row, lockedContext));
   const [values, setValues] = useState<Values>(initial);
-  // Create: the file being uploaded. Edit: a replacement (or first) file, sent only when the form is saved.
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  // Edit: the stored file is dropped on save (unless a replacement is chosen). Nothing is deleted before Save.
   const [removeStoredFile, setRemoveStoredFile] = useState(false);
-  // Edit: the "needs a file or a link" message appears once the user has taken something away, or on submit.
   const [resourceTouched, setResourceTouched] = useState(false);
   const replaceInputRef = useRef<HTMLInputElement>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -214,48 +196,26 @@ export default function MaterialForm({
   const abortControllerRef = useRef<AbortController | null>(null);
   const institutionPresetRef = useRef(false);
 
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(true);
-  const [optionsError, setOptionsError] = useState("");
-  const [optionsTick, setOptionsTick] = useState(0);
+  const editBatchKey = String(row?.batchId ?? "");
+  const lookupCourseId = lockedContext?.courseId ?? (editing ? initial.courseId : "");
+  const withEditModules = editing && canReadModules && Boolean(lookupCourseId);
+  const lookups = useLookups(withEditModules ? ["batches", "modules"] : ["batches"], {
+    courseId: lookupCourseId || undefined,
+    batchId: withEditModules && editBatchKey ? editBatchKey : undefined,
+  });
+  const loadingOptions = lookups.loading;
+  const optionsError = lookups.error;
+  const lockedBatchId = lockedContext?.batchId;
 
-  // Load all active assigned batches across institutions; never filtered by the URL institutionId param.
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingOptions(true);
-    setOptionsError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (cancelled) return;
-        const usable = rows.filter(isBatchEligibleForNewContent);
-        const forCourse = lockedContext?.courseId ? usable.filter((b) => String(b.courseId ?? "") === lockedContext.courseId) : usable;
-        const lockedBatchId = lockedContext?.batchId;
-        setBatches(lockedBatchId ? forCourse.filter((b) => String(b.id) === lockedBatchId) : forCourse);
-        const lockedBatch = lockedBatchId ? forCourse.find((b) => String(b.id) === lockedBatchId) : undefined;
-        if (lockedBatch) {
-          setSelectedIds([String(lockedBatch.id)]);
-          if (lockedBatch.institutionId) setSelectedInstitutionIds([String(lockedBatch.institutionId)]);
-        }
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setOptionsError(parseApiError(cause, "Unable to load your assigned batches.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOptions(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [editing, lockedContext?.courseId, lockedContext?.batchId, optionsTick]);
+  const batches = useMemo(() => {
+    const usable = lookups.batches.filter(isBatchEligibleForNewContent);
+    return lockedBatchId ? usable.filter((b) => b.id === lockedBatchId) : usable;
+  }, [lookups.batches, lockedBatchId]);
 
-  // Courses the trainer teaches, keyed strictly by courseId.
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const batch of batches) {
-      const id = String(batch.courseId ?? "");
-      if (id) map.set(id, String(batch.courseName ?? "Course"));
+      if (batch.courseId) map.set(batch.courseId, batch.courseName || "Course");
     }
     return Array.from(map, ([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
   }, [batches]);
@@ -267,28 +227,23 @@ export default function MaterialForm({
     return courseOptions.some((c) => c.id === values.courseId) ? values.courseId : "";
   }, [lockedContext, editing, courseOptions, values.courseId]);
 
-  // All institutions & batches where the trainer is assigned to the selected course.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
     for (const b of batches) {
-      if (String(b.courseId ?? "") !== activeCourseId) continue;
-      const instId = String(b.institutionId ?? "");
-      const batchId = String(b.id ?? "");
-      if (!instId || !batchId) continue;
-      // Edit: the material's own batch is its current assignment (shown separately); only OTHER batches can be added.
-      if (editing && batchId === String(row?.batchId ?? "")) continue;
-      let group = map.get(instId);
+      if (b.courseId !== activeCourseId || !b.institutionId || !b.id) continue;
+      if (editing && b.id === editBatchKey) continue;
+      let group = map.get(b.institutionId);
       if (!group) {
-        group = { id: instId, name: String(b.institutionName ?? "Institution"), batches: [] };
-        map.set(instId, group);
+        group = { id: b.institutionId, name: b.institutionName || "Institution", batches: [] };
+        map.set(b.institutionId, group);
       }
-      group.batches.push({ id: batchId, name: String(b.name ?? "Batch"), code: b.code ? String(b.code) : undefined });
+      group.batches.push({ id: b.id, name: b.name || "Batch", code: b.code || undefined });
     }
     const groups = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
     for (const g of groups) g.batches.sort((a, b) => a.name.localeCompare(b.name));
     return groups;
-  }, [batches, activeCourseId, editing, row?.batchId]);
+  }, [batches, activeCourseId, editing, editBatchKey]);
 
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -297,7 +252,13 @@ export default function MaterialForm({
   const [sharedModuleId, setSharedModuleId] = useState("");
   const [batchModuleIds, setBatchModuleIds] = useState<Record<string, string>>({});
 
-  // Pre-seed initial institution from query param if present without restricting multi-institution choice.
+  useEffect(() => {
+    const locked = lockedBatchId ? batches.find((b) => b.id === lockedBatchId) : undefined;
+    if (!locked) return;
+    setSelectedIds([locked.id]);
+    setSelectedInstitutionIds([locked.institutionId]);
+  }, [batches, lockedBatchId]);
+
   useEffect(() => {
     if (editing || institutionPresetRef.current || !institutionId || courseInstitutions.length <= 1) return;
     if (!courseInstitutions.some((i) => i.id === institutionId)) return;
@@ -305,7 +266,6 @@ export default function MaterialForm({
     setSelectedInstitutionIds((prev) => (prev.length > 0 ? prev : [institutionId]));
   }, [editing, institutionId, courseInstitutions]);
 
-  // Auto-select the institution when only one is available for the selected course.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -322,13 +282,11 @@ export default function MaterialForm({
     [visibleInstitutions]
   );
 
-  // Only batches within the selected institutions that have not been added yet are targeted.
   const targetIds = useMemo(
     () => selectedIds.filter((id) => visibleBatchIds.includes(id) && !added.includes(id)),
     [selectedIds, visibleBatchIds, added]
   );
 
-  // Auto-select sole eligible batch when the course only has one batch total.
   useEffect(() => {
     const allIds = courseInstitutions.flatMap((i) => i.batches.map((b) => b.id));
     if (editing || allIds.length !== 1) return;
@@ -336,25 +294,21 @@ export default function MaterialForm({
     setSelectedIds((prev) => (prev.length > 0 || added.includes(only) ? prev : [only]));
   }, [editing, courseInstitutions, added]);
 
-  // Fetch modules per selected batch (shared modules + each batch's own modules).
-  const [modulesByBatch, setModulesByBatch] = useState<Record<string, Row[]>>({});
-  const [loadingModules, setLoadingModules] = useState(false);
-  const editBatchKey = String(row?.batchId ?? "");
+  const [modulesByBatch, setModulesByBatch] = useState<Record<string, ModuleOption[]>>({});
+  const [loadingTargetModules, setLoadingTargetModules] = useState(false);
   const targetKey = targetIds.join(",");
+  const locked = Boolean(lockedContext);
   useEffect(() => {
-    const keys = editing ? [editBatchKey] : targetKey ? targetKey.split(",") : [];
-    if (!canReadModules || !activeCourseId || lockedContext || keys.length === 0) {
+    const keys = targetKey ? targetKey.split(",") : [];
+    if (editing || locked || !canReadModules || !activeCourseId || keys.length === 0) {
       setModulesByBatch({});
-      setLoadingModules(false);
+      setLoadingTargetModules(false);
       return;
     }
     let cancelled = false;
-    setLoadingModules(true);
+    setLoadingTargetModules(true);
     Promise.all(
-      keys.map(async (key) => {
-        const list = await listAll(`/courses/${encodeURIComponent(activeCourseId)}/modules`, key ? { batchId: key } : {});
-        return [key, list] as const;
-      })
+      keys.map(async (key) => [key, (await fetchLookups(["modules"], { courseId: activeCourseId, batchId: key })).modules] as const)
     )
       .then((entries) => {
         if (!cancelled) setModulesByBatch(Object.fromEntries(entries));
@@ -363,30 +317,30 @@ export default function MaterialForm({
         if (!cancelled) setModulesByBatch({});
       })
       .finally(() => {
-        if (!cancelled) setLoadingModules(false);
+        if (!cancelled) setLoadingTargetModules(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [canReadModules, activeCourseId, lockedContext, editing, editBatchKey, targetKey]);
+  }, [editing, locked, canReadModules, activeCourseId, targetKey]);
 
-  const modules = modulesByBatch[editBatchKey] ?? [];
-  const moduleLabel = (m: Row) => `${String(m.sequence)}. ${String(m.title)}`;
-  const specificModules = (batchId: string) =>
-    (modulesByBatch[batchId] ?? []).filter((m) => String(m.batchId ?? "") === batchId);
+  const modules = withEditModules ? lookups.modules : [];
+  const loadingModules = editing ? lookups.loading : loadingTargetModules;
+  const moduleLabel = (m: ModuleOption) => `${m.sequence}. ${m.title}`;
+  const specificModules = (batchId: string) => (modulesByBatch[batchId] ?? []).filter((m) => m.batchId === batchId);
 
   const sharedModules = useMemo(() => {
-    const lists = targetIds.map((id) => modulesByBatch[id]).filter((l): l is Row[] => Array.isArray(l));
+    const lists = targetIds.map((id) => modulesByBatch[id]).filter((l): l is ModuleOption[] => Array.isArray(l));
     if (lists.length === 0) return [];
-    return lists[0].filter((m) => !m.batchId && lists.every((l) => l.some((x) => String(x.id) === String(m.id))));
+    return lists[0].filter((m) => !m.batchId && lists.every((l) => l.some((x) => x.id === m.id)));
   }, [targetIds, modulesByBatch]);
-  const sharedChoice = sharedModules.some((m) => String(m.id) === sharedModuleId) ? sharedModuleId : "";
+  const sharedChoice = sharedModules.some((m) => m.id === sharedModuleId) ? sharedModuleId : "";
 
   const moduleFor = (batchId: string): string => {
     if (lockedContext) return lockedContext.courseModuleId;
     if (!canReadModules) return "";
     const own = batchModuleIds[batchId];
-    if (own && specificModules(batchId).some((m) => String(m.id) === own)) return own;
+    if (own && specificModules(batchId).some((m) => m.id === own)) return own;
     return sharedChoice;
   };
 
@@ -401,13 +355,11 @@ export default function MaterialForm({
           : "ready";
 
   const hasStoredFile = Boolean(editing && (row?.hasFile === true || row?.fileName || row?.filePath));
-  // What the material would hold if saved now: a chosen file, or the stored one not marked for removal; a non-empty link.
   const fileAfter = Boolean(selectedFile) || (hasStoredFile && !removeStoredFile);
   const linkAfter = values.externalUrl.trim().length > 0;
   const resourceMissing = editing && !fileAfter && !linkAfter;
   const RESOURCE_REQUIRED = "Add a file or a link: a material needs at least one of them.";
   const resourceError = resourceMissing && resourceTouched ? RESOURCE_REQUIRED : undefined;
-  // The "needs a file or a link" message is shown live (above); errors.file only keeps file-format / size problems.
   const fileError = errors.file && errors.file !== RESOURCE_REQUIRED ? errors.file : undefined;
 
   const isFormValid = useMemo(() => {
@@ -417,7 +369,6 @@ export default function MaterialForm({
 
     const trimmedUrl = values.externalUrl.trim();
     if (editing) {
-      // An empty resource is not blocked here: Save stays pressable so it can report the inline error.
       if (trimmedUrl && (trimmedUrl.length > 2000 || !isHttpUrl(trimmedUrl))) return false;
       return true;
     }
@@ -446,8 +397,6 @@ export default function MaterialForm({
     targetIds.length,
   ]);
 
-  // Dirty means "differs from what the form shows untouched": a locked or single course, a sole institution and a
-  // sole batch are defaults, and putting any field back to its default makes the form clean again.
   const allCourseBatchIds = useMemo(() => courseInstitutions.flatMap((i) => i.batches.map((b) => b.id)), [courseInstitutions]);
   const defaultCourse = lockedContext?.courseId ?? (courseOptions.length === 1 ? courseOptions[0].id : "");
   const defaultInstitutions =
@@ -631,7 +580,6 @@ export default function MaterialForm({
     return next;
   };
 
-  // Whether this save carries file bytes (so it can be aborted and shows upload progress).
   const sendsFile = editing ? Boolean(selectedFile) : values.source === "UPLOAD";
 
   const handleCancel = () => {
@@ -671,13 +619,11 @@ export default function MaterialForm({
       if (editing) {
         const trimmedUrl = values.externalUrl.trim();
         const editType = row?.type ? String(row.type) : hasStoredFile ? "DOCUMENT" : "LINK";
-        // Clearing needs explicit flags: an omitted or empty externalUrl means "leave the link as it is" server-side.
         const clearLink = Boolean(initial.externalUrl.trim()) && !trimmedUrl;
         const dropFile = hasStoredFile && removeStoredFile && !selectedFile;
         const url = `/materials/${encodeURIComponent(String(row!.id))}`;
 
         if (selectedFile) {
-          // A new file travels as multipart; the old stored object is removed by the server only after the save commits.
           const formData = new FormData();
           formData.append("file", selectedFile);
           formData.append("title", trimmedTitle);
@@ -698,7 +644,6 @@ export default function MaterialForm({
             ...(dropFile ? { removeFile: true } : {}),
             ...(trimmedDesc ? { description: trimmedDesc } : {}),
             ...(values.courseModuleId ? { courseModuleId: values.courseModuleId } : {}),
-            // New assignments are saved in the same transaction as the edit; existing ones are never removed here.
             ...(targetIds.length > 0 ? { addBatchIds: targetIds } : {}),
           });
         }
@@ -712,12 +657,11 @@ export default function MaterialForm({
         return;
       }
 
-      // Automatically determine backend material type from Resource source.
       const resolvedType = values.source === "UPLOAD" ? "DOCUMENT" : "LINK";
 
       setFailures({});
       const targets = targetIds.map((id) => ({ batchId: id, courseModuleId: moduleFor(id) }));
-      const institutionOf = (id: string) => String(batches.find((b) => String(b.id) === id)?.institutionId ?? "");
+      const institutionOf = (id: string) => batches.find((b) => b.id === id)?.institutionId ?? "";
 
       if (targets.length > 1) {
         const formData = new FormData();
@@ -832,7 +776,6 @@ export default function MaterialForm({
     </>
   );
 
-  // Layout follows the width of the content area (viewport minus sidebar), not the viewport.
   const fieldText = "text-[14px]";
 
   const linkField = (label: string, optionalLink: boolean, bare = false) => (
@@ -886,7 +829,6 @@ export default function MaterialForm({
     }));
   };
 
-  // Radiogroup keyboard model: arrows move the selection (and focus) between the two options.
   const onSourceKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
     if (!keys.includes(event.key)) return;
@@ -1162,11 +1104,11 @@ export default function MaterialForm({
       {(p) => {
         const sharedEdit = modules
           .filter((m) => !m.batchId)
-          .map((m): DropdownOption => ({ value: String(m.id), label: moduleLabel(m), group: "Shared curriculum" }));
+          .map((m): DropdownOption => ({ value: m.id, label: moduleLabel(m), group: "Shared curriculum" }));
         const batchEdit = modules
           .filter((m) => Boolean(m.batchId))
           .map((m): DropdownOption => ({
-            value: String(m.id),
+            value: m.id,
             label: moduleLabel(m),
             group: row?.batchName ? `${String(row.batchName)} modules` : "Batch-specific modules",
           }));
@@ -1188,7 +1130,7 @@ export default function MaterialForm({
   ) : null;
 
   const selectedModuleIsBatchOnly = Boolean(
-    values.courseModuleId && modules.some((m) => String(m.id) === values.courseModuleId && m.batchId)
+    values.courseModuleId && modules.some((m) => m.id === values.courseModuleId && m.batchId)
   );
 
   const scopePanels =
@@ -1334,7 +1276,6 @@ export default function MaterialForm({
           scopePanels
         ) : null}
 
-        {/* Module: one grouped dropdown for a single batch; shared module + optional overrides for several */}
         {lockedContext ? (
           <ModuleChoice
             loading={false}
@@ -1355,12 +1296,12 @@ export default function MaterialForm({
             const onlyBatchName =
               courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === onlyBatchId)?.name ?? "Batch";
             const singleShared: DropdownOption[] = sharedModules.map((m) => ({
-              value: String(m.id),
+              value: m.id,
               label: moduleLabel(m),
               group: "Shared curriculum",
             }));
             const singleOwn: DropdownOption[] = specificModules(onlyBatchId).map((m) => ({
-              value: String(m.id),
+              value: m.id,
               label: moduleLabel(m),
               group: `${onlyBatchName} modules`,
             }));
@@ -1375,7 +1316,7 @@ export default function MaterialForm({
                     if (!val) {
                       setSharedModuleId("");
                       setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: "" }));
-                    } else if (specificModules(onlyBatchId).some((m) => String(m.id) === val)) {
+                    } else if (specificModules(onlyBatchId).some((m) => m.id === val)) {
                       setSharedModuleId("");
                       setBatchModuleIds((prev) => ({ ...prev, [onlyBatchId]: val }));
                     } else {
@@ -1396,11 +1337,11 @@ export default function MaterialForm({
           <ModuleChoice
             loading={loadingModules}
             disabled={saving}
-            sharedOptions={sharedModules.map((m) => ({ value: String(m.id), label: moduleLabel(m) }))}
+            sharedOptions={sharedModules.map((m) => ({ value: m.id, label: moduleLabel(m) }))}
             sharedValue={sharedChoice}
             onShared={(v) => setSharedModuleId(v)}
             batchRows={targetIds.flatMap((id) => {
-              const options = specificModules(id).map((m) => ({ value: String(m.id), label: moduleLabel(m) }));
+              const options = specificModules(id).map((m) => ({ value: m.id, label: moduleLabel(m) }));
               if (options.length === 0) return [];
               const batchName = courseInstitutions.flatMap((i) => i.batches).find((b) => b.id === id)?.name ?? "Batch";
               return [{ batchId: id, batchName, options, value: batchModuleIds[id] ?? "" }];
@@ -1436,7 +1377,7 @@ export default function MaterialForm({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{optionsError}</span>
             </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setOptionsTick((n) => n + 1)} className="shrink-0 gap-1">
+            <Button type="button" variant="outline" size="sm" onClick={lookups.reload} className="shrink-0 gap-1">
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Try again
             </Button>
@@ -1449,7 +1390,6 @@ export default function MaterialForm({
           </div>
         )}
 
-        {/* One compact workspace for Add and Edit: details, academic scope, resource. */}
         <div className="flex min-w-0 flex-col gap-4">
           {detailsCard}
           <FormCard

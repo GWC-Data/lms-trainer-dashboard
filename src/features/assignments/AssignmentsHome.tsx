@@ -11,10 +11,19 @@ import { useUrlParams } from "@/lib/useUrlParams";
 import { AssignmentMarksPanel } from "./AssignmentMarksPanel";
 import { AssignmentsListPanel } from "./AssignmentsPage";
 
-/**
- * Trainer Assignments. Two tabs, like Projects: "Assignments" (the list) and "Marks" (every trainee's mark across the
- * trainer's assignments). The selected tab and the Marks filters live in the URL (?tab=marks&assignmentId=...).
- */
+const RESET = {
+  institutionId: undefined,
+  courseId: undefined,
+  batchId: undefined,
+  assignmentId: undefined,
+  status: undefined,
+  search: undefined,
+  page: undefined,
+  limit: undefined,
+  sortBy: undefined,
+  sortOrder: undefined,
+};
+
 export default function AssignmentsHome() {
   return (
     <Suspense fallback={null}>
@@ -27,10 +36,8 @@ function AssignmentsTabs() {
   const router = useRouter();
   const url = useUrlParams();
   const canCreate = useAppSelector((state) => state.auth.user?.permissions ?? []).includes("assessment:create");
-  // The list's batch filter pre-selects the batch on the create form.
   const [batchId, setBatchId] = useState("");
   const tab = url.get("tab") === "marks" ? "marks" : "assignments";
-  // Download template / Upload marks render on the tab bar line, only while the Marks tab is open.
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
 
   return (
@@ -53,13 +60,7 @@ function AssignmentsTabs() {
       />
       <Tabs
         value={tab}
-        onValueChange={(next) =>
-          url.set(
-            next === "marks"
-              ? { tab: "marks" }
-              : { tab: undefined, institutionId: undefined, courseId: undefined, batchId: undefined, assignmentId: undefined, status: undefined, q: undefined }
-          )
-        }
+        onValueChange={(next) => url.set({ ...RESET, tab: next === "marks" ? "marks" : undefined })}
         className="space-y-4"
       >
         <TabsList aria-label="Assignments views">

@@ -19,7 +19,6 @@ function NotFoundIllustration() {
       aria-hidden="true"
       className="h-[124px] w-[200px] sm:h-[136px] sm:w-[220px]"
     >
-      {/* Subtle oversized 404 backdrop integrated into the illustration */}
       <text
         x="110"
         y="94"
@@ -34,7 +33,6 @@ function NotFoundIllustration() {
         404
       </text>
 
-      {/* Soft warm halo */}
       <circle cx="110" cy="68" r="50" fill="#FDF3F0" fillOpacity="0.9" />
       <circle
         cx="110"
@@ -45,7 +43,6 @@ function NotFoundIllustration() {
         strokeDasharray="4 4"
       />
 
-      {/* Lightweight document card */}
       <rect
         x="62"
         y="26"
@@ -63,7 +60,6 @@ function NotFoundIllustration() {
       <rect x="72" y="31.5" width="18" height="3.5" rx="1.75" fill="#DE896A" fillOpacity="0.85" />
       <circle cx="132" cy="33.25" r="2" fill="#CBD5E1" />
 
-      {/* Document content lines */}
       <rect x="72" y="51" width="42" height="5" rx="2.5" fill="#141413" fillOpacity="0.14" />
       <rect x="72" y="63" width="58" height="4" rx="2" fill="#CBD5E1" fillOpacity="0.7" />
       <rect x="72" y="73" width="46" height="4" rx="2" fill="#E2E8F0" />
@@ -75,7 +71,6 @@ function NotFoundIllustration() {
         strokeDasharray="5 5"
       />
 
-      {/* Gently animated magnifying glass */}
       <g className={styles.lensFloat}>
         <circle
           cx="138"
@@ -110,13 +105,10 @@ function NotFoundIllustration() {
   );
 }
 
-/**
- * Minimal, branded 404 Not Found view for the TeqCertify Trainer Portal.
- */
 export function NotFoundView() {
   const router = useRouter();
-  const { user, isBootstrapping } = useAppSelector((state) => state.auth);
-  const canVisitPortal = Boolean(user) || isBootstrapping;
+  const user = useAppSelector((state) => state.auth.user);
+  const canVisitPortal = Boolean(user);
   const primaryHref = canVisitPortal ? "/trainer/dashboard" : "/login";
 
   const handleGoBack = () => {
@@ -141,7 +133,6 @@ export function NotFoundView() {
     <div className="relative flex min-h-dvh w-full flex-col bg-[#FDF1EE] text-[#141413]">
       <TrainerPortalBackground />
 
-      {/* Compact Top-Left Branding Header */}
       <header className="relative z-10 flex shrink-0 items-center px-5 py-4 sm:px-8">
         <Link
           href={primaryHref}
@@ -152,7 +143,6 @@ export function NotFoundView() {
         </Link>
       </header>
 
-      {/* Centered Error Content */}
       <main
         aria-labelledby="not-found-title"
         className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 py-6 text-center sm:px-6"
@@ -220,7 +210,6 @@ export function NotFoundView() {
         </div>
       </main>
 
-      {/* Subtle Footer */}
       <footer className="relative z-10 shrink-0 px-5 py-3 text-center text-[11.5px] text-[#94A3B8]">
         TeqCertify Trainer Portal
       </footer>

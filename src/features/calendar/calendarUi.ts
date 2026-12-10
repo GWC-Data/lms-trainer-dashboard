@@ -1,8 +1,8 @@
 import { formatTime12 } from "@/components/ui/time-input";
 import { isBatchEligibleForNewContent, nowMinutesInBatchZone, resolveBatchStatus, todayInBatchZone } from "@/lib/batchStatus";
 import { dateOnly, formatDateOnly } from "@/lib/dateOnly";
-import type { BatchFilterItem } from "@/services/types/trainerCourses.types";
-import type { CalendarSession, Holiday, SessionPhase } from "@/services/types/trainerCalendar.types";
+import type { BatchOption } from "@/hooks/useLookups";
+import type { CalendarHoliday, CalendarSession, SessionPhase } from "@/services/pages/calendar";
 
 export const CALENDAR_PATH = "/trainer/calendar";
 export const createPath = (date?: string, time?: string) => {
@@ -14,7 +14,6 @@ export const createPath = (date?: string, time?: string) => {
 };
 export const editPath = (id: string) => `${CALENDAR_PATH}/${encodeURIComponent(id)}/edit`;
 
-/** Subtle semantic colours: upcoming = blue, ongoing = green, ended = slate, cancelled = red. */
 export const PHASE_STYLES: Record<
   SessionPhase,
   { label: string; chip: string; event: string; bar: string; badge: string }
@@ -49,7 +48,6 @@ export const PHASE_STYLES: Record<
   },
 };
 
-/** Sessions can be scheduled without a time; they read "No time set" rather than a made-up hour. */
 export const hasSessionTime = (s: Pick<CalendarSession, "startTime">): boolean => Boolean(s.startTime);
 
 export const timeRange = (s: Pick<CalendarSession, "startTime" | "endTime">): string => {
@@ -57,13 +55,8 @@ export const timeRange = (s: Pick<CalendarSession, "startTime" | "endTime">): st
   return s.endTime ? `${formatTime12(s.startTime)} – ${formatTime12(s.endTime)}` : formatTime12(s.startTime);
 };
 
-/** Short start label for compact calendar chips. */
 export const startLabel = (s: Pick<CalendarSession, "startTime">): string => (s.startTime ? formatTime12(s.startTime) : "No time");
 
-/**
- * Sessions an administrator scheduled look different from the trainer's own: violet instead of the phase colours
- * (cancelled ones stay red so they still read as cancelled).
- */
 export const ADMIN_STYLES = {
   event: "border-l-[#7C3AED] bg-[#F5F3FF] text-[#4C1D95] hover:bg-[#EDE9FE]",
   bar: "bg-[#7C3AED]",
@@ -76,18 +69,16 @@ export const eventClass = (s: Pick<CalendarSession, "source" | "phase">): string
 export const barClass = (s: Pick<CalendarSession, "source" | "phase">): string =>
   isAdminSession(s) ? ADMIN_STYLES.bar : PHASE_STYLES[s.phase].bar;
 
-/** All the holidays set together (one title, one day), shown once however many batches they cover. */
 export interface HolidayGroup {
   key: string;
   date: string;
   title: string;
-  items: Holiday[];
-  /** Set by someone else (an administrator), not by the signed-in trainer. */
+  items: CalendarHoliday[];
   byOthers: boolean;
   canDelete: boolean;
 }
 
-export const groupHolidays = (items: Holiday[]): Map<string, HolidayGroup[]> => {
+export const groupHolidays = (items: CalendarHoliday[]): Map<string, HolidayGroup[]> => {
   const groups = new Map<string, HolidayGroup>();
   for (const h of items) {
     const key = `${h.holidayDate}|${h.groupId}`;
@@ -110,28 +101,17 @@ export const sourceLabel = (s: Pick<CalendarSession, "source" | "createdByName">
   return s.createdByName ? `Scheduled by ${s.createdByName}` : "Scheduled by another trainer";
 };
 
-export const byTime = (a: CalendarSession, b: CalendarSession) =>
-  (a.startTime ?? "").localeCompare(b.startTime ?? "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
-
-/** Today's calendar date in Asia/Kolkata, the zone every session date is expressed in. */
 export const todayYmd = todayInBatchZone;
 export const nowMinutes = nowMinutesInBatchZone;
 
-/** A session dated before today: view-only (today's sessions can still be edited). */
 export const isPastSession = (s: Pick<CalendarSession, "sessionDate">): boolean => dateOnly(s.sessionDate) < todayYmd();
 
 export interface Eligibility {
   ok: boolean;
-  /** Why the batch can't receive a session on the chosen date (shown to the trainer). */
   reason?: string;
 }
 
-/**
- * Whether a new session can be scheduled for a batch on `date` (defaults to today). Mirrors the backend's
- * batchWindowErrors, which stays authoritative: cancelled/completed/ended batches are closed, and the date must fall
- * inside the batch's run and not be in the past. Viewing historical sessions is never affected by this.
- */
-export const batchEligibility = (batch: BatchFilterItem, date?: string, today = todayYmd()): Eligibility => {
+export const batchEligibility = (batch: BatchOption, date?: string, today = todayYmd()): Eligibility => {
   const status = resolveBatchStatus(batch);
   const start = dateOnly(batch.startDate);
   const end = dateOnly(batch.endDate);

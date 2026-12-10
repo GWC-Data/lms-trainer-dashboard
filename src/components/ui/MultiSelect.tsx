@@ -11,17 +11,11 @@ export interface MultiSelectOption {
   value: string;
   label: string;
   description?: string;
-  /** Options sharing a group are listed under one heading with a select-all toggle. */
   group?: string;
   disabled?: boolean;
-  /** Small status chip shown after the label (e.g. "Active"). */
   badge?: string;
 }
 
-/**
- * Searchable multi-select (Popover + Command) with optional grouped options, a global "Select all" and a
- * per-group select-all. Shows a compact summary in the trigger instead of a wall of chips.
- */
 export function MultiSelect({
   id,
   values,
@@ -45,15 +39,12 @@ export function MultiSelect({
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
-  /** Trigger text when something is selected; defaults to the option label or "N selected". */
   summary?: (selected: MultiSelectOption[]) => string;
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
-  /** Extra classes for the trigger button (e.g. a different height). */
   className?: string;
   allLabel?: string;
-  /** Render selected options inline as removable brand-tinted chips inside the trigger. */
   chipMode?: boolean;
 }) {
   const [open, setOpen] = useState(false);

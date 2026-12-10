@@ -1,18 +1,11 @@
 "use client";
 
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Loader2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/utils";
 
-/**
- * Inline marks entry for the list tabs (Assignments -> Marks, Projects -> Submissions). The drafts live in an external store
- * so a keystroke re-renders only the one cell (the grid's column definitions never change, so no input loses focus), and
- * drafts survive paging and filtering until they are saved or discarded.
- */
-
-/** Same rule as the registers: a non-negative number with at most two decimals, not above the maximum. */
 export const marksProblem = (value: string, max: number): string | null => {
   const text = value.trim();
   if (!text) return "Enter marks";
@@ -20,12 +13,12 @@ export const marksProblem = (value: string, max: number): string | null => {
   return Number(text) > max ? `Max ${max}` : null;
 };
 
+const optionalMarksProblem = (value: string, max: number): string | null => (value.trim() ? marksProblem(value, max) : null);
+
 export const REMARKS_LIMIT = 500;
 
-/** What a row looks like to the store: everything needed to save it, and to tell whether it changed. */
 export interface MarkBase {
   key: string;
-  /** The assignment / project the mark belongs to: saves are grouped by this. */
   groupId: string;
   enrollmentId: string;
   traineeName: string;
@@ -49,7 +42,6 @@ export class MarkDraftStore {
   private listeners = new Set<() => void>();
   private count = 0;
   private errorCount = 0;
-  /** When set, only these groups (assignments / projects) can be edited; null means every group. */
   private allowed: Set<string> | null = null;
 
   subscribe = (listener: () => void) => {
@@ -79,7 +71,6 @@ export class MarkDraftStore {
     return [...this.drafts.values()];
   }
 
-  /** Records an edit. A draft identical to the saved values is dropped, so "unsaved" always means "really different". */
   edit(base: MarkBase, patch: { marks?: string; remarks?: string }) {
     const current = this.drafts.get(base.key);
     const marks = patch.marks ?? current?.marks ?? savedMarksText(base);
@@ -90,13 +81,11 @@ export class MarkDraftStore {
     this.emit();
   }
 
-  /** Server-side per-row messages (conflict, out of range...); cleared when the row is edited again. */
   setErrors(next: Record<string, string>) {
     this.errors = new Map(Object.entries(next));
     this.emit();
   }
 
-  /** After a reload: keep what was typed, but take the fresh saved values and version as the new baseline. */
   rebase(bases: MarkBase[]) {
     let changed = false;
     for (const base of bases) {
@@ -129,14 +118,12 @@ export const useDraftError = (store: MarkDraftStore, key: string) => useSyncExte
 export const useGroupAllowed = (store: MarkDraftStore, groupId: string) => useSyncExternalStore(store.subscribe, () => store.isGroupAllowed(groupId), () => true);
 export const useDraftCount = (store: MarkDraftStore) => useSyncExternalStore(store.subscribe, store.getCount, () => 0);
 
-/** A stable store for the lifetime of the panel. */
 export function useMarkDraftStore(): MarkDraftStore {
   const ref = useRef<MarkDraftStore | null>(null);
   if (!ref.current) ref.current = new MarkDraftStore();
   return ref.current;
 }
 
-/** The "Marks / Max" cell: a number input (0..max) and the maximum next to it; read-only text when it cannot be edited. */
 export function MarksInputCell({
   store,
   base,
@@ -146,7 +133,6 @@ export function MarksInputCell({
   store: MarkDraftStore;
   base: MarkBase | null;
   editable: boolean;
-  /** Why the cell is read-only (tooltip), e.g. "Only trainees who have submitted can be marked". */
   reason?: string;
 }) {
   const key = base?.key ?? "";
@@ -190,7 +176,6 @@ export function MarksInputCell({
   );
 }
 
-/** The remarks cell: a text input, tinted when edited. */
 export function RemarksInputCell({ store, base, editable }: { store: MarkDraftStore; base: MarkBase | null; editable: boolean }) {
   const key = base?.key ?? "";
   const draft = useDraft(store, key);
@@ -219,14 +204,12 @@ export function RemarksInputCell({ store, base, editable }: { store: MarkDraftSt
   );
 }
 
-/** A small dot in the trainee cell of an edited row, so the row reads as "changed" at a glance. */
 export function EditedMarker({ store, rowKey }: { store: MarkDraftStore; rowKey: string }) {
   const draft = useDraft(store, rowKey);
   if (!draft) return null;
   return <span aria-label="Unsaved changes" title="Unsaved changes" className="mr-1.5 inline-block h-2 w-2 shrink-0 rounded-full bg-[#DE896A]" />;
 }
 
-/** Sticky bar: "N unsaved changes · Discard · Save marks". */
 export function UnsavedMarksBar({
   store,
   saving,
@@ -239,7 +222,6 @@ export function UnsavedMarksBar({
   onDiscard: () => void;
 }) {
   const count = useDraftCount(store);
-  // Invalid rows (blank / out of range) block the save; the message sits on the row.
   const invalid = useSyncExternalStore(
     store.subscribe,
     () => store.all().filter((d) => marksProblem(d.marks, d.base.maxMarks) || d.remarks.length > REMARKS_LIMIT).length,
@@ -266,10 +248,6 @@ export function UnsavedMarksBar({
   );
 }
 
-/**
- * Saves every draft, one request per assignment / project (the existing bulk PUT, with expectedVersion). Each request is all
- * or nothing, so a group that fails keeps its drafts and its rows get the server's message; groups that succeed are removed.
- */
 export async function saveDraftGroups(
   store: MarkDraftStore,
   save: (groupId: string, entries: Array<{ enrollmentId: string; obtainedMarks: number; remarks: string | null; expectedVersion: number }>) => Promise<{ saved: number }>
@@ -309,4 +287,72 @@ export async function saveDraftGroups(
   }
   store.setErrors(errors);
   return { saved, failedRows };
+}
+
+export interface RegisterEntry {
+  enrollmentId: string;
+  obtainedMarks: number | null;
+  remarks: string | null;
+  version: number;
+}
+
+interface RegisterDraft<R> {
+  row: R;
+  marks: string;
+  remarks: string;
+}
+
+const savedText = (row: RegisterEntry) => ({ marks: row.obtainedMarks === null ? "" : String(row.obtainedMarks), remarks: row.remarks ?? "" });
+
+export function useRegisterDrafts<R extends RegisterEntry>(maxOf: (row: R) => number | null, markable: (row: R) => boolean = () => true) {
+  const [drafts, setDrafts] = useState<Record<string, RegisterDraft<R>>>({});
+  const isChanged = (draft: RegisterDraft<R> | undefined): draft is RegisterDraft<R> => {
+    if (!draft || !markable(draft.row) || draft.marks.trim() === "") return false;
+    const saved = savedText(draft.row);
+    return draft.marks.trim() !== saved.marks || draft.remarks.trim() !== saved.remarks.trim();
+  };
+  const problemOf = (draft: RegisterDraft<R>): string | null => {
+    const max = maxOf(draft.row);
+    return max === null ? "Not graded" : optionalMarksProblem(draft.marks, max);
+  };
+  const dirty = Object.values(drafts).filter(isChanged);
+  const invalidCount = dirty.filter((draft) => problemOf(draft)).length;
+  const valueOf = (row: R) => drafts[row.enrollmentId] ?? { row, ...savedText(row) };
+  const changed = (row: R) => isChanged(drafts[row.enrollmentId]);
+  const problem = (row: R) => {
+    const draft = drafts[row.enrollmentId];
+    return isChanged(draft) ? problemOf(draft) : null;
+  };
+  const edit = (row: R, patch: { marks?: string; remarks?: string }) =>
+    setDrafts((prev) => ({ ...prev, [row.enrollmentId]: { ...(prev[row.enrollmentId] ?? { row, ...savedText(row) }), ...patch } }));
+  const entries = () =>
+    dirty.map((draft) => ({
+      enrollmentId: draft.row.enrollmentId,
+      obtainedMarks: Number(draft.marks),
+      remarks: draft.remarks.trim() || null,
+      expectedVersion: draft.row.version,
+    }));
+  return { dirtyCount: dirty.length, invalidCount, valueOf, changed, problem, edit, entries, clear: () => setDrafts({}) };
+}
+
+export function useRegisterHighlight(rows: readonly { enrollmentId: string }[], ready: boolean): string | null {
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    if (window.location.hash === "#marks") document.getElementById("marks")?.scrollIntoView({ block: "start" });
+    const id = new URLSearchParams(window.location.search).get("enrollmentId");
+    if (id && rows.some((row) => row.enrollmentId === id)) setHighlightId(id);
+  }, [rows, ready]);
+  useEffect(() => {
+    if (!highlightId) return;
+    const scroll = window.setTimeout(() => document.querySelector(`[data-enrollment-row="${highlightId}"]`)?.scrollIntoView({ block: "center" }), 120);
+    const clear = window.setTimeout(() => setHighlightId(null), 3200);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
+  }, [highlightId]);
+  return highlightId;
 }

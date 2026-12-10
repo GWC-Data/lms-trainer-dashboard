@@ -30,15 +30,18 @@ import type { PanelInstitution } from "@/features/materials/BatchAssignmentPanel
 import { AssessmentQuestionsTable } from "@/features/workspace/AssessmentQuestionsTable";
 import { QuestionEditorDialog, type QuestionSavePayload } from "@/features/workspace/QuestionEditorDialog";
 import { QuestionViewDialog } from "@/features/workspace/QuestionViewDialog";
-import { downloadAuthenticatedFile, listAll, mutate } from "@/features/workspace/api";
+import { downloadAuthenticatedFile, mutate } from "@/features/workspace/api";
 import { formatMarks } from "@/features/workspace/questionUtils";
 import type { Row } from "@/features/workspace/resources";
 import { useElementWidth } from "@/hooks/useElementWidth";
+import { usePageView } from "@/hooks/usePageQuery";
 import { parseApiError } from "@/lib/apiErrors";
-import { NO_ELIGIBLE_BATCHES_TEXT, isBatchEligibleForNewContent } from "@/lib/batchStatus";
+import { NO_ELIGIBLE_BATCHES_TEXT } from "@/lib/batchStatus";
+import { intersectBatchWindows, latestDate } from "@/lib/batchWindow";
 import { APP_TIME_ZONE, dateOnly, endOfDayIso, formatDateOnly, startOfDayIso } from "@/lib/dateOnly";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api/apiClient";
+import { QUIZZES_PAGE, type QuizForm, type QuizFormBatch, type QuizPaperBatch } from "@/services/pages/quizzes";
 import assessmentsStyles from "./Assessments.module.css";
 import { QuizImportDialog } from "./QuizImportDialog";
 
@@ -57,7 +60,6 @@ interface WizardValues {
 
 type WizardErrors = Partial<Record<keyof WizardValues | "institutionIds" | "batchIds" | "form", string>>;
 
-/** One question as the workbook parser returns it (POST /assessments/quiz-template/parse). */
 interface ParsedQuizQuestion {
   questionText: string;
   type: string;
@@ -217,14 +219,8 @@ const valuesFromQuiz = (quiz: Row): WizardValues => {
   };
 };
 
-/*
- * Question marks may be decimal (NUMERIC(6,2), minimum 0.25), so the total can be too, but a quiz's PASSING marks are a
- * whole number from 1 up to the total (the server enforces the same: integer, not above the total). A result passes
- * when obtained >= passing marks.
- */
 const WHOLE_NUMBER = /^\d+$/;
 
-/** Parsed passing marks, or null while the text is empty or not a whole number of at least 1. */
 const parsePassingMarks = (raw: string): number | null => {
   const t = raw.trim();
   if (!WHOLE_NUMBER.test(t)) return null;
@@ -232,13 +228,10 @@ const parsePassingMarks = (raw: string): number | null => {
   return Number.isSafeInteger(n) && n >= 1 ? n : null;
 };
 
-/** A saved decimal passing mark (from before the whole-number rule) rounds up: 3.5 -> 4. */
 const roundUpPassing = (n: number): number => Math.ceil(n - 1e-9);
 
-/** Largest whole passing mark a quiz of this total can have (a total of 7.5 allows up to 7). */
 const maxWholePassing = (totalMarks: number): number => Math.floor(totalMarks + 1e-9);
 
-/** Math.ceil(total x pct / 100), kept within 1..total. Null when the total is below 1 (no whole mark fits). */
 const defaultPassingMarks = (totalMarks: number, pct: number): number | null => {
   const max = maxWholePassing(totalMarks);
   if (max < 1) return null;
@@ -274,9 +267,8 @@ const validatePassingMarksValue = (
 export interface CreateQuizWizardProps {
   quiz?: Row | null;
   initialQuestions?: Row[];
-  /** Set to true while the wizard holds unsaved changes (read by the page-level discard guard). */
+  batchOptions?: QuizPaperBatch[];
   dirtyRef?: { current: boolean };
-  /** Reports the unsaved-changes state to the shared leave guard (browser-back / refresh protection). */
   onDirtyChange?: (dirty: boolean) => void;
   onCancel?: () => void;
   onSaved: () => void;
@@ -285,6 +277,7 @@ export interface CreateQuizWizardProps {
 export function CreateQuizWizard({
   quiz = null,
   initialQuestions = [],
+  batchOptions,
   dirtyRef,
   onDirtyChange,
   onSaved,
@@ -309,6 +302,8 @@ export function CreateQuizWizard({
         institutionId: s.institutionId ? String(s.institutionId) : null,
         institutionName: s.institutionName ? String(s.institutionName) : null,
         status: String(s.status ?? quizStatus),
+        startDate: s.startDate ? String(s.startDate) : null,
+        endDate: s.endDate ? String(s.endDate) : null,
         hasActivity: Boolean(s.hasActivity),
       }));
     }
@@ -321,6 +316,8 @@ export function CreateQuizWizard({
             institutionId: quiz.institutionId ? String(quiz.institutionId) : null,
             institutionName: quiz.institutionName ? String(quiz.institutionName) : null,
             status: quizStatus,
+            startDate: null as string | null,
+            endDate: null as string | null,
             hasActivity: Boolean(quiz.hasActivity),
           },
         ]
@@ -351,26 +348,44 @@ export function CreateQuizWizard({
   );
   const [errors, setErrors] = useState<WizardErrors>({});
 
-  // Shared cached queries (`GET /batches`, `GET /courses` via listAll) supply courses, minScorePct, institutions, and batches.
-  const [batches, setBatches] = useState<Row[]>([]);
-  const [courses, setCourses] = useState<Row[]>([]);
+  const formView = usePageView<QuizForm>(QUIZZES_PAGE, { view: "form" }, !editing);
+  const editCourseId = String(quiz?.courseId ?? "");
+  const editCourseName = String(quiz?.courseName ?? "Course");
+  const batches = useMemo<QuizFormBatch[]>(() => {
+    if (!editing) return formView.data?.batches ?? [];
+    if (isCourseWideEdit) return [];
+    const byId = new Map<string, QuizFormBatch>();
+    for (const b of batchOptions ?? []) byId.set(b.id, b);
+    for (const s of initialScopeBatches) {
+      if (!byId.has(s.batchId) && s.institutionId) {
+        byId.set(s.batchId, {
+          id: s.batchId,
+          name: s.batchName,
+          code: null,
+          courseId: editCourseId,
+          courseName: editCourseName,
+          institutionId: s.institutionId,
+          institutionName: s.institutionName ?? "Institution",
+          startDate: s.startDate,
+          endDate: s.endDate,
+        });
+      }
+    }
+    return Array.from(byId.values());
+  }, [editing, isCourseWideEdit, formView.data, batchOptions, initialScopeBatches, editCourseId, editCourseName]);
   const [passingMarksTouched, setPassingMarksTouched] = useState(false);
-  // Edit only: the decimal passing mark this quiz was saved with (before the whole-number rule), kept for the note.
   const [legacyDecimalPassing] = useState<number | null>(() => {
     const saved = quiz?.passingMarks == null ? NaN : Number(quiz.passingMarks);
     return Number.isFinite(saved) && !Number.isInteger(saved) ? saved : null;
   });
-  const [loadingOptions, setLoadingOptions] = useState(!isCourseWideEdit);
-  const [optionsError, setOptionsError] = useState("");
-  const [optionsTick, setOptionsTick] = useState(0);
+  const loadingOptions = !editing && !formView.data && !formView.error;
+  const optionsError = editing || formView.data ? "" : formView.error;
 
-  // Course -> Institutions -> Batches state + partial-failure recovery state
   const [selectedInstitutionIds, setSelectedInstitutionIds] = useState<string[]>(() => initialInstitutionIds);
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>(() => initialBatchIds);
   const [addedBatchIds, setAddedBatchIds] = useState<string[]>([]);
   const [batchFailures, setBatchFailures] = useState<Record<string, string>>({});
 
-  // Step 2 question paper state (kept in draft state until Save as draft / Publish quiz)
   const [draftQuestions, setDraftQuestions] = useState<DraftQuestionRow[]>(() =>
     initialQuestions.map(mapServerQuestionToDraft)
   );
@@ -382,7 +397,6 @@ export function CreateQuizWizard({
   >(null);
   const [questionModalError, setQuestionModalError] = useState("");
 
-  // Excel import state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [parsingWorkbook, setParsingWorkbook] = useState(false);
   const [fileError, setFileError] = useState("");
@@ -391,7 +405,6 @@ export function CreateQuizWizard({
   const [pendingImport, setPendingImport] = useState<ParsedQuizQuestion[] | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
 
-  // Submission & duplicate-prevention state
   const [savingMode, setSavingMode] = useState<"DRAFT" | "PUBLISHED" | null>(null);
   const submittingRef = useRef(false);
   const clientRequestIdRef = useRef<string>(makeClientRequestId());
@@ -403,54 +416,6 @@ export function CreateQuizWizard({
     window.requestAnimationFrame(() => scrollNearestContainerToTop(formRef.current));
   }, []);
 
-  // Load authorized non-cancelled batches + courses (for minScorePct default)
-  useEffect(() => {
-    if (isCourseWideEdit) return;
-    let cancelled = false;
-    setLoadingOptions(true);
-    setOptionsError("");
-    Promise.all([listAll("/batches"), listAll("/courses").catch(() => [] as Row[])])
-      .then(([batchRows, courseRows]) => {
-        if (cancelled) return;
-        const eligibleRows = batchRows.filter(isBatchEligibleForNewContent);
-        if (editing) {
-          const byId = new Map<string, Row>();
-          for (const b of eligibleRows) {
-            byId.set(String(b.id ?? ""), b);
-          }
-          for (const s of initialScopeBatches) {
-            if (!byId.has(s.batchId) && s.institutionId) {
-              byId.set(s.batchId, {
-                id: s.batchId,
-                name: s.batchName,
-                courseId: values.courseId,
-                courseName: String(quiz?.courseName ?? "Course"),
-                institutionId: s.institutionId,
-                institutionName: s.institutionName ?? "Institution",
-              } as Row);
-            }
-          }
-          setBatches(Array.from(byId.values()));
-        } else {
-          setBatches(eligibleRows);
-        }
-        setCourses(courseRows);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setBatches([]);
-        setCourses([]);
-        setOptionsError(parseApiError(cause, "Unable to load your assigned courses and batches.").message);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingOptions(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isCourseWideEdit, editing, optionsTick, initialScopeBatches, values.courseId, quiz?.courseName]);
-
-  // Distinct courses taught by this trainer, keyed strictly by courseId.
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const batch of batches) {
@@ -468,7 +433,6 @@ export function CreateQuizWizard({
     return courseOptions.some((c) => c.id === values.courseId) ? values.courseId : "";
   }, [editing, courseOptions, values.courseId]);
 
-  // All institutions where the trainer teaches activeCourseId, with eligible batches grouped underneath.
   const courseInstitutions = useMemo<PanelInstitution[]>(() => {
     if (!activeCourseId) return [];
     const map = new Map<string, PanelInstitution>();
@@ -497,7 +461,6 @@ export function CreateQuizWizard({
     return groups;
   }, [batches, activeCourseId]);
 
-  // Automatically pick the sole institution when only one exists; otherwise track chosen institution IDs.
   const activeInstitutionIds = useMemo(() => {
     if (courseInstitutions.length === 1) return [courseInstitutions[0].id];
     const allowed = new Set(courseInstitutions.map((i) => i.id));
@@ -514,13 +477,11 @@ export function CreateQuizWizard({
     [visibleInstitutions]
   );
 
-  // Selected batch IDs within the selected institutions that have not already succeeded in a partial retry.
   const targetBatchIds = useMemo(
     () => selectedBatchIds.filter((id) => eligibleBatchIds.includes(id) && !addedBatchIds.includes(id)),
     [selectedBatchIds, eligibleBatchIds, addedBatchIds]
   );
 
-  // Auto-select the single eligible batch when the chosen course has only one batch total.
   useEffect(() => {
     const allCourseBatchIds = courseInstitutions.flatMap((i) => i.batches.map((b) => b.id));
     if (editing || allCourseBatchIds.length !== 1) return;
@@ -571,11 +532,11 @@ export function CreateQuizWizard({
 
   const courseMinScorePct = useMemo(() => {
     if (editing || !activeCourseId) return null;
-    const course = courses.find((c) => String(c.id ?? "") === activeCourseId);
-    if (!course || course.minScorePct == null || course.minScorePct === "") return null;
-    const num = Number(course.minScorePct);
+    const batch = batches.find((b) => b.courseId === activeCourseId);
+    if (!batch || batch.courseMinScorePct == null) return null;
+    const num = Number(batch.courseMinScorePct);
     return Number.isFinite(num) && num >= 0 ? num : null;
-  }, [editing, courses, activeCourseId]);
+  }, [editing, batches, activeCourseId]);
 
   const coursePassTarget = useMemo(() => {
     if (editing || courseMinScorePct === null || calculatedTotalMarks <= 0) return null;
@@ -588,7 +549,6 @@ export function CreateQuizWizard({
     return entered !== null && entered < coursePassTarget;
   }, [editing, coursePassTarget, values.passingMarks]);
 
-  // In Create mode only, default/recompute passing marks from course minScorePct until manually edited.
   useEffect(() => {
     if (editing || passingMarksTouched) return;
     const nextValue = coursePassTarget !== null ? String(coursePassTarget) : "";
@@ -601,7 +561,6 @@ export function CreateQuizWizard({
     return (num / calculatedTotalMarks) * 100;
   }, [values.passingMarks, calculatedTotalMarks]);
 
-  // Revalidate passing marks reactively whenever total question marks change (or on edit).
   useEffect(() => {
     if (isReadOnly || !values.passingMarks.trim()) return;
     const err = validatePassingMarksValue(values.passingMarks, calculatedTotalMarks, "PUBLISHED");
@@ -711,20 +670,16 @@ export function CreateQuizWizard({
     setErrors((prev) => ({ ...prev, batchIds: undefined, form: undefined }));
   };
 
-  // The dates of the chosen batches: the quiz can only open on or after the latest start and on or before the earliest end.
-  const batchWindow = useMemo(() => {
-    let start = "";
-    let end = "";
-    for (const id of selectedBatchIds) {
-      const row = batches.find((b) => String(b.id ?? "") === id);
-      if (!row) continue;
-      const rowStart = dateOnly(row.startDate);
-      const rowEnd = dateOnly(row.endDate);
-      if (rowStart && rowStart > start) start = rowStart;
-      if (rowEnd && (!end || rowEnd < end)) end = rowEnd;
-    }
-    return { start, end };
-  }, [batches, selectedBatchIds]);
+  const batchWindow = useMemo(
+    () =>
+      intersectBatchWindows(
+        selectedBatchIds.flatMap((id) => {
+          const row = batches.find((b) => b.id === id);
+          return row ? [{ start: dateOnly(row.startDate), end: dateOnly(row.endDate) }] : [];
+        })
+      ),
+    [batches, selectedBatchIds]
+  );
 
   const validateStep1 = useCallback((): WizardErrors => {
     const next: WizardErrors = {};
@@ -859,7 +814,6 @@ export function CreateQuizWizard({
         return;
       }
 
-      // Parsed questions are only staged here; they join the paper when the trainer confirms the import.
       setPendingImport(parsed);
     } catch (cause) {
       const parsedErr = parseApiError(cause, "Unable to parse the uploaded quiz workbook.");
@@ -952,14 +906,12 @@ export function CreateQuizWizard({
     setQuestionModal(null);
   };
 
-  // Unsaved-change tracking for the page-level SweetAlert2 discard guard.
   const initialSnapshotRef = useRef({
     values: JSON.stringify(values),
     questions: JSON.stringify(
       draftQuestions.map((q) => [q.questionText, q.type, q.marks, q.sequence, q.options, q.expectedAnswer, q.explanation])
     ),
   });
-  // A course with exactly one batch is auto-selected; that default is not a user change.
   const courseBatchIds = courseInstitutions.flatMap((i) => i.batches.map((b) => b.id));
   const autoSelectedBatchIds = !editing && courseBatchIds.length === 1 ? courseBatchIds : [];
   const scopeDirty = editing
@@ -1203,7 +1155,6 @@ export function CreateQuizWizard({
   );
 
   const twoColumn = layoutWidth >= 960;
-  // Available from / Deadline sit side by side only when each date + time pair keeps a usable width.
   const availSideBySide = twoColumn ? layoutWidth >= 1180 : layoutWidth >= 640;
   const inputCls = "h-9 max-sm:min-h-11 rounded-[6px] text-[14px] max-sm:text-base";
   const linkBtnCls =
@@ -1360,7 +1311,7 @@ export function CreateQuizWizard({
                 }));
               }}
               min={
-                [editing ? "" : today, batchWindow.start].filter(Boolean).sort().pop() || undefined
+                latestDate(editing ? "" : today, batchWindow.start)
               }
               max={batchWindow.end || undefined}
               clearable={!isReadOnly}
@@ -1397,7 +1348,7 @@ export function CreateQuizWizard({
                 }));
                 setErrors((prev) => ({ ...prev, deadline: undefined, form: undefined }));
               }}
-              min={[values.availableFrom || (editing ? "" : today), batchWindow.start].filter(Boolean).sort().pop() || undefined}
+              min={latestDate(values.availableFrom || (editing ? "" : today), batchWindow.start)}
               max={batchWindow.end || undefined}
               clearable={!isReadOnly}
               placeholder="Select a date"
@@ -1454,7 +1405,7 @@ export function CreateQuizWizard({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setOptionsTick((n) => n + 1)}
+            onClick={() => formView.reload()}
             className="bg-white px-3"
           >
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -1593,10 +1544,8 @@ export function CreateQuizWizard({
 
   return (
     <form ref={formRef} onSubmit={(e) => e.preventDefault()} noValidate className="flex w-full min-w-0 flex-col gap-4">
-      {/* Stepper and footer are in normal document flow: no sticky or fixed layer, so nothing can scroll through a gap. */}
       <div>
         <nav aria-label="Quiz wizard steps" className="form-enter rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-2.5">
-          {/* Mobile: compact progress */}
           <div className="sm:hidden">
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-[14px] font-semibold text-[#142B49]">{currentStep.label}</p>
@@ -1618,7 +1567,6 @@ export function CreateQuizWizard({
             </div>
           </div>
 
-          {/* Tablet / desktop */}
           <ol className="hidden items-center justify-center sm:flex">
             {steps.map((item, idx) => {
               const isCompleted = step > item.id;
@@ -1702,7 +1650,6 @@ export function CreateQuizWizard({
       )}
 
       <div ref={layoutRef} className="min-w-0">
-        {/* STEP 1: 60:40 — Quiz information + Availability | Academic scope */}
         {step === 1 && (
           <div
             key="step-1"
@@ -1720,7 +1667,6 @@ export function CreateQuizWizard({
           </div>
         )}
 
-        {/* STEP 2: Question-building workspace */}
         {step === 2 && (
           <div key="step-2" className={assessmentsStyles.stepPanelEnter}>
             {sortedQuestions.length === 0 ? (
@@ -1785,7 +1731,6 @@ export function CreateQuizWizard({
           </div>
         )}
 
-        {/* STEP 3: Review & publish — summary, criteria, distribution, then the full paper */}
         {step === 3 && (
           <div key="step-3" className={`${assessmentsStyles.stepPanelEnter} space-y-4`}>
             <section aria-label="Quiz summary" className="form-enter min-w-0 rounded-[8px] border border-[#E5E7EB] bg-white">
@@ -2047,7 +1992,6 @@ export function CreateQuizWizard({
         )}
       </div>
 
-      {/* Navigation footer: in normal flow, so it never covers fields, messages or table rows */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-[8px] border border-[#E5E7EB] bg-white px-4 py-3">
         <p className="text-[13px] font-medium tabular-nums text-[#64748B] max-sm:hidden" aria-live="polite">
           Step {step} of {steps.length} · <span className="text-[#142B49]">{currentStep.label}</span>
@@ -2136,7 +2080,6 @@ export function CreateQuizWizard({
         </div>
       </div>
 
-      {/* Excel import dialog */}
       {!isReadOnly && (
         <QuizImportDialog
           open={importOpen}
@@ -2163,7 +2106,6 @@ export function CreateQuizWizard({
         />
       )}
 
-      {/* Question Preview Modal */}
       {questionModal?.mode === "view" && (
         <QuestionViewDialog
           open
@@ -2179,7 +2121,6 @@ export function CreateQuizWizard({
         />
       )}
 
-      {/* Question Create / Edit Modal */}
       {!isReadOnly && (questionModal?.mode === "create" || questionModal?.mode === "edit") && (
         <QuestionEditorDialog
           open

@@ -1,5 +1,4 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { navigateRow } from "@/lib/navigateRow";
@@ -20,182 +19,41 @@ import { PageHeader } from "@/components/layouts/PageHeader";
 import { DataTable, type Column } from "@/components/data/DataTable";
 import { ResponsiveFilters } from "@/components/data/ResponsiveFilters";
 import { StatusBadge } from "@/components/data/StatusBadge";
-import { useListQuery } from "@/hooks/useListQuery";
-import { listAll } from "@/features/workspace/api";
-import type { Row } from "@/features/workspace/resources";
-import { BATCH_STATUS_FILTER_OPTIONS, isBatchActive, resolveBatchStatus } from "@/lib/batchStatus";
+import { usePageQuery } from "@/hooks/usePageQuery";
+import { BATCHES_PAGE, type BatchFilterOptions, type BatchRow, type BatchSummary } from "@/services/pages/batches";
+import { BATCH_STATUS_FILTER_OPTIONS, resolveBatchStatus } from "@/lib/batchStatus";
 import { formatDateOnly } from "@/lib/dateOnly";
-import { onDataChanged } from "@/lib/dataEvents";
-import { parseApiError } from "@/lib/apiErrors";
 import { useAppSelector } from "@/store/hooks";
 
 export { CoursesPage } from "./CoursesView";
 export { ModulesPage } from "./ModulesView";
 
-interface BatchSummaryCounts {
-  assigned: number;
-  active: number;
-  enrolments: number | null;
-}
+const SUMMARY_TILES = [
+  { key: "assigned", label: "Assigned batches", icon: Layers, tone: "bg-[#FDF3F0] text-[#DE896A]" },
+  { key: "active", label: "Active batches", icon: CheckCircle2, tone: "bg-emerald-50 text-emerald-600" },
+  { key: "enrolments", label: "Batch enrolments", icon: Users, tone: "bg-indigo-50 text-indigo-600" },
+] as const;
 
 export function BatchesPage() {
   const router = useRouter();
   const permissions = useAppSelector((state) => state.auth.user?.permissions ?? []);
   const canRead = permissions.includes("batch:read");
 
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
-  const [institutionPick, setInstitutionPick] = useState("");
-  const [coursePick, setCoursePick] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const query = usePageQuery<BatchRow, BatchSummary, BatchFilterOptions>(BATCHES_PAGE, {
+    filterKeys: ["institutionId", "courseId", "effectiveStatus"],
+    enabled: canRead,
+  });
 
-  // The trainer's own authorised batches (GET /batches is scoped to their assignments); filter options come from here.
-  const [allBatches, setAllBatches] = useState<Row[]>([]);
-  const [batchesSettled, setBatchesSettled] = useState(!canRead);
-  const [coursesError, setCoursesError] = useState("");
-  const [counts, setCounts] = useState<BatchSummaryCounts | null>(null);
-  const [countsLoading, setCountsLoading] = useState(true);
-  const [countsFailed, setCountsFailed] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  useEffect(() => {
-    const next = search.trim();
-    const resolved = next.length >= 2 ? next : "";
-    if (resolved === term) return;
-    const id = setTimeout(() => {
-      setTerm(resolved);
-      setPage(1);
-    }, 400);
-    return () => clearTimeout(id);
-  }, [search, term]);
-
-  useEffect(() => onDataChanged(() => setReloadNonce((n) => n + 1), "/batches"), []);
-
-  useEffect(() => {
-    if (!canRead) return;
-    let cancelled = false;
-    setCoursesError("");
-    listAll("/batches")
-      .then((rows) => {
-        if (!cancelled) setAllBatches(rows);
-      })
-      .catch((cause) => {
-        if (!cancelled) {
-          setCoursesError(parseApiError(cause, "Unable to load filter options.").message);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setBatchesSettled(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canRead, reloadNonce]);
-
-  // Institution -> Course, derived from those batches so only authorised values are offered. A single institution
-  // is selected automatically; a stale course pick (after the institution changes) falls away.
-  const institutions = useMemo(
-    () =>
-      Array.from(
-        allBatches.reduce((map, b) => {
-          const id = String(b.institutionId ?? "");
-          if (id) map.set(id, String(b.institutionName ?? "Institution"));
-          return map;
-        }, new Map<string, string>())
-      )
-        .map(([id, name]) => ({ id, name }))
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [allBatches]
+  const institutions = query.options?.institutions ?? [];
+  const institutionFilter = query.filters.institutionId ?? "";
+  const courseOptions = (query.options?.courses ?? []).filter(
+    (course) => !institutionFilter || course.institutionIds.includes(institutionFilter)
   );
-  const institutionFilter = institutions.some((i) => i.id === institutionPick)
-    ? institutionPick
-    : "";
-  const courseOptions = useMemo(
-    () =>
-      Array.from(
-        allBatches
-          .filter((b) => !institutionFilter || String(b.institutionId ?? "") === institutionFilter)
-          .reduce((map, b) => {
-            const id = String(b.courseId ?? "");
-            if (id) map.set(id, { name: String(b.courseName ?? "Course"), code: b.courseCode ? String(b.courseCode) : undefined });
-            return map;
-          }, new Map<string, { name: string; code?: string }>())
-      )
-        .map(([id, c]) => ({ id, ...c }))
-        .sort((x, y) => x.name.localeCompare(y.name)),
-    [allBatches, institutionFilter]
-  );
-  const courseFilter = courseOptions.some((c) => c.id === coursePick) ? coursePick : "";
-
-  const loadCounts = useCallback(async () => {
-    if (!canRead) {
-      setCountsLoading(false);
-      return;
-    }
-    setCountsLoading(true);
-    setCountsFailed(false);
-    try {
-      const allBatchRows = (await listAll("/batches")).filter(
-        (row) => !institutionFilter || String(row.institutionId ?? "") === institutionFilter
-      );
-      const assigned = allBatchRows.length;
-      const active = allBatchRows.filter((row) => isBatchActive(row)).length;
-      const enrolments =
-        assigned === 0
-          ? 0
-          : allBatchRows.every((row) => row.enrolledCount != null && Number.isFinite(Number(row.enrolledCount)))
-          ? allBatchRows.reduce((sum, row) => sum + Number(row.enrolledCount), 0)
-          : null;
-
-      setCounts({ assigned, active, enrolments });
-    } catch {
-      setCountsFailed(true);
-      setCounts(null);
-    } finally {
-      setCountsLoading(false);
-    }
-  }, [canRead, institutionFilter]);
-
-  useEffect(() => {
-    void loadCounts();
-  }, [loadCounts, reloadNonce]);
-
-  const list = useListQuery(
-    "/batches",
-    {
-      search: term || undefined,
-      institutionId: institutionFilter || undefined,
-      courseId: courseFilter || undefined,
-      effectiveStatus: statusFilter || undefined,
-    },
-    page,
-    pageSize,
-    canRead && batchesSettled
-  );
-
-  const hasFilters = Boolean(term || institutionPick || courseFilter || statusFilter);
-
-  // Filters are applied by the server before pagination; any change returns to the first page.
-  const filterKey = `${institutionFilter}|${courseFilter}|${statusFilter}`;
-  useEffect(() => {
-    setPage(1);
-  }, [filterKey]);
-
-  const clearFilters = () => {
-    setSearch("");
-    setTerm("");
-    setInstitutionPick("");
-    setCoursePick("");
-    setStatusFilter("");
-    setPage(1);
-  };
-
-  const handleRefresh = () => {
-    list.reload();
-    setReloadNonce((n) => n + 1);
-  };
+  const courseFilter = query.filters.courseId ?? "";
+  const statusFilter = query.filters.effectiveStatus ?? "";
+  const counts = query.summary;
+  const countsLoading = !counts && !query.error;
+  const hasFilters = query.hasActiveFilters;
 
   if (!canRead) {
     return (
@@ -323,14 +181,14 @@ export function BatchesPage() {
           id="batches-search"
           type="search"
           placeholder="Search batches"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          value={query.searchInput}
+          onChange={(event) => query.setSearchInput(event.target.value)}
           className="h-11 rounded-[6px] text-[13px]"
         />
       </div>
 
       <ResponsiveFilters
-        activeCount={[institutionPick, courseFilter, statusFilter].filter(Boolean).length}
+        activeCount={[institutionFilter, courseFilter, statusFilter].filter(Boolean).length}
         trailing={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -338,13 +196,13 @@ export function BatchesPage() {
                 type="button"
                 variant="outline"
                 size="icon"
-                onClick={handleRefresh}
-                disabled={list.loading}
+                onClick={() => query.reload()}
+                disabled={query.loading}
                 aria-label="Refresh batches"
                 className="h-11 w-11 shrink-0 rounded-[6px]"
               >
                 <RefreshCw
-                  className={`h-4 w-4 ${list.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
+                  className={`h-4 w-4 ${query.loading ? "animate-spin motion-reduce:animate-none text-[#DE896A]" : ""}`}
                   aria-hidden="true"
                 />
               </Button>
@@ -358,10 +216,7 @@ export function BatchesPage() {
             <DropdownSelect
               aria-label="Institution filter"
               value={institutionFilter}
-              onValueChange={(val) => {
-                setInstitutionPick(val);
-                setCoursePick("");
-              }}
+              onValueChange={(val) => query.setFilterValues({ institutionId: val, courseId: "" })}
               placeholder="All institutions"
               className="h-11 rounded-[6px] text-[13px]"
               options={[
@@ -377,12 +232,12 @@ export function BatchesPage() {
             <DropdownSelect
               aria-label="Course filter"
               value={courseFilter}
-              onValueChange={setCoursePick}
+              onValueChange={(val) => query.setFilter("courseId", val)}
               placeholder="All courses"
               className="h-11 rounded-[6px] text-[13px]"
               options={[
                 { value: "", label: "All courses" },
-                ...courseOptions.map((c) => ({ value: c.id, label: c.name, description: c.code })),
+                ...courseOptions.map((c) => ({ value: c.id, label: c.name, description: c.code ?? undefined })),
               ]}
             />
           </div>
@@ -392,7 +247,7 @@ export function BatchesPage() {
           <DropdownSelect
             aria-label="Status filter"
             value={statusFilter}
-            onValueChange={setStatusFilter}
+            onValueChange={(val) => query.setFilter("effectiveStatus", val)}
             placeholder="All statuses"
             className="h-11 rounded-[6px] text-[13px]"
             options={BATCH_STATUS_FILTER_OPTIONS}
@@ -414,7 +269,7 @@ export function BatchesPage() {
             Try adjusting your search or clearing the active filters.
           </p>
           <div className="mt-3.5">
-            <Button variant="outline" size="sm" onClick={clearFilters}>
+            <Button variant="outline" size="sm" onClick={query.clearFilters}>
               Clear filters
             </Button>
           </div>
@@ -437,87 +292,33 @@ export function BatchesPage() {
     <div className="space-y-4">
       <PageHeader title="Batches" />
 
-      {!countsFailed && (countsLoading || counts) && (
-        <section
-          aria-label="Batch summary metrics"
-          className={`grid grid-cols-1 divide-y divide-[#F1F5F9] rounded-[8px] border border-[#E5E7EB] bg-white sm:divide-x sm:divide-y-0 ${countsLoading || counts?.enrolments !== null ? "sm:grid-cols-3" : "sm:grid-cols-2"
-            }`}
-        >
-          <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
+      <section
+        aria-label="Batch summary metrics"
+        className="grid grid-cols-1 divide-y divide-[#F1F5F9] rounded-[8px] border border-[#E5E7EB] bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+      >
+        {SUMMARY_TILES.map(({ key, label, icon: Icon, tone }) => (
+          <div key={key} className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
-              <p className="text-[12px] font-medium leading-4 text-[#64748B]">
-                Assigned batches
-              </p>
-              {countsLoading && !counts ? (
+              <p className="text-[12px] font-medium leading-4 text-[#64748B]">{label}</p>
+              {countsLoading ? (
                 <Skeleton className="mt-1 h-[28px] w-14" />
               ) : (
                 <p className="mt-0.5 text-[24px] font-semibold leading-[28px] text-[#142B49] tabular-nums">
-                  {counts?.assigned ?? 0}
+                  {counts?.[key] ?? 0}
                 </p>
               )}
             </div>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#FDF3F0] text-[#DE896A]">
-              <Layers className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] ${tone}`}>
+              <Icon className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
             </span>
           </div>
-
-          <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium leading-4 text-[#64748B]">
-                Active batches
-              </p>
-              {countsLoading && !counts ? (
-                <Skeleton className="mt-1 h-[28px] w-14" />
-              ) : (
-                <p className="mt-0.5 text-[24px] font-semibold leading-[28px] text-[#142B49] tabular-nums">
-                  {counts?.active ?? 0}
-                </p>
-              )}
-            </div>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-emerald-50 text-emerald-600">
-              <CheckCircle2 className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
-            </span>
-          </div>
-
-          {(countsLoading || counts?.enrolments !== null) && (
-            <div className="flex min-h-[68px] items-center justify-between gap-3 px-4 py-3.5">
-              <div className="min-w-0">
-                <p className="text-[12px] font-medium leading-4 text-[#64748B]">
-                  Batch enrolments
-                </p>
-                {countsLoading && !counts ? (
-                  <Skeleton className="mt-1 h-[28px] w-14" />
-                ) : (
-                  <p className="mt-0.5 text-[24px] font-semibold leading-[28px] text-[#142B49] tabular-nums">
-                    {counts?.enrolments ?? 0}
-                  </p>
-                )}
-              </div>
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-indigo-50 text-indigo-600">
-                <Users className="h-[18px] w-[18px] stroke-[1.75]" aria-hidden="true" />
-              </span>
-            </div>
-          )}
-        </section>
-      )}
-
-      {coursesError && (
-        <p role="alert" className="flex items-center gap-2 rounded-[8px] border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-destructive">
-          <span>{coursesError}</span>
-          <button
-            type="button"
-            onClick={() => setReloadNonce((n) => n + 1)}
-            className="font-semibold underline"
-          >
-            Retry
-          </button>
-        </p>
-      )}
+        ))}
+      </section>
 
       <DataTable
         caption="Batches"
         columns={columns}
-        rows={list.rows}
+        rows={query.rows}
         rowKey={(row) => String(row.id)}
         onRowClick={(row, event) => navigateRow(router, `/trainer/batches/${encodeURIComponent(String(row.id))}`, event)}
         rowHeight={54}
@@ -525,9 +326,9 @@ export function BatchesPage() {
         actionsMinWidth={118}
         footerClassName="py-1.5 min-h-[44px]"
         toolbar={toolbar}
-        loading={list.loading}
-        error={list.error}
-        onRetry={list.reload}
+        loading={query.loading}
+        error={query.error}
+        onRetry={() => query.reload()}
         emptyTitle={hasFilters ? "No matching batches" : "No batches assigned"}
         emptyHint={
           hasFilters
@@ -536,15 +337,12 @@ export function BatchesPage() {
         }
         emptyIcon={Layers}
         emptyState={emptyState}
-        page={page}
-        totalPages={list.totalPages}
-        totalRecords={list.totalRecords}
-        onPage={setPage}
-        pageSize={pageSize}
-        onPageSize={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
+        page={query.page}
+        totalPages={Math.max(1, query.meta.totalPages)}
+        totalRecords={query.meta.totalRecords}
+        onPage={query.setPage}
+        pageSize={query.limit}
+        onPageSize={query.setLimit}
         actions={(row) => (
           <Button
             asChild

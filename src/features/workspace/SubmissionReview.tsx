@@ -14,9 +14,10 @@ import {
   XCircle,
   type LucideIcon,
 } from "lucide-react";
-import { deduplicatedGet } from "@/services/api/apiClient";
-import { getApiErrorMessage } from "./errors";
-import { mutate, type Envelope } from "./api";
+import { usePageView } from "@/hooks/usePageQuery";
+import { apiErrorMessage } from "@/lib/apiErrors";
+import { QUIZZES_PAGE, type QuizReview } from "@/services/pages/quizzes";
+import { mutate } from "./api";
 import type { Row } from "./resources";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -61,101 +62,49 @@ export default function SubmissionReview({
   layout = "modal",
   onLoaded,
 }: {
-  /** Called once the attempt is loaded, with the quiz it belongs to. */
   onLoaded?: (info: { assessmentId: string; title: string }) => void;
   id: string;
   canEvaluate: boolean;
   onSaved: () => void;
   onClose?: () => void;
   embedded?: boolean;
-  /** "page" renders the dedicated full-page review (same data and save logic as the modal). */
   layout?: "modal" | "page";
 }) {
-  const [detail, setDetail] = useState<Row | null>(null);
-  const [questions, setQuestions] = useState<QuestionItem[] | null>(null);
-  const [questionsFailed, setQuestionsFailed] = useState(false);
+  const view = usePageView<QuizReview>(QUIZZES_PAGE, { view: "review", id });
+  const detail: Row | null = view.data?.submission ?? null;
+  const questions = (view.data?.questions ?? null) as QuestionItem[] | null;
 
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [remarks, setRemarks] = useState<Record<string, string>>({});
   const [reevaluating, setReevaluating] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
+  const [loadedFrom, setLoadedFrom] = useState<QuizReview | null>(null);
+  const error = actionError || view.error;
+  const setError = setActionError;
+
+  if (view.data && view.data !== loadedFrom) {
+    const answers = view.data.submission.answers;
+    setLoadedFrom(view.data);
+    setActionError("");
+    setSaved(false);
+    setReevaluating(false);
+    setActiveIndex(0);
+    setMarks(Object.fromEntries(answers.map((a) => [a.questionId, a.awardedMarks == null ? "" : String(Number(a.awardedMarks))])));
+    setRemarks(Object.fromEntries(answers.map((a) => [a.questionId, a.evaluatorRemarks ?? ""])));
+  }
 
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const errorBannerRef = useRef<HTMLParagraphElement>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setError("");
-    setSaved(false);
-    setReevaluating(false);
-    setActiveIndex(0);
-
-    deduplicatedGet<Envelope<Row>>(`/assessment-submissions/${encodeURIComponent(id)}`)
-      .then(async (envelope) => {
-        if (cancelled) return;
-        const data = envelope.data;
-        setDetail(data);
-
-        const rawAnswers = Array.isArray(data.answers) ? (data.answers as Row[]) : [];
-        setMarks(
-          Object.fromEntries(
-            rawAnswers.map((a) => [
-              String(a.questionId),
-              a.awardedMarks == null ? "" : String(Number(a.awardedMarks)),
-            ])
-          )
-        );
-        setRemarks(
-          Object.fromEntries(
-            rawAnswers.map((a) => [
-              String(a.questionId),
-              a.evaluatorRemarks == null ? "" : String(a.evaluatorRemarks),
-            ])
-          )
-        );
-
-        const assessmentId = data.assessmentId ? String(data.assessmentId) : "";
-        if (!assessmentId) {
-          setQuestions([]);
-          return;
-        }
-
-        try {
-          const qRes = await deduplicatedGet<Envelope<QuestionItem[]>>(
-            `/assessments/${encodeURIComponent(assessmentId)}/questions`
-          );
-          if (!cancelled) {
-            setQuestions(Array.isArray(qRes.data) ? qRes.data : []);
-            setQuestionsFailed(false);
-          }
-        } catch {
-          if (!cancelled) {
-            setQuestions([]);
-            setQuestionsFailed(true);
-          }
-        }
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(getApiErrorMessage(cause));
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id, reloadNonce]);
-
-  // Breadcrumb title for the dedicated page (the last crumb would otherwise read "Details").
   usePublishCrumbTitle(
     layout === "page" ? id : undefined,
     detail?.assessmentTitle ? String(detail.assessmentTitle) : undefined
   );
-  // Quizzes > <quiz> > <trainee> for the dedicated page (the quiz crumb links to its detail page).
   const quizIdForTrail = detail?.assessmentId ? String(detail.assessmentId) : "";
   const traineeLabel = [detail?.firstName, detail?.lastName].filter(Boolean).join(" ") || "Attempt";
   usePublishCrumbTrail(
@@ -168,10 +117,14 @@ export default function SubmissionReview({
         ]
       : undefined
   );
+  const loadedTitle = String(detail?.assessmentTitle ?? "");
+  const onLoadedRef = useRef(onLoaded);
   useEffect(() => {
-    if (quizIdForTrail) onLoaded?.({ assessmentId: quizIdForTrail, title: String(detail?.assessmentTitle ?? "") });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quizIdForTrail]);
+    onLoadedRef.current = onLoaded;
+  });
+  useEffect(() => {
+    if (quizIdForTrail) onLoadedRef.current?.({ assessmentId: quizIdForTrail, title: loadedTitle });
+  }, [quizIdForTrail, loadedTitle]);
 
   const items = useMemo<ResolvedItem[]>(() => {
     if (!detail) return [];
@@ -242,7 +195,6 @@ export default function SubmissionReview({
     return answers.map((ans, idx) => buildItem(undefined, ans, idx));
   }, [detail, questions]);
 
-  // One question at a time in the modal; embedded mode keeps the full list.
   const singleMode = !embedded && items.length > 1;
 
   useEffect(() => {
@@ -250,7 +202,6 @@ export default function SubmissionReview({
     scrollBodyRef.current?.scrollTo({ top: 0 });
   }, [activeIndex, singleMode]);
 
-  // Page layout: when the question changes, bring the workspace heading back into view if scrolled past the topbar.
   useEffect(() => {
     if (layout !== "page") return;
     const el = workspaceRef.current;
@@ -330,10 +281,9 @@ export default function SubmissionReview({
       });
       setSaved(true);
       setReevaluating(false);
-      setReloadNonce((n) => n + 1);
       onSaved();
     } catch (cause) {
-      revealError(getApiErrorMessage(cause));
+      revealError(apiErrorMessage(cause, "Unable to complete this request."));
     } finally {
       setSaving(false);
     }
@@ -440,7 +390,6 @@ export default function SubmissionReview({
 
   const hasReliableCorrectCount =
     items.length > 0 &&
-    !questionsFailed &&
     items.every((item) => item.isAutoGraded) &&
     items.some((item) => item.hasAnswerRow && typeof item.isCorrect === "boolean");
   const correctCount = hasReliableCorrectCount
@@ -515,15 +464,11 @@ export default function SubmissionReview({
     },
   ];
 
-  // ---------------------------------------------------------------------------
-  // Dedicated page layout (Reports -> Quiz -> Review). Same data, items and save logic as the modal.
-  // ---------------------------------------------------------------------------
   if (layout === "page" && detail) {
     return (
       <QuizPageReview
         detail={detail}
         items={items}
-        questionsFailed={questionsFailed}
         activeIndex={activeIndex}
         onSelectQuestion={goToQuestion}
         obtainedMarks={obtainedMarks}
@@ -563,7 +508,6 @@ export default function SubmissionReview({
         embedded ? "space-y-4" : "min-h-0 flex-1 overflow-hidden"
       )}
     >
-      {/* Fixed review context: compact result summary */}
       <div className={cn("shrink-0", embedded && "space-y-3")}>
         <div className={cn("border-b border-[#E5E7EB] bg-white", embedded && "rounded-[8px] border")}>
           <div
@@ -604,7 +548,6 @@ export default function SubmissionReview({
         </div>
       </div>
 
-      {/* Workspace: navigator (left on desktop, compact strip on small screens) + one scrolling review area */}
       <div className={cn(embedded ? "space-y-4" : "flex min-h-0 flex-1 flex-col lg:flex-row")}>
         {showQuestionNav && (
           <nav
@@ -690,7 +633,6 @@ export default function SubmissionReview({
           </nav>
         )}
 
-      {/* The single vertical scroll region */}
       <div
         ref={scrollBodyRef}
         className={cn(
@@ -699,13 +641,6 @@ export default function SubmissionReview({
             "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-white px-4 py-4 sm:px-6 sm:py-5 [scrollbar-width:thin] [scrollbar-color:#CBD5E1_transparent]"
         )}
       >
-        {questionsFailed && (
-          <p className="rounded-[8px] border border-amber-200 bg-amber-50 px-3.5 py-2 text-[12.5px] text-amber-800">
-            Question option definitions could not be loaded cleanly. Choice labels may be
-            unavailable.
-          </p>
-        )}
-
         <div className="space-y-8">
           {items.map((item, idx) => {
             if (singleMode && idx !== activeIndex) return null;
@@ -722,7 +657,6 @@ export default function SubmissionReview({
                 data-question-id={item.questionId}
                 className={cn(styles.questionEnter, "scroll-mt-3")}
               >
-                {/* Question header */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="inline-flex h-6 shrink-0 items-center rounded-[6px] bg-[#142B49] px-2 text-[12px] font-semibold text-white tabular-nums">
@@ -766,12 +700,10 @@ export default function SubmissionReview({
                   </span>
                 </div>
 
-                {/* Question text */}
                 <p className="mt-4 whitespace-pre-wrap break-words text-[15px] font-medium leading-[1.6] text-[#142B49] sm:text-[16px]">
                   {item.questionText}
                 </p>
 
-                {/* Answer section */}
                 <section className="mt-4 space-y-3" aria-label="Answer review">
                   {item.isAutoGraded && item.allOptions.length > 0 ? (
                     <OptionReview item={item} />
@@ -840,7 +772,6 @@ export default function SubmissionReview({
                         </AnswerRow>
                       )}
 
-                      {/* Expected answer shown only when it adds information */}
                       {!isMulti && item.isCorrect !== true && item.correctOptions.length > 0 && (
                         <div className="space-y-2 pt-1">
                           <h3 className="text-[14px] font-semibold text-[#142B49]">Correct answer</h3>
@@ -890,12 +821,10 @@ export default function SubmissionReview({
                   )}
                 </section>
 
-                {/* Explanation */}
                 {item.explanation && (
                   <ExplanationBlock key={item.questionId} text={item.explanation} />
                 )}
 
-                {/* Manual Evaluation Controls */}
                 {!item.isAutoGraded &&
                   item.hasAnswerRow &&
                   (canEditMarks ? (
@@ -983,7 +912,6 @@ export default function SubmissionReview({
       </div>
       </div>
 
-      {/* Pinned Footer Outside the Scrollable Region */}
       {(!embedded || canEditMarks || (canEvaluate && submissionStatus === "EVALUATED" && hasManualAnswerRows)) && (
         <div
           className={cn(
@@ -1127,7 +1055,6 @@ const ANSWER_TONES: Record<AnswerTone, { box: string; icon: string; tag: string 
   },
 };
 
-/** One answer row: icon + text + a text tag so correctness never relies on colour alone. */
 function AnswerRow({
   tone,
   icon: Icon,
@@ -1202,10 +1129,6 @@ function ExplanationBlock({ text }: { text: string }) {
   );
 }
 
-/**
- * Unified option review for MCQ / multiple-select / true-false. Options come from the questions API in their stored
- * order. Colours are derived only from data the API returned (isCorrect flags and the trainee's selected ids).
- */
 function OptionReview({ item }: { item: ResolvedItem }) {
   const selected = new Set(item.selectedOptionIds);
   const known = item.allOptions.some((o) => typeof o.isCorrect === "boolean");

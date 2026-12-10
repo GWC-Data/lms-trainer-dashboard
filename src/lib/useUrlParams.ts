@@ -3,11 +3,6 @@
 import { useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-/**
- * Query-string state for a page: reads `?key=value` and writes changes with `router.replace` (no history entry, no scroll
- * jump), so a refresh or the browser's Back button keeps the selected tab and filters. Empty values drop the key.
- * Pages that use it must render inside a <Suspense> boundary (Next requirement for `useSearchParams`).
- */
 export function useUrlParams() {
   const router = useRouter();
   const pathname = usePathname();
